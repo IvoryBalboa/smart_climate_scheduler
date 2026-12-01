@@ -7,7 +7,11 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from .anomaly import get_anomaly_snapshot
-from .const import DOMAIN
+from .const import (
+    CONF_ENABLE_DEBUG_SENSOR,
+    DEFAULT_ENABLE_DEBUG_SENSOR,
+    DOMAIN,
+)
 from .evaluation import evaluate_state
 from .helpers import (
     get_config_entry_slug,
@@ -25,7 +29,6 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "debug"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_entity_registry_enabled_default = False
 
     def __init__(self, config_entry: ConfigEntry, main_sensor, hass: HomeAssistant | None = None) -> None:
         """Initialisiert den Debug-Sensor."""
@@ -36,6 +39,16 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
         lang = get_ha_language(hass or getattr(main_sensor, "hass", None) or getattr(config_entry, "hass", None))
         suffix = get_localized_slug_suffix("diagnostics", lang)
         self.entity_id = f"sensor.{slug}_{suffix}"
+
+    @property
+    def entity_registry_enabled_default(self) -> bool:
+        """Legt fest, ob der Diagnose-Sensor standardmäßig aktiviert ist."""
+        return bool(
+            self.config_entry.options.get(
+                CONF_ENABLE_DEBUG_SENSOR,
+                self.config_entry.data.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR),
+            )
+        )
 
     async def async_update(self) -> None:
         """Manuelle Aktualisierung des Debug-Sensors."""
@@ -68,6 +81,16 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             else None
         )
         anomaly_snap = get_anomaly_snapshot(hass_obj, self.config_entry, domain_data)
+        kickstart_profiles = (
+            dict(domain_data.get("kickstart_trv_profiles", {}))
+            if isinstance(domain_data, dict)
+            else {}
+        )
+        kickstart_devices = (
+            dict(domain_data.get("opportunistic_kickstart_devices", {}))
+            if isinstance(domain_data, dict)
+            else {}
+        )
 
         return {
             "profile": active_profile,
@@ -78,5 +101,7 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             "preheat": preheat,
             "cooldown": cooldown,
             "anomaly": anomaly_snap,
+            "kickstart_trv_profiles": kickstart_profiles,
+            "kickstart_devices": kickstart_devices,
             **debug_info,
         }

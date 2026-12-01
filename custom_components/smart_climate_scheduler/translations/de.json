@@ -2,39 +2,66 @@
   "config": {
     "step": {
       "user": {
-        "title": "Smart Climate Scheduler 2.0 - Ersteinrichtung",
-        "description": "Konfigurieren Sie das Thermostat, die Außentemperatur-Quelle (Sensor hat Vorrang vor Wetter-Entität), den Brenner-Sensor sowie Lernen und Standard-Raten.",
+        "title": "Raum & Geräte (1/4)",
+        "description": "Legen Sie Raumname, Thermostate, optionalen Raumsensor, Brenner-Entität und Standard-Preset fest.",
         "data": {
           "name": "Name des Raums",
-          "climate_entity": "Thermostat / Climate-Entität",
+          "climate_entities": "Thermostate / Climate-Entitäten (Raumgruppe)",
+          "room_temp_sensor": "Raumtemperatur-Sensor (Optional – nur für SCS-Thermik & Hysterese)",
+          "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
+          "default_preset": "Standard-Preset für leere Slots"
+        }
+      },
+      "windows": {
+        "title": "Fenster & Türen (2/4)",
+        "description": "Optionale Fenster-/Türkontakte sowie Verzögerungen für Pause und Wiederherstellung.",
+        "data": {
+          "window_sensors": "Fenster- / Tür-Sensoren (Optional)",
+          "window_pause_enabled": "Heizung bei geöffnetem Fenster pausieren (HVAC Off)",
+          "window_open_delay_minutes": "Verzögerung bei Fenster offen bis Pause (Minuten)",
+          "window_close_delay_minutes": "Verzögerung bei Fenster zu bis Fortsetzen (Minuten)"
+        }
+      },
+      "thermal": {
+        "title": "Thermik, Wetter & Regelung (3/4)",
+        "description": "Konfigurieren Sie Außentemperatur/Wetter, Vorheizen, Auskühlen, adaptives Lernen und Hysterese.",
+        "data": {
           "outside_temp_sensor": "Außentemperatur-Sensor (Vorrang vor Wetter-Entität)",
           "outside_weather_entity": "Wetter-Entität",
-          "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
-          "enable_self_learning": "Lernen aktivieren",
-          "fallback_heating_rate": "Standard-Aufheizrate (K/h)",
-          "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
-          "zone_home_entity": "Anwesenheits-Zone",
-          "zone_away_near_entity": "Nahe Zone / Anfahrts-Zone (Optional)",
-          "near_distance": "Entfernungsschwelle Home-Zone (km)",
-          "default_preset": "Standard-Preset für leere Slots",
-          "away_near_preset": "Preset bei Nahbereich-Abwesenheit (Away Near)",
-          "away_preset": "Preset bei vollständiger Abwesenheit (Away)",
+          "use_weather_forecast_for_preheat": "Wettervorhersage für Vorheizen nutzen (stündlicher Fensterschnitt)",
           "preheat_enabled": "Vorheizen aktivieren",
           "max_minutes_preheat": "Max. Vorheizzeit (Minuten)",
           "cooldown_enabled": "Abkühlen aktivieren",
           "max_minutes_cooldown": "Max. Abkühlzeit (Minuten)",
+          "enable_self_learning": "Lernen aktivieren",
+          "fallback_heating_rate": "Standard-Aufheizrate (K/h)",
+          "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
           "hvac_off_on_target": "Zweipunkt-Regelung aktivieren (Bei Ist >= Soll Thermostat ausschalten)",
-          "fallback_tolerance": "Wiedereinschalt-Toleranz / Fallback (K)",
+          "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
-          "tolerance_entity": "Toleranz-Entität (Optional – Automatische Erkennung über Gerät wenn leer)",
-          "use_weather_forecast_for_preheat": "Wettervorhersage für Vorheizen nutzen (stündlicher Fensterschnitt)",
+          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
+        }
+      },
+      "presence": {
+        "title": "Anwesenheit & Diagnose (4/4)",
+        "description": "Konfigurieren Sie Anwesenheits-Zonen, Abwesenheits-Presets sowie den Anomalie-Wächter.",
+        "data": {
+          "zone_home_entity": "Anwesenheits-Zone",
+          "zone_away_near_entity": "Nahe Zone / Anfahrts-Zone (Optional)",
+          "near_distance": "Entfernungsschwelle Home-Zone (km)",
+          "away_near_preset": "Preset bei Nahbereich-Abwesenheit (Away Near)",
+          "away_preset": "Preset bei vollständiger Abwesenheit (Away)",
+          "preheat_ignores_away": "Vorheizen trotz Abwesenheit",
           "anomaly_detection_enabled": "Anomalie- & Hardware-Wächter aktivieren (Keine Erwärmung, Thermostat offline, Sensor eingefroren)",
-          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)"
+          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)",
+          "enable_debug_sensor": "Diagnose- / Debug-Sensor aktivieren"
         }
       }
     },
     "error": {
-      "name_required": "Der Name des Raums darf nicht leer sein."
+      "name_required": "Der Name des Raums darf nicht leer sein.",
+      "climate_required": "Es muss mindestens ein Thermostat (Climate-Entität) ausgewählt werden.",
+      "climate_self_reference": "Die eigene virtuelle Thermostat-Entität von Smart Climate Scheduler kann nicht als physisches Thermostat ausgewählt werden."
     }
   },
   "options": {
@@ -47,33 +74,65 @@
         }
       },
       "settings": {
-        "title": "Allgemeine Einstellungen & Thermik",
-        "description": "Passen Sie Außentemperatur-Quelle, Lernen sowie Standard-Aufheiz- und Verlustrate an:",
+        "title": "Einstellungen",
+        "description": "Wählen Sie einen Einstellungsbereich aus:",
+        "data": {
+          "settings_section": "Bereich auswählen"
+        }
+      },
+      "settings_devices": {
+        "title": "Geräte & Sensoren",
+        "description": "Thermostate, optionaler Raumtemperatur-Sensor, Brenner-Entität und Standard-Preset.",
+        "data": {
+          "climate_entities": "Thermostate / Climate-Entitäten (Raumgruppe)",
+          "room_temp_sensor": "Raumtemperatur-Sensor (Optional – nur für SCS-Thermik & Hysterese)",
+          "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
+          "default_preset": "Standard-Preset für leere Slots"
+        }
+      },
+      "settings_windows": {
+        "title": "Fenster & Türen",
+        "description": "Fenster-/Türsensoren, Heizungspause und Verzögerungen beim Öffnen und Schließen.",
+        "data": {
+          "window_sensors": "Fenster- / Tür-Sensoren (Optional)",
+          "window_pause_enabled": "Heizung bei geöffnetem Fenster pausieren (HVAC Off)",
+          "window_open_delay_minutes": "Verzögerung bei Fenster offen bis Pause (Minuten)",
+          "window_close_delay_minutes": "Verzögerung bei Fenster zu bis Fortsetzen (Minuten)"
+        }
+      },
+      "settings_thermal": {
+        "title": "Thermik, Wetter & Regelung",
+        "description": "Außentemperatur/Wetter, Vorheizen, Auskühlen, adaptives Lernen, Hysterese und Mitheizen.",
         "data": {
           "outside_temp_sensor": "Außentemperatur-Sensor (Vorrang vor Wetter-Entität)",
           "outside_weather_entity": "Wetter-Entität für Außentemperatur",
-          "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
-          "enable_self_learning": "Lernen aktivieren",
-          "fallback_heating_rate": "Standard-Aufheizrate (K/h)",
-          "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
-          "zone_home_entity": "Anwesenheits-Zone",
-          "zone_away_near_entity": "Nahe Zone / Anfahrts-Zone (Optional)",
-          "near_distance": "Entfernungsschwelle Home-Zone (km)",
-          "default_preset": "Standard-Preset für leere Slots",
-          "away_near_preset": "Preset bei Nahbereich-Abwesenheit (Away Near)",
-          "away_preset": "Preset bei vollständiger Abwesenheit (Away)",
+          "use_weather_forecast_for_preheat": "Wettervorhersage für Vorheizen nutzen (stündlicher Fensterschnitt)",
           "preheat_enabled": "Vorheizen aktivieren",
           "max_minutes_preheat": "Max. Vorheizzeit (Minuten)",
           "cooldown_enabled": "Abkühlen aktivieren",
           "max_minutes_cooldown": "Max. Abkühlzeit (Minuten)",
+          "enable_self_learning": "Lernen aktivieren",
+          "fallback_heating_rate": "Standard-Aufheizrate (K/h)",
+          "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
           "hvac_off_on_target": "Zweipunkt-Regelung aktivieren (Bei Ist >= Soll Thermostat ausschalten)",
-          "fallback_tolerance": "Wiedereinschalt-Toleranz / Fallback (K)",
+          "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
-          "tolerance_entity": "Toleranz-Entität (Optional – Automatische Erkennung über Gerät wenn leer)",
-          "use_weather_forecast_for_preheat": "Wettervorhersage für Vorheizen nutzen (stündlicher Fensterschnitt)",
-          "preheat_ignores_away": "Vorheizen vor Ankunft trotz Abwesenheit (Überstimmt Abwesend & Nahbereich)",
+          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
+        }
+      },
+      "settings_presence": {
+        "title": "Anwesenheit & Diagnose",
+        "description": "Anwesenheits-Zonen, Abwesenheits-Presets, Vorheizen trotz Abwesenheit und Anomalie-Wächter.",
+        "data": {
+          "zone_home_entity": "Anwesenheits-Zone",
+          "zone_away_near_entity": "Nahe Zone / Anfahrts-Zone (Optional)",
+          "near_distance": "Entfernungsschwelle Home-Zone (km)",
+          "away_near_preset": "Preset bei Nahbereich-Abwesenheit (Away Near)",
+          "away_preset": "Preset bei vollständiger Abwesenheit (Away)",
+          "preheat_ignores_away": "Vorheizen trotz Abwesenheit",
           "anomaly_detection_enabled": "Anomalie- & Hardware-Wächter aktivieren (Keine Erwärmung, Thermostat offline, Sensor eingefroren)",
-          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)"
+          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)",
+          "enable_debug_sensor": "Diagnose- / Debug-Sensor aktivieren"
         }
       },
       "schedule_menu": {
@@ -157,12 +216,49 @@
           "preheat": "Vor Slot-Start vorheizen",
           "cooldown": "Vor Slot-Ende auskühlen"
         }
+      },
+      "custom_presets": {
+        "title": "Eigene Raum-Presets verwalten ({presets_count})",
+        "description": "Konfigurierte Raum-Presets mit eigenen Zieltemperaturen:{presets_list}",
+        "data": {
+          "preset_action": "Aktion auswählen"
+        }
+      },
+      "add_custom_preset": {
+        "title": "Eigenes Preset hinzufügen",
+        "description": "Vergeben Sie Namen, Zieltemperatur und Farbe:",
+        "data": {
+          "name": "Preset-Name",
+          "temperature": "Zieltemperatur (°C)",
+          "color": "Farbe"
+        }
+      },
+      "select_custom_preset": {
+        "title": "Eigenes Preset auswählen",
+        "description": "Wählen Sie das zu bearbeitende oder zu löschende Preset:",
+        "data": {
+          "selected_preset": "Preset auswählen"
+        }
+      },
+      "edit_custom_preset": {
+        "title": "Eigenes Preset bearbeiten",
+        "description": "Bearbeiten oder löschen Sie das gewählte Raum-Preset:",
+        "data": {
+          "action": "Aktion auswählen",
+          "name": "Preset-Name",
+          "temperature": "Zieltemperatur (°C)",
+          "color": "Farbe"
+        }
       }
     },
     "error": {
       "invalid_time_range": "Die Endzeit muss nach der Startzeit liegen.",
       "profile_name_empty": "Der Profilname darf nicht leer sein.",
-      "profile_name_exists": "Ein Profil mit diesem Namen existiert bereits."
+      "profile_name_exists": "Ein Profil mit diesem Namen existiert bereits.",
+      "climate_required": "Es muss mindestens ein Thermostat (Climate-Entität) ausgewählt werden.",
+      "preset_name_empty": "Der Preset-Name darf nicht leer sein.",
+      "cannot_delete_last_preset": "Es muss mindestens ein eigenes Preset erhalten bleiben.",
+      "climate_self_reference": "Die eigene virtuelle Thermostat-Entität von Smart Climate Scheduler kann nicht als physisches Thermostat ausgewählt werden."
     }
   },
   "selector": {
@@ -192,8 +288,28 @@
     "init_action": {
       "options": {
         "schedules": "📅 Zeitpläne & Profile verwalten",
+        "custom_presets": "🌡️ Eigene Presets verwalten",
         "settings": "⚙️ Einstellungen (Sensoren, Lernen & Raten)",
         "save": "💾 Speichern & Beenden"
+      }
+    },
+    "custom_preset_action": {
+      "options": {
+        "add": "➕ Eigenes Preset hinzufügen",
+        "edit": "✏️ Preset bearbeiten oder löschen",
+        "back": "← Zurück zum Hauptmenü"
+      }
+    },
+    "preset_color": {
+      "options": {
+        "amber": "Bernstein (#f59e0b)",
+        "emerald": "Smaragd (#10b981)",
+        "indigo": "Indigo (#6366f1)",
+        "red": "Rot (#ef4444)",
+        "sky": "Himmelblau (#0ea5e9)",
+        "pink": "Pink (#ec4899)",
+        "violet": "Violett (#8b5cf6)",
+        "slate": "Schiefer (#64748b)"
       }
     },
     "schedule_action": {
@@ -219,6 +335,16 @@
         "copy": "📋 Slots auf andere Tage kopieren",
         "clear": "🗑 Alle Slots des Tages löschen",
         "back": "◀️ Zurück zur Tagesauswahl"
+      }
+    },
+    "settings_section": {
+      "options": {
+        "devices": "🌡️ Geräte & Sensoren (Thermostate, Raumsensor, Brenner)",
+        "windows": "🪟 Fenster & Türen (Kontakte & Verzögerungen)",
+        "thermal": "🔥 Thermik, Wetter & Regelung (Vorheizen, Auskühlen, Hysterese)",
+        "presence": "🏠 Anwesenheit & Diagnose (Zonen, Abwesenheit, Anomalie-Wächter)",
+        "save": "💾 Speichern & Beenden",
+        "back": "← Zurück zum Hauptmenü"
       }
     }
   },
@@ -255,7 +381,7 @@
     },
     "remove_override": {
       "name": "Override entfernen",
-      "description": "Hebt einen aktiven temporären Slot-Override vorzeitig auf.",
+      "description": "Beendet einen einzelnen temporären Override oder alle Overrides des ausgewählten Raums, wenn keine Override-ID angegeben wird.",
       "fields": {
         "device_id": {
           "name": "Gerät",
@@ -263,7 +389,7 @@
         },
         "override_id": {
           "name": "Override ID",
-          "description": "Die ID des zu entfernenden Overrides (z. B. gaeste oder party)."
+          "description": "ID des zu entfernenden Overrides (z. B. gaeste oder party). Leer lassen, um alle Overrides für den ausgewählten Raum zu löschen."
         }
       }
     },
@@ -552,9 +678,6 @@
       }
     },
     "switch": {
-      "automatic": {
-        "name": "Automatik"
-      },
       "self_learning": {
         "name": "Adaptives Lernen"
       },

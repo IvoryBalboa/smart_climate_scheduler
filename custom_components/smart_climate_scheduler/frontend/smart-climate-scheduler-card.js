@@ -1,5 +1,5 @@
 /**
- * Smart Climate Scheduler Card (v3.3.1)
+ * Smart Climate Scheduler Card (v4.0.0)
  * Embedded interactive 24h timeline & multi-room overview Lovelace cards for Home Assistant.
  * Self-contained ES module with Shadow DOM & zero external dependencies.
  */
@@ -72,7 +72,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Standard-Filter",
     overviewEditorDefaultSort: "Standard-Sortierung",
     filterAll: "Alle",
-    filterAutoOn: "Automatik An",
+    filterAutoOn: "Auto",
     filterHeating: "Heizt / Thermik",
     filterOverride: "Override",
     filterEmpty: "Keine Räume entsprechen dem aktuellen Filter.",
@@ -84,13 +84,21 @@ const I18N = {
     moveUp: "Nach oben",
     moveDown: "Nach unten",
     overviewEditorOrderHint: "Reihenfolge per ▲ / ▼ oder Ziehen (⋮⋮) festlegen — wirkt bei „Manuelle Reihenfolge“.",
-    bulkAutoOn: "Alle An",
+    modeAuto: "Auto",
+    modeHeat: "Heizen",
+    modeOff: "Aus",
+    bulkModeAuto: "Alle Auto",
+    bulkModeHeat: "Alle Heizen",
+    bulkModeOff: "Alle Aus",
+    bulkAutoOn: "Alle Auto",
     bulkAutoOff: "Alle Aus",
     bulkOverride: "Sammel-Override",
     bulkStopOverrides: "Overrides aus",
     bulkProfile: "Profil (alle)",
     bulkApply: "Auf Räume anwenden",
     heatingActive: "Heizt",
+    heatingIdle: "Heizt nicht",
+    heatingOff: "Aus",
     roomsCount: "Räume",
     noRoomsConfigured: "Keine Smart Climate Scheduler Räume gefunden.",
     minutes: "Min",
@@ -103,6 +111,21 @@ const I18N = {
     anomalyBurnerOff: "Brenner aus",
     anomalyUnchangedSince: "Unverändert seit",
     filterAnomaly: "Warnungen",
+    customPresets: "Eigene Presets",
+    addPreset: "+ Preset",
+    presetName: "Name",
+    presetTemp: "Temperatur",
+    presetColor: "Farbe",
+    savePresets: "Presets speichern",
+    thermostatGroup: "Thermostate",
+    offline: "Offline",
+    roomSensorLabel: "Raumsensor",
+    thermostatsMeanLabel: "Gruppen-Ø",
+    scsInternalOnlyHint: "nur SCS-Thermik",
+    windowOpenBanner: "Fenster offen",
+    windowOpeningCountdown: "Fenster erkannt – Pause in {sec}s",
+    windowClosingCountdown: "Fenster zu – Wiederherstellung in {sec}s",
+    windowPauseNotice: "Heizung pausiert",
   },
   en: {
     daysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
@@ -163,7 +186,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Default filter",
     overviewEditorDefaultSort: "Default sort",
     filterAll: "All",
-    filterAutoOn: "Auto On",
+    filterAutoOn: "Auto",
     filterHeating: "Heating / Thermal",
     filterOverride: "Override",
     filterEmpty: "No rooms match the selected filter.",
@@ -175,13 +198,21 @@ const I18N = {
     moveUp: "Move up",
     moveDown: "Move down",
     overviewEditorOrderHint: "Arrange order via ▲ / ▼ or drag (⋮⋮) — used with “Custom order” sort.",
-    bulkAutoOn: "All On",
+    modeAuto: "Auto",
+    modeHeat: "Heat",
+    modeOff: "Off",
+    bulkModeAuto: "All Auto",
+    bulkModeHeat: "All Heat",
+    bulkModeOff: "All Off",
+    bulkAutoOn: "All Auto",
     bulkAutoOff: "All Off",
     bulkOverride: "Bulk override",
     bulkStopOverrides: "Stop overrides",
     bulkProfile: "Profile (all)",
     bulkApply: "Apply to rooms",
     heatingActive: "Heating",
+    heatingIdle: "Not heating",
+    heatingOff: "Off",
     roomsCount: "rooms",
     noRoomsConfigured: "No Smart Climate Scheduler rooms found.",
     minutes: "min",
@@ -194,6 +225,21 @@ const I18N = {
     anomalyBurnerOff: "Burner off",
     anomalyUnchangedSince: "Unchanged for",
     filterAnomaly: "Warnings",
+    customPresets: "Custom presets",
+    addPreset: "+ Preset",
+    presetName: "Name",
+    presetTemp: "Temperature",
+    presetColor: "Color",
+    savePresets: "Save presets",
+    thermostatGroup: "Thermostats",
+    offline: "Offline",
+    roomSensorLabel: "Room sensor",
+    thermostatsMeanLabel: "Group avg",
+    scsInternalOnlyHint: "SCS thermics only",
+    windowOpenBanner: "Window open",
+    windowOpeningCountdown: "Window detected – pausing in {sec}s",
+    windowClosingCountdown: "Window closed – restoring in {sec}s",
+    windowPauseNotice: "Heating paused",
   },
   fr: {
     daysShort: ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"],
@@ -254,7 +300,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Filtre par défaut",
     overviewEditorDefaultSort: "Tri par défaut",
     filterAll: "Toutes",
-    filterAutoOn: "Auto activé",
+    filterAutoOn: "Auto",
     filterHeating: "Chauffe / Thermique",
     filterOverride: "Dérogation",
     filterEmpty: "Aucune pièce ne correspond au filtre.",
@@ -266,13 +312,21 @@ const I18N = {
     moveUp: "Monter",
     moveDown: "Descendre",
     overviewEditorOrderHint: "Définir l'ordre via ▲ / ▼ ou glisser (⋮⋮) — utilisé avec « Ordre manuel ».",
-    bulkAutoOn: "Tout activer",
+    modeAuto: "Auto",
+    modeHeat: "Chauffer",
+    modeOff: "Arrêt",
+    bulkModeAuto: "Tout Auto",
+    bulkModeHeat: "Tout Chauffer",
+    bulkModeOff: "Tout Arrêt",
+    bulkAutoOn: "Tout Auto",
     bulkAutoOff: "Tout couper",
     bulkOverride: "Dérogation groupée",
     bulkStopOverrides: "Arrêter dérogations",
     bulkProfile: "Profil (toutes)",
     bulkApply: "Appliquer aux pièces",
     heatingActive: "Chauffe",
+    heatingIdle: "Ne chauffe pas",
+    heatingOff: "Arrêt",
     roomsCount: "pièces",
     noRoomsConfigured: "Aucune pièce Smart Climate Scheduler trouvée.",
     minutes: "min",
@@ -285,6 +339,21 @@ const I18N = {
     anomalyBurnerOff: "Brûleur arrêté",
     anomalyUnchangedSince: "Inchangé depuis",
     filterAnomaly: "Alertes",
+    customPresets: "Préréglages perso",
+    addPreset: "+ Préréglage",
+    presetName: "Nom",
+    presetTemp: "Température",
+    presetColor: "Couleur",
+    savePresets: "Enregistrer",
+    thermostatGroup: "Thermostats",
+    offline: "Hors ligne",
+    roomSensorLabel: "Capteur pièce",
+    thermostatsMeanLabel: "Moyenne groupe",
+    scsInternalOnlyHint: "thermique SCS uniq.",
+    windowOpenBanner: "Fenêtre ouverte",
+    windowOpeningCountdown: "Fenêtre détectée – pause dans {sec}s",
+    windowClosingCountdown: "Fenêtre fermée – reprise dans {sec}s",
+    windowPauseNotice: "Chauffage en pause",
   },
   es: {
     daysShort: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
@@ -345,7 +414,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Filtro predeterminado",
     overviewEditorDefaultSort: "Orden predeterminado",
     filterAll: "Todas",
-    filterAutoOn: "Auto activo",
+    filterAutoOn: "Auto",
     filterHeating: "Calentando / Térmica",
     filterOverride: "Anulación",
     filterEmpty: "Ninguna habitación coincide con el filtro.",
@@ -357,13 +426,21 @@ const I18N = {
     moveUp: "Subir",
     moveDown: "Bajar",
     overviewEditorOrderHint: "Ordenar con ▲ / ▼ o arrastrando (⋮⋮) — usado con «Orden manual».",
-    bulkAutoOn: "Activar todo",
+    modeAuto: "Auto",
+    modeHeat: "Calentar",
+    modeOff: "Apagado",
+    bulkModeAuto: "Todo Auto",
+    bulkModeHeat: "Todo Calor",
+    bulkModeOff: "Todo Apagado",
+    bulkAutoOn: "Todo Auto",
     bulkAutoOff: "Apagar todo",
     bulkOverride: "Anulación grupal",
     bulkStopOverrides: "Detener anulaciones",
     bulkProfile: "Perfil (todas)",
     bulkApply: "Aplicar a salas",
     heatingActive: "Calentando",
+    heatingIdle: "Sin calefacción",
+    heatingOff: "Apagado",
     roomsCount: "salas",
     noRoomsConfigured: "No se encontraron habitaciones.",
     minutes: "min",
@@ -376,6 +453,21 @@ const I18N = {
     anomalyBurnerOff: "Caldera apagada",
     anomalyUnchangedSince: "Sin cambios desde",
     filterAnomaly: "Alertas",
+    customPresets: "Preajustes propios",
+    addPreset: "+ Preajuste",
+    presetName: "Nombre",
+    presetTemp: "Temperatura",
+    presetColor: "Color",
+    savePresets: "Guardar preajustes",
+    thermostatGroup: "Termostatos",
+    offline: "Desconectado",
+    roomSensorLabel: "Sensor de sala",
+    thermostatsMeanLabel: "Media grupo",
+    scsInternalOnlyHint: "solo térmica SCS",
+    windowOpenBanner: "Ventana abierta",
+    windowOpeningCountdown: "Ventana detectada – pausa en {sec}s",
+    windowClosingCountdown: "Ventana cerrada – reanuda en {sec}s",
+    windowPauseNotice: "Calefacción en pausa",
   },
   it: {
     daysShort: ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"],
@@ -436,7 +528,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Filtro predefinito",
     overviewEditorDefaultSort: "Ordinamento predefinito",
     filterAll: "Tutte",
-    filterAutoOn: "Auto attivo",
+    filterAutoOn: "Auto",
     filterHeating: "Riscaldamento / Termica",
     filterOverride: "Override",
     filterEmpty: "Nessuna stanza corrisponde al filtro.",
@@ -448,13 +540,21 @@ const I18N = {
     moveUp: "Sposta su",
     moveDown: "Sposta giù",
     overviewEditorOrderHint: "Imposta l'ordine con ▲ / ▼ o trascina (⋮⋮) — usato con «Ordine manuale».",
-    bulkAutoOn: "Attiva tutte",
+    modeAuto: "Auto",
+    modeHeat: "Riscalda",
+    modeOff: "Spento",
+    bulkModeAuto: "Tutte Auto",
+    bulkModeHeat: "Tutte Riscalda",
+    bulkModeOff: "Tutte Spente",
+    bulkAutoOn: "Tutte Auto",
     bulkAutoOff: "Disattiva tutte",
     bulkOverride: "Override di gruppo",
     bulkStopOverrides: "Ferma override",
     bulkProfile: "Profilo (tutte)",
     bulkApply: "Applica alle stanze",
     heatingActive: "Riscalda",
+    heatingIdle: "Non riscalda",
+    heatingOff: "Spento",
     roomsCount: "stanze",
     noRoomsConfigured: "Nessuna stanza trovata.",
     minutes: "min",
@@ -467,6 +567,21 @@ const I18N = {
     anomalyBurnerOff: "Caldaia spenta",
     anomalyUnchangedSince: "Invariato da",
     filterAnomaly: "Avvisi",
+    customPresets: "Preset personalizzati",
+    addPreset: "+ Preset",
+    presetName: "Nome",
+    presetTemp: "Temperatura",
+    presetColor: "Colore",
+    savePresets: "Salva preset",
+    thermostatGroup: "Termostati",
+    offline: "Non disponibile",
+    roomSensorLabel: "Sensore stanza",
+    thermostatsMeanLabel: "Media gruppo",
+    scsInternalOnlyHint: "solo termica SCS",
+    windowOpenBanner: "Finestra aperta",
+    windowOpeningCountdown: "Finestra rilevata – pausa tra {sec}s",
+    windowClosingCountdown: "Finestra chiusa – ripristino tra {sec}s",
+    windowPauseNotice: "Riscaldamento in pausa",
   },
   nl: {
     daysShort: ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"],
@@ -527,7 +642,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Standaardfilter",
     overviewEditorDefaultSort: "Standaardsortering",
     filterAll: "Alle",
-    filterAutoOn: "Auto Aan",
+    filterAutoOn: "Auto",
     filterHeating: "Verwarmt / Thermisch",
     filterOverride: "Override",
     filterEmpty: "Geen kamers komen overeen met het filter.",
@@ -539,13 +654,21 @@ const I18N = {
     moveUp: "Omhoog",
     moveDown: "Omlaag",
     overviewEditorOrderHint: "Bepaal volgorde via ▲ / ▼ of slepen (⋮⋮) — gebruikt bij «Handmatige volgorde».",
-    bulkAutoOn: "Alles Aan",
+    modeAuto: "Auto",
+    modeHeat: "Verwarmen",
+    modeOff: "Uit",
+    bulkModeAuto: "Alles Auto",
+    bulkModeHeat: "Alles Verwarmen",
+    bulkModeOff: "Alles Uit",
+    bulkAutoOn: "Alles Auto",
     bulkAutoOff: "Alles Uit",
     bulkOverride: "Groeps-override",
     bulkStopOverrides: "Overrides uit",
     bulkProfile: "Profiel (alle)",
     bulkApply: "Toepassen op kamers",
     heatingActive: "Verwarmt",
+    heatingIdle: "Verwarmt niet",
+    heatingOff: "Uit",
     roomsCount: "kamers",
     noRoomsConfigured: "Geen kamers gevonden.",
     minutes: "min",
@@ -558,6 +681,21 @@ const I18N = {
     anomalyBurnerOff: "Brander uit",
     anomalyUnchangedSince: "Ongewijzigd sinds",
     filterAnomaly: "Waarschuwingen",
+    customPresets: "Eigen presets",
+    addPreset: "+ Preset",
+    presetName: "Naam",
+    presetTemp: "Temperatuur",
+    presetColor: "Kleur",
+    savePresets: "Presets opslaan",
+    thermostatGroup: "Thermostaten",
+    offline: "Offline",
+    roomSensorLabel: "Ruimtesensor",
+    thermostatsMeanLabel: "Groepsgem.",
+    scsInternalOnlyHint: "alleen SCS-thermiek",
+    windowOpenBanner: "Raam open",
+    windowOpeningCountdown: "Raam gedetecteerd – pauze over {sec}s",
+    windowClosingCountdown: "Raam dicht – herstel over {sec}s",
+    windowPauseNotice: "Verwarming gepauzeerd",
   },
   pl: {
     daysShort: ["Pn", "Wt", "Śr", "Cz", "Pt", "Sb", "Nd"],
@@ -618,7 +756,7 @@ const I18N = {
     overviewEditorDefaultFilter: "Domyślny filtr",
     overviewEditorDefaultSort: "Domyślne sortowanie",
     filterAll: "Wszystkie",
-    filterAutoOn: "Auto Wł.",
+    filterAutoOn: "Auto",
     filterHeating: "Grzanie / Termika",
     filterOverride: "Override",
     filterEmpty: "Brak pokoi pasujących do filtra.",
@@ -630,13 +768,21 @@ const I18N = {
     moveUp: "W górę",
     moveDown: "W dół",
     overviewEditorOrderHint: "Ustal kolejność przez ▲ / ▼ lub przeciągnij (⋮⋮) — używane przy «Kolejność ręczna».",
-    bulkAutoOn: "Wszystkie Wł.",
+    modeAuto: "Auto",
+    modeHeat: "Grzanie",
+    modeOff: "Wył.",
+    bulkModeAuto: "Wszystkie Auto",
+    bulkModeHeat: "Wszystkie Grzej",
+    bulkModeOff: "Wszystkie Wył.",
+    bulkAutoOn: "Wszystkie Auto",
     bulkAutoOff: "Wszystkie Wył.",
     bulkOverride: "Zbiorczy override",
     bulkStopOverrides: "Zatrzymaj override",
     bulkProfile: "Profil (wszystkie)",
     bulkApply: "Zastosuj do pokoi",
     heatingActive: "Grzeje",
+    heatingIdle: "Nie grzeje",
+    heatingOff: "Wył.",
     roomsCount: "pokoi",
     noRoomsConfigured: "Nie znaleziono pokoi.",
     minutes: "min",
@@ -649,6 +795,21 @@ const I18N = {
     anomalyBurnerOff: "Palnik wyłączony",
     anomalyUnchangedSince: "Bez zmian od",
     filterAnomaly: "Ostrzeżenia",
+    customPresets: "Własne presety",
+    addPreset: "+ Preset",
+    presetName: "Nazwa",
+    presetTemp: "Temperatura",
+    presetColor: "Kolor",
+    savePresets: "Zapisz presety",
+    thermostatGroup: "Termostaty",
+    offline: "Niedostępny",
+    roomSensorLabel: "Czujnik pokoju",
+    thermostatsMeanLabel: "Średnia grupy",
+    scsInternalOnlyHint: "tylko termika SCS",
+    windowOpenBanner: "Okno otwarte",
+    windowOpeningCountdown: "Wykryto okno – pauza za {sec}s",
+    windowClosingCountdown: "Okno zamknięte – wznowienie za {sec}s",
+    windowPauseNotice: "Ogrzewanie wstrzymane",
   },
 };
 
@@ -671,6 +832,43 @@ const PRESET_COLORS = {
 function getPresetColor(preset) {
   const key = String(preset || "none").toLowerCase().trim();
   return PRESET_COLORS[key] || { bg: "#d97706", bgMuted: "rgba(217, 119, 6, 0.72)", border: "#fbbf24", text: "#111827" };
+}
+
+const CUSTOM_PRESET_SWATCHES = ["#f59e0b", "#10b981", "#6366f1", "#ef4444", "#0ea5e9", "#ec4899", "#8b5cf6", "#64748b"];
+
+function buildHexPresetColor(hex) {
+  const raw = String(hex || "").trim();
+  const m = raw.match(/^#([0-9a-fA-F]{6})$/);
+  if (!m) return null;
+  const intVal = parseInt(m[1], 16);
+  const r = (intVal >> 16) & 255;
+  const g = (intVal >> 8) & 255;
+  const b = intVal & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return {
+    bg: `#${m[1].toLowerCase()}`,
+    bgMuted: `rgba(${r}, ${g}, ${b}, 0.76)`,
+    border: `#${m[1].toLowerCase()}`,
+    text: lum > 0.62 ? "#111827" : "#ffffff",
+  };
+}
+
+function resolvePresetColor(data, preset) {
+  const colors = data?.preset_colors;
+  if (colors && typeof colors === "object") {
+    const exact = colors[preset];
+    const lower = colors[String(preset || "").toLowerCase().trim()];
+    const resolved = buildHexPresetColor(exact || lower);
+    if (resolved) return resolved;
+  }
+  return getPresetColor(preset);
+}
+
+function computeRemainingSeconds(isoTimestamp) {
+  if (!isoTimestamp) return null;
+  const ms = Date.parse(isoTimestamp);
+  if (Number.isNaN(ms)) return null;
+  return Math.max(0, Math.ceil((ms - Date.now()) / 1000));
 }
 
 function parseMinutes(hhmm) {
@@ -922,6 +1120,7 @@ const ICONS = {
   bolt: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>',
   plus: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
   chevron: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>',
+  sliders: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>',
 };
 
 class SmartClimateSchedulerCard extends HTMLElement {
@@ -938,7 +1137,9 @@ class SmartClimateSchedulerCard extends HTMLElement {
     this._selectedDay = getTodayKey();
     this._selectedSlotIdx = null;
     this._draftSlot = null;
-    this._activePanel = null; // null | 'copy' | 'override' | 'profile'
+    this._activePanel = null; // null | 'copy' | 'override' | 'profile' | 'custom_presets'
+    this._draftPresets = [];
+    this._thermostatsDrawerOpen = false;
     this._copyTargets = new Set();
     this._overridePreset = "boost";
     this._overrideDurationMin = 60;
@@ -1021,20 +1222,27 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
     // Track relevant entity states cleanly without resetting active drag/edits
     if (this._data && !this._dragState) {
-      const watchedIds = [
-        this._data.schedule_entity_id,
-        this._data.climate_entity,
-        this._data.automation_switch_entity_id,
-        this._data.profile_select_entity_id,
-        this._data.anomaly_entity_id,
-      ].filter(Boolean);
+      const watchedIds = Array.from(
+        new Set(
+          [
+            this._data.schedule_entity_id,
+            this._data.climate_entity,
+            ...(Array.isArray(this._data.climate_entities) ? this._data.climate_entities : []),
+            this._data.room_temp_sensor,
+            ...(Array.isArray(this._data.window_sensors) ? this._data.window_sensors : []),
+            this._data.profile_select_entity_id,
+            this._data.anomaly_entity_id,
+            this._data.virtual_climate_entity_id,
+          ].filter(Boolean)
+        )
+      );
 
       const sig = watchedIds
         .map((id) => {
           const st = hass.states?.[id];
           if (!st) return `${id}:missing`;
           const attrs = st.attributes || {};
-          return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.preset_mode}:${attrs.primary_type}:${attrs.heating_watch_minutes}`;
+          return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.preset_mode}:${attrs.primary_type}:${attrs.heating_watch_minutes}:${attrs.window_open}:${attrs.door_open}:${attrs.pending_action}`;
         })
         .join("|");
 
@@ -1132,20 +1340,87 @@ class SmartClimateSchedulerCard extends HTMLElement {
   _getLiveStatus() {
     const d = this._data || {};
     const st = this._hass?.states || {};
+    const climateIds = Array.isArray(d.climate_entities) && d.climate_entities.length > 0
+      ? d.climate_entities
+      : (d.climate_entity ? [d.climate_entity] : []);
     const clSt = d.climate_entity ? st[d.climate_entity] : null;
-    const swSt = d.automation_switch_entity_id ? st[d.automation_switch_entity_id] : null;
+    const clRoomSt = d.virtual_climate_entity_id ? st[d.virtual_climate_entity_id] : null;
     const schSt = d.schedule_entity_id ? st[d.schedule_entity_id] : null;
 
-    const automationOn = swSt ? swSt.state === "on" : Boolean(d.automation_enabled);
-    const curTemp = clSt?.attributes?.current_temperature ?? d.current_temperature;
-    const tgtTemp = d.target_temperature ?? clSt?.attributes?.temperature;
+    const rawClimateMode = String(clRoomSt?.state || "").toLowerCase();
+    const climateMode = ["auto", "heat", "off"].includes(rawClimateMode)
+      ? rawClimateMode
+      : (["auto", "heat", "off"].includes(String(d.climate_mode || "").toLowerCase())
+          ? String(d.climate_mode).toLowerCase()
+          : (d.automation_enabled ? "auto" : "off"));
+    const automationOn = climateMode === "auto";
+    const thermostats = climateIds.map((eid) => {
+      const liveSt = st[eid];
+      const baseMeta = (Array.isArray(d.thermostat_states) ? d.thermostat_states : []).find((x) => x.entity_id === eid) || {};
+      if (liveSt) {
+        const attrs = liveSt.attributes || {};
+        const avail = !["unknown", "unavailable", "none", ""].includes(String(liveSt.state || "").toLowerCase());
+        return {
+          entity_id: eid,
+          state: liveSt.state,
+          hvac_action: attrs.hvac_action ?? baseMeta.hvac_action ?? null,
+          current_temperature: attrs.current_temperature ?? baseMeta.current_temperature ?? null,
+          target_temperature: attrs.temperature ?? baseMeta.target_temperature ?? null,
+          available: avail,
+        };
+      }
+      return {
+        entity_id: eid,
+        state: baseMeta.state || "unavailable",
+        hvac_action: baseMeta.hvac_action ?? null,
+        current_temperature: baseMeta.current_temperature ?? null,
+        target_temperature: baseMeta.target_temperature ?? null,
+        available: Boolean(baseMeta.available),
+      };
+    });
+
+    let liveRoomSensorTemp = null;
+    if (d.room_temp_sensor && st[d.room_temp_sensor]) {
+      const rSt = st[d.room_temp_sensor];
+      if (!["unknown", "unavailable", "none", ""].includes(String(rSt.state || "").toLowerCase())) {
+        const parsed = Number(rSt.state);
+        if (!Number.isNaN(parsed)) liveRoomSensorTemp = parsed;
+      }
+    }
+    const groupTemps = thermostats
+      .filter((trv) => trv.available && trv.current_temperature !== null && trv.current_temperature !== undefined)
+      .map((trv) => Number(trv.current_temperature))
+      .filter((n) => !Number.isNaN(n));
+    const groupMeanTemp = groupTemps.length > 0
+      ? groupTemps.reduce((acc, v) => acc + v, 0) / groupTemps.length
+      : null;
+
+    const curTemp = d.room_temp_sensor
+      ? (liveRoomSensorTemp ?? d.current_temperature)
+      : (groupMeanTemp ?? clSt?.attributes?.current_temperature ?? d.current_temperature);
+    const tgtTemp = d.target_temperature ?? clRoomSt?.attributes?.temperature ?? clSt?.attributes?.temperature;
     const activePreset = (schSt && !["unknown", "unavailable"].includes(schSt.state)) ? schSt.state : d.active_preset;
     const preheating = Boolean(d.preheat?.is_preheating);
     const coolingDown = Boolean(d.cooldown?.is_cooling_down);
-    const hvacAction = clSt?.attributes?.hvac_action ?? d.hvac_action;
+    const windowOpen = Boolean(d.window_open);
+    const windowPauseEnabled = d.window_pause_enabled !== false;
+    const rawRoomAction = String(clRoomSt?.attributes?.hvac_action || d.hvac_action || "").toLowerCase();
+    let hvacAction = "idle";
+    if (climateMode === "off" || (windowOpen && windowPauseEnabled)) {
+      hvacAction = "off";
+    } else if (["heating", "idle", "off"].includes(rawRoomAction)) {
+      hvacAction = rawRoomAction;
+    } else if (
+      thermostats.some((trv) => trv.available && String(trv.state || "").toLowerCase() !== "off" && trv.hvac_action === "heating") ||
+      Boolean(d.is_heating)
+    ) {
+      hvacAction = "heating";
+    }
+    const isHeating = hvacAction === "heating";
     const anomaly = resolveLiveAnomaly(d, st);
 
     return {
+      climateMode,
       automationOn,
       curTemp,
       tgtTemp,
@@ -1153,7 +1428,14 @@ class SmartClimateSchedulerCard extends HTMLElement {
       preheating,
       coolingDown,
       hvacAction,
+      isHeating,
       anomaly,
+      thermostats,
+      windowOpen,
+      windowRawOpen: Boolean(d.window_raw_open),
+      windowPendingAction: d.window_pending_action || null,
+      windowPendingSeconds: computeRemainingSeconds(d.window_pending_until),
+      windowPauseEnabled,
     };
   }
 
@@ -1179,21 +1461,20 @@ class SmartClimateSchedulerCard extends HTMLElement {
     return ok;
   }
 
-  async _handleToggleAuto() {
+  async _handleSetClimateMode(hvacMode) {
     if (!this._hass || !this._data?.entry_id) return;
-    const { automationOn } = this._getLiveStatus();
     try {
       const res = await this._hass.callWS({
-        type: `${DOMAIN}/set_automation`,
+        type: `${DOMAIN}/set_climate_mode`,
         entry_id: this._data.entry_id,
-        enabled: !automationOn,
+        hvac_mode: hvacMode,
       });
       if (res && res.entry_id) {
         this._data = res;
       }
       this._error = null;
     } catch (err) {
-      this._error = err?.message || "Toggle automation failed";
+      this._error = err?.message || "Set climate mode failed";
     }
     this._render();
     setTimeout(() => this._fetchSchedule(false), 250);
@@ -1240,10 +1521,17 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
   async _handleStartOverride() {
     if (!this._hass || !this._data) return;
+    const avail = this._getAvailablePresets().filter((p) => p !== "none");
+    const selectVal = this.shadowRoot?.querySelector("#ov-preset")?.value;
+    const candidate = selectVal || this._overridePreset;
+    const chosenPreset = avail.includes(candidate)
+      ? candidate
+      : (avail[0] || candidate);
+    this._overridePreset = chosenPreset;
     try {
       await this._hass.callService(DOMAIN, "set_override", {
         entry_id: this._data.entry_id,
-        preset: this._overridePreset,
+        preset: chosenPreset,
         duration: { minutes: Number(this._overrideDurationMin) || 60 },
       });
       this._activePanel = null;
@@ -1287,6 +1575,50 @@ class SmartClimateSchedulerCard extends HTMLElement {
     this._render();
   }
 
+  async _handleSaveCustomPresets() {
+    if (!this._hass || !this._data) return;
+    const clean = (Array.isArray(this._draftPresets) ? this._draftPresets : [])
+      .map((p, idx) => {
+        const name = String(p?.name || "").trim() || `Preset ${idx + 1}`;
+        const rawTemp = Number(p?.temperature);
+        const temp = Number.isNaN(rawTemp)
+          ? 20.0
+          : Math.max(5.0, Math.min(30.0, Math.round(rawTemp * 10) / 10));
+        const color = /^#[0-9a-fA-F]{6}$/.test(String(p?.color || "").trim())
+          ? String(p.color).trim().toLowerCase()
+          : CUSTOM_PRESET_SWATCHES[idx % CUSTOM_PRESET_SWATCHES.length];
+        return {
+          id: String(p?.id || "").trim(),
+          name,
+          temperature: temp,
+          color,
+        };
+      });
+    if (clean.length === 0) return;
+    try {
+      const res = await this._hass.callWS({
+        type: `${DOMAIN}/save_custom_presets`,
+        entry_id: this._data.entry_id,
+        custom_presets: clean,
+      });
+      this._data = res;
+      this._activePanel = null;
+      this._error = null;
+      this._showToast(this._t().saved);
+    } catch (err) {
+      this._error = err?.message || "Save custom presets failed";
+    }
+    this._render();
+  }
+
+  _getAvailablePresets() {
+    const d = this._data || {};
+    if (Array.isArray(d.custom_presets) && d.custom_presets.length > 0) {
+      return Array.from(new Set([...d.custom_presets.map((p) => p.id), "none"]));
+    }
+    return Array.from(new Set([...(d.supported_presets || DEFAULT_PRESETS), ...DEFAULT_PRESETS]));
+  }
+
   _selectSlot(idx) {
     const slots = this._getDaySlots();
     if (idx === null || idx < 0 || idx >= slots.length) {
@@ -1308,7 +1640,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
   async _addNewSlotAt(startMin, endMin) {
     const slots = this._getDaySlots().map((s) => ({ ...s }));
-    const presets = this._data?.supported_presets || DEFAULT_PRESETS;
+    const presets = this._getAvailablePresets();
     const defaultNewPreset = presets.includes("comfort")
       ? "comfort"
       : presets.find((p) => p !== "none" && p !== this._data?.default_preset) || presets[0] || "comfort";
@@ -1546,7 +1878,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
     const activeProfile = this._getActiveProfileName();
     const profileNames = Object.keys(d.profiles || { Standard: {} });
     const daySlots = this._getDaySlots(this._selectedDay);
-    const presets = Array.from(new Set([...(d.supported_presets || DEFAULT_PRESETS), ...DEFAULT_PRESETS]));
+    const presets = this._getAvailablePresets();
     const activeOverrides = Object.entries(d.overrides || {});
     const isToday = this._selectedDay === getTodayKey();
     const nowDt = new Date();
@@ -1567,8 +1899,30 @@ class SmartClimateSchedulerCard extends HTMLElement {
     statusParts.push(`${presetLabel}${phaseSuffix}`);
     const anomalySummary = formatAnomalySummary(live.anomaly, t);
 
+    const onlineTrvs = live.thermostats.filter((x) => x.available).length;
+    const totalTrvs = live.thermostats.length;
+    const metaParts = [];
+    if (d.room_temp_sensor) {
+      metaParts.push(`${t.roomSensorLabel} (${t.scsInternalOnlyHint})`);
+    } else if (totalTrvs > 1) {
+      metaParts.push(t.thermostatsMeanLabel);
+    }
+    const showTrvToggle = totalTrvs > 1 || onlineTrvs < totalTrvs;
+
+    let windowBannerHtml = "";
+    if (live.windowOpen) {
+      const pausePart = live.windowPauseEnabled ? ` · ${t.windowPauseNotice}` : "";
+      const closeCountdown =
+        live.windowPendingAction === "close" && live.windowPendingSeconds !== null
+          ? ` · ${t.windowClosingCountdown.replace("{sec}", String(live.windowPendingSeconds))}`
+          : "";
+      windowBannerHtml = `<div class="window-banner active">🪟 ${escapeHtml(`${t.windowOpenBanner}${pausePart}${closeCountdown}`)}</div>`;
+    } else if (live.windowPendingAction === "open" && live.windowPendingSeconds !== null) {
+      windowBannerHtml = `<div class="window-banner pending">🪟 ${escapeHtml(t.windowOpeningCountdown.replace("{sec}", String(live.windowPendingSeconds)))}</div>`;
+    }
+
     const basePresetKey = d.default_preset || "eco";
-    const basePresetColor = getPresetColor(basePresetKey);
+    const basePresetColor = resolvePresetColor(d, basePresetKey);
     const basePresetLabel = this._getPresetLabel(basePresetKey);
     const baseTemp = this._getPresetTemp(basePresetKey);
     const baseTempText = baseTemp !== undefined ? ` ${Number(baseTemp).toFixed(1).replace(/\.0$/, "")}°` : "";
@@ -1600,7 +1954,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
           .map((seg) => {
             const leftPct = (seg.startMin / 1440) * 100;
             const widthPct = Math.max(0.8, ((seg.endMin - seg.startMin) / 1440) * 100);
-            const col = getPresetColor(seg.targetPreset);
+            const col = resolvePresetColor(d, seg.targetPreset);
             const pLabel = this._getPresetLabel(seg.targetPreset);
             const kindLabel = seg.kind === "preheat" ? t.preheatPreview : t.cooldownPreview;
             const timeStr = `${formatMinutes(seg.startMin, false)}–${formatMinutes(seg.endMin, false)}`;
@@ -1625,7 +1979,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
         const leftPct = (sMin / 1440) * 100;
         const widthPct = Math.max(1.2, ((eMin - sMin) / 1440) * 100);
         const isSel = idx === this._selectedSlotIdx;
-        const col = getPresetColor(slot.preset);
+        const col = resolvePresetColor(d, slot.preset);
         const pLabel = this._getPresetLabel(slot.preset);
         const timeStr = `${formatMinutes(sMin, false)}-${formatMinutes(eMin, false)}`;
         const showFullText = widthPct >= 9.5;
@@ -1674,19 +2028,60 @@ class SmartClimateSchedulerCard extends HTMLElement {
         <div class="card-root">
           <!-- Compact Header -->
           <div class="header">
-            <div class="header-left">
-              <div class="header-inline">
+            <div class="header-top">
+              <div class="header-title-group">
                 <span class="room-title">${escapeHtml(roomTitle)}</span>
-                <span class="status-line tabular">
-                  ${statusParts.map((p) => `<span>${escapeHtml(p)}</span>`).join('<span class="sep">·</span>')}
-                </span>
+                ${(() => {
+                  const hc = live.hvacAction === "heating" ? "heating" : (live.hvacAction === "off" ? "off" : "idle");
+                  const hl = live.hvacAction === "heating" ? t.heatingActive : (live.hvacAction === "off" ? t.heatingOff : t.heatingIdle);
+                  return `<span class="heat-indicator ${hc}">
+                    <span class="heat-dot" aria-hidden="true"></span>
+                    ${escapeHtml(hl)}
+                  </span>`;
+                })()}
+              </div>
+              <div class="mode-segment" role="group" aria-label="HVAC Modus">
+                <button type="button" class="mode-btn ${live.climateMode === "auto" ? "active mode-auto" : ""}" data-climate-mode="auto">${escapeHtml(t.modeAuto)}</button>
+                <button type="button" class="mode-btn ${live.climateMode === "heat" ? "active mode-heat" : ""}" data-climate-mode="heat">${escapeHtml(t.modeHeat)}</button>
+                <button type="button" class="mode-btn ${live.climateMode === "off" ? "active mode-off" : ""}" data-climate-mode="off">${escapeHtml(t.modeOff)}</button>
+              </div>
+            </div>
+            <div class="header-details">
+              <div class="status-line tabular">
+                ${statusParts.map((p) => `<span>${escapeHtml(p)}</span>`).join('<span class="sep">·</span>')}
               </div>
               ${
-                activeOverrides.length > 0
-                  ? `<div class="override-banner">
-                      <span>${escapeHtml(t.overrideActive)}: ${escapeHtml(this._getPresetLabel(activeOverrides[0][1]?.preset))}</span>
-                      <button class="btn-inline-cancel" data-cancel-override="${escapeHtml(activeOverrides[0][0])}" type="button">${escapeHtml(t.cancelOverride)}</button>
+                metaParts.length > 0 || showTrvToggle
+                  ? `<div class="meta-line tabular">
+                      ${[
+                        ...metaParts.map((m) => `<span>${escapeHtml(m)}</span>`),
+                        ...(showTrvToggle
+                          ? [
+                              `<button type="button" id="btn-trvs-toggle" class="meta-link ${this._thermostatsDrawerOpen ? "open" : ""}">${escapeHtml(`${t.thermostatGroup}: ${onlineTrvs}/${totalTrvs}`)}</button>`,
+                            ]
+                          : []),
+                      ].join("")}
                     </div>`
+                  : ""
+              }
+              ${windowBannerHtml}
+              ${
+                activeOverrides.length > 0
+                  ? (() => {
+                      const [ovId, ovData] = activeOverrides[0];
+                      const hasTemp = ovData && ovData.temperature !== undefined && ovData.temperature !== null;
+                      const ovPreset = ovData?.preset;
+                      const ovLabel =
+                        hasTemp && (!ovPreset || ovPreset === "none")
+                          ? `${Number(ovData.temperature).toFixed(1)} °C`
+                          : this._getPresetLabel(ovPreset);
+                      const endStr = ovData?.end ? String(ovData.end).includes("T") ? String(ovData.end).slice(11, 16) : String(ovData.end).slice(0, 5) : "";
+                      const suffix = endStr ? ` (${endStr})` : "";
+                      return `<div class="override-banner">
+                      <span>${escapeHtml(t.overrideActive)}: ${escapeHtml(`${ovLabel}${suffix}`)}</span>
+                      <button class="btn-inline-cancel" data-cancel-override="${escapeHtml(ovId)}" type="button">${escapeHtml(t.cancelOverride)}</button>
+                    </div>`;
+                    })()
                   : ""
               }
               ${
@@ -1695,12 +2090,32 @@ class SmartClimateSchedulerCard extends HTMLElement {
                   : ""
               }
             </div>
-            <label class="auto-switch" title="${escapeHtml(t.automatic)}">
-              <input id="auto-toggle" type="checkbox" ${live.automationOn ? "checked" : ""} />
-              <span class="switch-track"><span class="switch-thumb"></span></span>
-              <span class="switch-label">${escapeHtml(t.automatic)}</span>
-            </label>
           </div>
+          ${
+            this._thermostatsDrawerOpen && live.thermostats.length > 0
+              ? `<div class="trv-drawer">
+                  ${live.thermostats
+                    .map((trv) => {
+                      const tStr = trv.available
+                        ? [
+                            trv.state,
+                            trv.hvac_action,
+                            trv.current_temperature !== null && trv.current_temperature !== undefined
+                              ? `${Number(trv.current_temperature).toFixed(1)}°`
+                              : null,
+                            trv.target_temperature !== null && trv.target_temperature !== undefined
+                              ? `→ ${Number(trv.target_temperature).toFixed(1)}°`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : t.offline;
+                      return `<div class="trv-row tabular ${trv.available ? "" : "offline"}"><span class="trv-id">${escapeHtml(trv.entity_id)}</span><span>${escapeHtml(tStr)}</span></div>`;
+                    })
+                    .join("")}
+                </div>`
+              : ""
+          }
           ${
             live.anomaly?.active && this._anomalyDetailsOpen
               ? `<div class="anomaly-banner">⚠️ <strong>${escapeHtml(t.anomalyWarning)}:</strong> ${escapeHtml(anomalySummary.detailText)}</div>`
@@ -1725,6 +2140,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
             <div class="action-buttons">
               ${this._toast ? `<span class="toast-msg">${escapeHtml(this._toast)}</span>` : ""}
+              <button class="btn-icon ${this._activePanel === "custom_presets" ? "active" : ""}" id="btn-custom-presets" type="button" title="${escapeHtml(t.customPresets)}" aria-label="${escapeHtml(t.customPresets)}">${ICONS.sliders}</button>
               <button class="btn-icon ${this._activePanel === "copy" ? "active" : ""}" id="btn-copy-day" type="button" title="${escapeHtml(t.copyDay)}" aria-label="${escapeHtml(t.copyDay)}">${ICONS.copy}</button>
               ${
                 this._config?.show_override_bar !== false
@@ -1841,6 +2257,37 @@ class SmartClimateSchedulerCard extends HTMLElement {
       `;
     }
 
+    if (this._activePanel === "custom_presets") {
+      const list = Array.isArray(this._draftPresets) ? this._draftPresets : [];
+      return `
+        <div class="popover-panel">
+          <div class="popover-title">${escapeHtml(t.customPresets)}</div>
+          <div class="cp-list">
+            ${list
+              .map(
+                (p, idx) => `
+                  <div class="cp-row" data-cp-idx="${idx}">
+                    <input id="cp-name-${idx}" class="ctrl-input cp-name" data-cp-name="${idx}" type="text" value="${escapeHtml(p.name || "")}" placeholder="${escapeHtml(t.presetName)}" />
+                    <div class="cp-temp-wrap">
+                      <input id="cp-temp-${idx}" class="ctrl-input tabular cp-temp" data-cp-temp="${idx}" type="number" min="5" max="30" step="0.1" value="${Number(p.temperature ?? 20).toFixed(1)}" />
+                      <span class="unit-label">°C</span>
+                    </div>
+                    <input class="cp-color" data-cp-color="${idx}" type="color" value="${escapeHtml(/^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : CUSTOM_PRESET_SWATCHES[idx % CUSTOM_PRESET_SWATCHES.length])}" title="${escapeHtml(t.presetColor)}" />
+                    <button type="button" class="btn-outline danger cp-del" data-cp-del="${idx}" ${list.length <= 1 ? "disabled" : ""} title="${escapeHtml(t.delete)}">×</button>
+                  </div>
+                `
+              )
+              .join("")}
+          </div>
+          <div class="popover-actions">
+            <button type="button" class="btn-outline" id="cp-add">${escapeHtml(t.addPreset)}</button>
+            <button type="button" class="btn-outline" id="panel-cancel">${escapeHtml(t.cancel)}</button>
+            <button type="button" class="btn-primary" id="cp-save">${escapeHtml(t.savePresets)}</button>
+          </div>
+        </div>
+      `;
+    }
+
     if (this._activePanel === "profile") {
       return `
         <div class="popover-panel">
@@ -1920,7 +2367,16 @@ class SmartClimateSchedulerCard extends HTMLElement {
     const root = this.shadowRoot;
     if (!root) return;
 
-    root.querySelector("#auto-toggle")?.addEventListener("change", () => this._handleToggleAuto());
+    root.querySelectorAll("[data-climate-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.climateMode;
+        if (mode) this._handleSetClimateMode(mode);
+      });
+    });
+    root.querySelector("#btn-trvs-toggle")?.addEventListener("click", () => {
+      this._thermostatsDrawerOpen = !this._thermostatsDrawerOpen;
+      this._render();
+    });
     root.querySelector("#btn-anomaly-toggle")?.addEventListener("click", () => {
       this._anomalyDetailsOpen = !this._anomalyDetailsOpen;
       this._render();
@@ -1932,6 +2388,17 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
     root.querySelector("#btn-profile-manage")?.addEventListener("click", () => {
       this._activePanel = this._activePanel === "profile" ? null : "profile";
+      this._render();
+    });
+
+    root.querySelector("#btn-custom-presets")?.addEventListener("click", () => {
+      if (this._activePanel === "custom_presets") {
+        this._activePanel = null;
+      } else {
+        const src = Array.isArray(this._data?.custom_presets) ? this._data.custom_presets : [];
+        this._draftPresets = src.map((p) => ({ ...p }));
+        this._activePanel = "custom_presets";
+      }
       this._render();
     });
 
@@ -2071,6 +2538,49 @@ class SmartClimateSchedulerCard extends HTMLElement {
         profile: this._getActiveProfileName(),
       });
     });
+
+    // Custom Presets panel
+    root.querySelectorAll("[data-cp-name]").forEach((inp) => {
+      inp.addEventListener("input", (ev) => {
+        const idx = parseInt(inp.dataset.cpName, 10);
+        if (this._draftPresets[idx]) this._draftPresets[idx].name = ev.target.value;
+      });
+    });
+    root.querySelectorAll("[data-cp-temp]").forEach((inp) => {
+      inp.addEventListener("input", (ev) => {
+        const idx = parseInt(inp.dataset.cpTemp, 10);
+        const val = parseFloat(ev.target.value);
+        if (this._draftPresets[idx] && !Number.isNaN(val)) {
+          this._draftPresets[idx].temperature = Math.round(val * 10) / 10;
+        }
+      });
+    });
+    root.querySelectorAll("[data-cp-color]").forEach((inp) => {
+      inp.addEventListener("change", (ev) => {
+        const idx = parseInt(inp.dataset.cpColor, 10);
+        if (this._draftPresets[idx]) this._draftPresets[idx].color = ev.target.value;
+      });
+    });
+    root.querySelectorAll("[data-cp-del]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.cpDel, 10);
+        if (this._draftPresets.length > 1 && idx >= 0 && idx < this._draftPresets.length) {
+          this._draftPresets.splice(idx, 1);
+          this._render();
+        }
+      });
+    });
+    root.querySelector("#cp-add")?.addEventListener("click", () => {
+      const idx = this._draftPresets.length;
+      this._draftPresets.push({
+        id: "",
+        name: `Preset ${idx + 1}`,
+        temperature: 20.0,
+        color: CUSTOM_PRESET_SWATCHES[idx % CUSTOM_PRESET_SWATCHES.length],
+      });
+      this._render();
+    });
+    root.querySelector("#cp-save")?.addEventListener("click", () => this._handleSaveCustomPresets());
   }
 
   _getStyles() {
@@ -2081,6 +2591,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
         --scs-accent-hover: #d97706;
         --scs-bg: var(--card-background-color, #1c212b);
         --scs-surface: var(--secondary-background-color, rgba(255, 255, 255, 0.04));
+        --scs-surface-alt: color-mix(in srgb, var(--scs-text) 8%, transparent);
         --scs-border: var(--divider-color, rgba(255, 255, 255, 0.1));
         --scs-text: var(--primary-text-color, #f1f5f9);
         --scs-muted: var(--secondary-text-color, #94a3b8);
@@ -2107,21 +2618,27 @@ class SmartClimateSchedulerCard extends HTMLElement {
       }
       .header {
         display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .header-top {
+        display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
       }
-      .header-left {
+      .header-title-group {
         min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .header-inline {
+        flex: 1;
         display: flex;
         flex-wrap: wrap;
-        align-items: baseline;
+        align-items: center;
         gap: 4px 8px;
+      }
+      .header-details {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
         min-width: 0;
       }
       .room-title {
@@ -2129,31 +2646,175 @@ class SmartClimateSchedulerCard extends HTMLElement {
         font-weight: 600;
         line-height: 1.2;
         color: var(--scs-text);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .heat-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.2;
+        padding: 2px 7px;
+        border-radius: 5px;
+        white-space: nowrap;
+      }
+      .heat-indicator.heating {
+        background: rgba(245, 158, 11, 0.18);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        color: color-mix(in srgb, #f59e0b 82%, var(--scs-text));
+      }
+      .heat-indicator.idle {
+        background: var(--scs-surface-alt);
+        border: 1px solid var(--scs-border);
+        color: var(--scs-muted);
+      }
+      .heat-indicator.off {
+        background: rgba(148, 163, 184, 0.1);
+        border: 1px solid var(--scs-border);
+        color: var(--scs-muted);
+        opacity: 0.78;
+      }
+      .heat-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .heat-indicator.heating .heat-dot {
+        background: #f59e0b;
+        box-shadow: 0 0 6px rgba(245, 158, 11, 0.75);
+      }
+      .heat-indicator.idle .heat-dot,
+      .heat-indicator.off .heat-dot {
+        background: var(--scs-muted);
+        opacity: 0.55;
       }
       .status-line {
         font-size: 0.78rem;
         color: var(--scs-muted);
-        display: inline-flex;
+        display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 4px;
+        gap: 2px 5px;
       }
       .sep {
         opacity: 0.55;
+      }
+      .meta-line {
+        font-size: 0.72rem;
+        color: var(--scs-muted);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 3px 10px;
+      }
+      .meta-link {
+        background: transparent;
+        border: none;
+        padding: 0;
+        color: color-mix(in srgb, var(--scs-accent) 78%, var(--scs-text));
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .window-banner {
+        font-size: 0.72rem;
+        border-radius: 6px;
+        padding: 3px 7px;
+        align-self: flex-start;
+        font-weight: 500;
+        margin-top: 2px;
+      }
+      .window-banner.active {
+        background: rgba(56, 189, 248, 0.14);
+        border: 1px solid rgba(56, 189, 248, 0.42);
+        color: color-mix(in srgb, #0284c7 75%, var(--scs-text));
+      }
+      .window-banner.pending {
+        background: rgba(245, 158, 11, 0.14);
+        border: 1px solid rgba(245, 158, 11, 0.4);
+        color: color-mix(in srgb, #d97706 78%, var(--scs-text));
+      }
+      .trv-drawer {
+        background: var(--scs-surface);
+        border: 1px solid var(--scs-border);
+        border-radius: 7px;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .trv-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.72rem;
+        color: var(--scs-muted);
+      }
+      .trv-row.offline {
+        color: color-mix(in srgb, #ef4444 75%, var(--scs-text));
+      }
+      .trv-id {
+        color: var(--scs-text);
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cp-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .cp-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+      }
+      .cp-name {
+        flex: 1;
+        min-width: 110px;
+      }
+      .cp-temp-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .cp-temp {
+        width: 68px;
+      }
+      .cp-color {
+        width: 30px;
+        height: 30px;
+        padding: 1px;
+        border-radius: 6px;
+        border: 1px solid var(--scs-border);
+        background: var(--scs-surface);
+        cursor: pointer;
+      }
+      .cp-del {
+        min-width: 28px;
+        padding: 0 6px;
       }
       .override-banner {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         font-size: 0.74rem;
-        color: #fbbf24;
-        font-weight: 500;
+        color: color-mix(in srgb, #d97706 78%, var(--scs-text));
+        font-weight: 600;
       }
       .btn-inline-cancel {
         background: transparent;
-        border: 1px solid rgba(251, 191, 36, 0.45);
-        color: #fbbf24;
+        border: 1px solid rgba(217, 119, 6, 0.45);
+        color: color-mix(in srgb, #d97706 78%, var(--scs-text));
         border-radius: 5px;
         padding: 1px 6px;
         font-size: 0.7rem;
@@ -2188,48 +2849,45 @@ class SmartClimateSchedulerCard extends HTMLElement {
         padding: 6px 8px;
         line-height: 1.35;
       }
-      .auto-switch {
+      .mode-segment {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        cursor: pointer;
-        user-select: none;
+        background: var(--scs-surface);
+        border: 1px solid var(--scs-border);
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
         flex-shrink: 0;
       }
-      .auto-switch input {
-        position: absolute;
-        opacity: 0;
-        width: 0;
-        height: 0;
+      .mode-btn {
+        border: none;
+        background: transparent;
+        color: var(--scs-muted);
+        font-family: inherit;
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.2;
+        padding: 4px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 140ms ease, color 140ms ease;
+        white-space: nowrap;
       }
-      .switch-track {
-        width: 36px;
-        height: 20px;
-        border-radius: 999px;
-        background: var(--scs-border);
-        position: relative;
-        transition: background 150ms ease;
+      .mode-btn:hover {
+        color: var(--scs-text);
       }
-      .auto-switch input:checked + .switch-track {
+      .mode-btn.active.mode-auto {
         background: var(--scs-accent);
+        color: #111827;
       }
-      .switch-thumb {
-        position: absolute;
-        top: 2px;
-        left: 2px;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: #ffffff;
-        transition: transform 150ms ease;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      .mode-btn.active.mode-heat {
+        background: rgba(249, 115, 22, 0.2);
+        color: color-mix(in srgb, #ea580c 78%, var(--scs-text));
+        box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.5);
       }
-      .auto-switch input:checked + .switch-track .switch-thumb {
-        transform: translateX(16px);
-      }
-      .switch-label {
-        font-size: 0.78rem;
-        font-weight: 500;
+      .mode-btn.active.mode-off {
+        background: color-mix(in srgb, var(--scs-text) 14%, transparent);
+        color: var(--scs-text);
       }
       .toolbar {
         display: flex;
@@ -2305,7 +2963,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
       .btn-icon.active {
         border-color: var(--scs-accent);
         background: rgba(245, 158, 11, 0.14);
-        color: var(--scs-accent);
+        color: color-mix(in srgb, var(--scs-accent) 78%, var(--scs-text));
       }
       .btn-outline.danger {
         color: var(--scs-danger);
@@ -2364,7 +3022,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
       .day-tab.active {
         background: rgba(245, 158, 11, 0.18);
         border-color: rgba(245, 158, 11, 0.55);
-        color: var(--scs-accent);
+        color: color-mix(in srgb, var(--scs-accent) 78%, var(--scs-text));
         font-weight: 600;
       }
       .day-indicator {
@@ -2402,10 +3060,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
         top: -2px;
         bottom: 16px;
         width: 2px;
-        background: #f8fafc;
+        background: var(--scs-text);
         pointer-events: none;
         z-index: 10;
-        box-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+        box-shadow: 0 0 0 1px var(--scs-bg);
       }
       .now-label {
         position: absolute;
@@ -2621,7 +3279,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
       .day-chip.active {
         background: rgba(245, 158, 11, 0.2);
         border-color: var(--scs-accent);
-        color: var(--scs-accent);
+        color: color-mix(in srgb, var(--scs-accent) 78%, var(--scs-text));
         font-weight: 600;
       }
       .day-chip:disabled {
@@ -3046,10 +3704,15 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     if (!config) {
       throw new Error("Invalid configuration");
     }
+    const rawRoomNames =
+      config.room_names && typeof config.room_names === "object" && !Array.isArray(config.room_names)
+        ? config.room_names
+        : {};
     this._config = {
       title: "",
       rooms: [],
       room_order: [],
+      room_names: { ...rawRoomNames },
       show_mini_timeline: true,
       show_thermal_preview: true,
       show_override_bar: true,
@@ -3057,6 +3720,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       default_filter: "all",
       default_sort: "name",
       ...config,
+      room_names: { ...rawRoomNames },
     };
     this._filterMode = this._config.default_filter || "all";
     this._sortMode = this._config.default_sort || "name";
@@ -3066,6 +3730,26 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     } else {
       this._render();
     }
+  }
+
+  _getRoomDisplayName(room) {
+    const entryId = room?.entry_id;
+    const roomNames =
+      this._config?.room_names &&
+      typeof this._config.room_names === "object" &&
+      !Array.isArray(this._config.room_names)
+        ? this._config.room_names
+        : null;
+    if (roomNames) {
+      const byId = entryId && typeof roomNames[entryId] === "string" ? roomNames[entryId].trim() : "";
+      if (byId) return byId;
+      const byName =
+        room?.room_name && typeof roomNames[room.room_name] === "string"
+          ? roomNames[room.room_name].trim()
+          : "";
+      if (byName) return byName;
+    }
+    return room?.room_name || entryId || "";
   }
 
   getCardSize() {
@@ -3085,19 +3769,26 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     if (this._roomsData.length > 0) {
       const sig = this._roomsData
         .map((d) => {
-          const ids = [
-            d.schedule_entity_id,
-            d.climate_entity,
-            d.automation_switch_entity_id,
-            d.profile_select_entity_id,
-            d.anomaly_entity_id,
-          ].filter(Boolean);
+          const ids = Array.from(
+            new Set(
+              [
+                d.schedule_entity_id,
+                d.climate_entity,
+                ...(Array.isArray(d.climate_entities) ? d.climate_entities : []),
+                d.room_temp_sensor,
+                ...(Array.isArray(d.window_sensors) ? d.window_sensors : []),
+                d.profile_select_entity_id,
+                d.anomaly_entity_id,
+                d.virtual_climate_entity_id,
+              ].filter(Boolean)
+            )
+          );
           return ids
             .map((id) => {
               const st = hass.states?.[id];
               if (!st) return `${id}:missing`;
               const attrs = st.attributes || {};
-              return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.primary_type}`;
+              return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.primary_type}:${attrs.window_open}`;
             })
             .join(",");
         })
@@ -3169,17 +3860,82 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
 
   _getRoomLive(d) {
     const st = this._hass?.states || {};
+    const climateIds = Array.isArray(d.climate_entities) && d.climate_entities.length > 0
+      ? d.climate_entities
+      : (d.climate_entity ? [d.climate_entity] : []);
     const clSt = d.climate_entity ? st[d.climate_entity] : null;
-    const swSt = d.automation_switch_entity_id ? st[d.automation_switch_entity_id] : null;
+    const clRoomSt = d.virtual_climate_entity_id ? st[d.virtual_climate_entity_id] : null;
     const schSt = d.schedule_entity_id ? st[d.schedule_entity_id] : null;
 
-    const automationOn = swSt ? swSt.state === "on" : Boolean(d.automation_enabled);
-    const curTemp = clSt?.attributes?.current_temperature ?? d.current_temperature;
-    const tgtTemp = d.target_temperature ?? clSt?.attributes?.temperature;
+    const rawClimateMode = String(clRoomSt?.state || "").toLowerCase();
+    const climateMode = ["auto", "heat", "off"].includes(rawClimateMode)
+      ? rawClimateMode
+      : (["auto", "heat", "off"].includes(String(d.climate_mode || "").toLowerCase())
+          ? String(d.climate_mode).toLowerCase()
+          : (d.automation_enabled ? "auto" : "off"));
+    const automationOn = climateMode === "auto";
+    const thermostats = climateIds.map((eid) => {
+      const liveSt = st[eid];
+      const baseMeta = (Array.isArray(d.thermostat_states) ? d.thermostat_states : []).find((x) => x.entity_id === eid) || {};
+      if (liveSt) {
+        const attrs = liveSt.attributes || {};
+        const avail = !["unknown", "unavailable", "none", ""].includes(String(liveSt.state || "").toLowerCase());
+        return {
+          entity_id: eid,
+          state: liveSt.state,
+          hvac_action: attrs.hvac_action ?? baseMeta.hvac_action ?? null,
+          current_temperature: attrs.current_temperature ?? baseMeta.current_temperature ?? null,
+          target_temperature: attrs.temperature ?? baseMeta.target_temperature ?? null,
+          available: avail,
+        };
+      }
+      return {
+        entity_id: eid,
+        state: baseMeta.state || "unavailable",
+        hvac_action: baseMeta.hvac_action ?? null,
+        current_temperature: baseMeta.current_temperature ?? null,
+        target_temperature: baseMeta.target_temperature ?? null,
+        available: Boolean(baseMeta.available),
+      };
+    });
+
+    let liveRoomSensorTemp = null;
+    if (d.room_temp_sensor && st[d.room_temp_sensor]) {
+      const rSt = st[d.room_temp_sensor];
+      if (!["unknown", "unavailable", "none", ""].includes(String(rSt.state || "").toLowerCase())) {
+        const parsed = Number(rSt.state);
+        if (!Number.isNaN(parsed)) liveRoomSensorTemp = parsed;
+      }
+    }
+    const groupTemps = thermostats
+      .filter((trv) => trv.available && trv.current_temperature !== null && trv.current_temperature !== undefined)
+      .map((trv) => Number(trv.current_temperature))
+      .filter((n) => !Number.isNaN(n));
+    const groupMeanTemp = groupTemps.length > 0
+      ? groupTemps.reduce((acc, v) => acc + v, 0) / groupTemps.length
+      : null;
+
+    const curTemp = d.room_temp_sensor
+      ? (liveRoomSensorTemp ?? d.current_temperature)
+      : (groupMeanTemp ?? clSt?.attributes?.current_temperature ?? d.current_temperature);
+    const tgtTemp = d.target_temperature ?? clRoomSt?.attributes?.temperature ?? clSt?.attributes?.temperature;
     const activePreset = (schSt && !["unknown", "unavailable"].includes(schSt.state)) ? schSt.state : d.active_preset;
     const preheating = Boolean(d.preheat?.is_preheating);
     const coolingDown = Boolean(d.cooldown?.is_cooling_down);
-    const hvacAction = clSt?.attributes?.hvac_action ?? d.hvac_action ?? null;
+    const windowOpen = Boolean(d.window_open);
+    const windowPauseEnabled = d.window_pause_enabled !== false;
+    const rawRoomAction = String(clRoomSt?.attributes?.hvac_action || d.hvac_action || "").toLowerCase();
+    let hvacAction = "idle";
+    if (climateMode === "off" || (windowOpen && windowPauseEnabled)) {
+      hvacAction = "off";
+    } else if (["heating", "idle", "off"].includes(rawRoomAction)) {
+      hvacAction = rawRoomAction;
+    } else if (
+      thermostats.some((trv) => trv.available && String(trv.state || "").toLowerCase() !== "off" && trv.hvac_action === "heating") ||
+      Boolean(d.is_heating)
+    ) {
+      hvacAction = "heating";
+    }
     const isHeating = hvacAction === "heating";
     const activeOverrides = Object.entries(d.overrides || {});
     const tempDelta =
@@ -3189,6 +3945,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     const anomaly = resolveLiveAnomaly(d, st);
 
     return {
+      climateMode,
       automationOn,
       curTemp,
       tgtTemp,
@@ -3202,6 +3959,10 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       anomaly,
       anomalyActive: Boolean(anomaly.active),
       anomalyType: anomaly.primary_type || null,
+      thermostats,
+      windowOpen,
+      windowPendingAction: d.window_pending_action || null,
+      windowPendingSeconds: computeRemainingSeconds(d.window_pending_until),
     };
   }
 
@@ -3256,8 +4017,8 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         const diff = b.live.tempDelta - a.live.tempDelta;
         if (Math.abs(diff) > 0.05) return diff;
       }
-      const nameA = String(a.room.room_name || a.room.entry_id || "").toLowerCase();
-      const nameB = String(b.room.room_name || b.room.entry_id || "").toLowerCase();
+      const nameA = String(this._getRoomDisplayName(a.room)).toLowerCase();
+      const nameB = String(this._getRoomDisplayName(b.room)).toLowerCase();
       return nameA.localeCompare(nameB);
     });
 
@@ -3271,28 +4032,27 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     return labels[lower] || preset || "Eco";
   }
 
-  async _toggleAuto(entryId) {
+  async _setRoomMode(entryId, hvacMode) {
     const room = this._roomsData.find((r) => r.entry_id === entryId);
     if (!this._hass || !room?.entry_id) return;
-    const { automationOn } = this._getRoomLive(room);
     try {
       const updated = await this._hass.callWS({
-        type: `${DOMAIN}/set_automation`,
+        type: `${DOMAIN}/set_climate_mode`,
         entry_id: room.entry_id,
-        enabled: !automationOn,
+        hvac_mode: hvacMode,
       });
       if (updated && updated.entry_id) {
         this._roomsData = this._roomsData.map((r) => (r.entry_id === entryId ? updated : r));
       }
       this._error = null;
     } catch (err) {
-      this._error = err?.message || "Toggle automation failed";
+      this._error = err?.message || "Set climate mode failed";
     }
     this._render();
     setTimeout(() => this._fetchAllRooms(false), 250);
   }
 
-  async _bulkSetAutomation(turnOn) {
+  async _bulkSetClimateMode(hvacMode) {
     if (!this._hass || this._bulkPending) return;
     const entryIds = this._getFilteredSortedRooms()
       .map((x) => x.room?.entry_id)
@@ -3304,9 +4064,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     this._render();
     try {
       const res = await this._hass.callWS({
-        type: `${DOMAIN}/set_automation`,
+        type: `${DOMAIN}/set_climate_mode`,
         entry_ids: entryIds,
-        enabled: Boolean(turnOn),
+        hvac_mode: hvacMode,
       });
       if (Array.isArray(res?.rooms)) {
         const updatedMap = new Map(res.rooms.filter(Boolean).map((r) => [r.entry_id, r]));
@@ -3326,7 +4086,11 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     const visible = this._getFilteredSortedRooms().map((x) => x.room);
     if (visible.length === 0) return;
 
-    const preset = this._bulkOverridePreset || "eco";
+    const bulkPresets = this._getBulkOverridePresets();
+    const selectVal = this.shadowRoot?.querySelector("#ov-bulk-ov-preset")?.value;
+    const candidate = selectVal || this._bulkOverridePreset;
+    const preset = bulkPresets.includes(candidate) ? candidate : (bulkPresets[0] || candidate || "eco");
+    this._bulkOverridePreset = preset;
     const minutes = Number(this._bulkOverrideDuration || 60);
     this._bulkPending = true;
     this._error = null;
@@ -3422,9 +4186,41 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     }
   }
 
+  _getRoomOverridePresets(room) {
+    if (!room) {
+      return DEFAULT_PRESETS.filter((p) => p !== "none");
+    }
+    if (Array.isArray(room.custom_presets) && room.custom_presets.length > 0) {
+      return room.custom_presets.map((p) => p.id);
+    }
+    return Array.from(new Set([...(room.supported_presets || DEFAULT_PRESETS), ...DEFAULT_PRESETS])).filter(
+      (p) => p !== "none"
+    );
+  }
+
+  _getBulkOverridePresets() {
+    return Array.from(
+      new Set([
+        ...this._roomsData.flatMap((r) =>
+          Array.isArray(r.custom_presets) && r.custom_presets.length > 0
+            ? r.custom_presets.map((p) => p.id)
+            : (r.supported_presets || DEFAULT_PRESETS)
+        ),
+        ...DEFAULT_PRESETS,
+      ])
+    ).filter((p) => p !== "none");
+  }
+
   async _startOverride(entryId) {
     if (!this._hass) return;
-    const preset = this._overridePresets[entryId] || "boost";
+    const room = this._roomsData.find((r) => r.entry_id === entryId);
+    const presets = this._getRoomOverridePresets(room);
+    const selectEl = Array.from(this.shadowRoot?.querySelectorAll(".ov-ov-preset") || []).find(
+      (el) => el.dataset.ovPresetEntry === entryId
+    );
+    const candidate = selectEl?.value || this._overridePresets[entryId];
+    const preset = candidate && presets.includes(candidate) ? candidate : (presets[0] || candidate || "comfort");
+    this._overridePresets[entryId] = preset;
     const minutes = Number(this._overrideDurations[entryId] || 60);
     try {
       await this._hass.callService(DOMAIN, "set_override", {
@@ -3456,7 +4252,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     const todayKey = getTodayKey();
     const activeProfile = d.active_profile || "Standard";
     const daySlots = d.profiles?.[activeProfile]?.[todayKey] || [];
-    const baseColor = getPresetColor(d.default_preset || "eco");
+    const baseColor = resolvePresetColor(d, d.default_preset || "eco");
     const nowDt = new Date();
     const nowPct = ((nowDt.getHours() * 60 + nowDt.getMinutes()) / 1440) * 100;
 
@@ -3466,7 +4262,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         const eMin = slot.to?.startsWith("23:59") ? 1440 : parseMinutes(slot.to);
         const leftPct = (sMin / 1440) * 100;
         const widthPct = Math.max(1, ((eMin - sMin) / 1440) * 100);
-        const col = getPresetColor(slot.preset);
+        const col = resolvePresetColor(d, slot.preset);
         return `<div class="ov-mini-slot" style="left:${leftPct}%;width:${widthPct}%;background:${col.bg};"></div>`;
       })
       .join("");
@@ -3476,7 +4272,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           .map((seg) => {
             const leftPct = (seg.startMin / 1440) * 100;
             const widthPct = Math.max(0.8, ((seg.endMin - seg.startMin) / 1440) * 100);
-            const col = getPresetColor(seg.targetPreset);
+            const col = resolvePresetColor(d, seg.targetPreset);
             return `<div class="ov-mini-thermal" style="left:${leftPct}%;width:${widthPct}%;--tp-color:${col.bg};--tp-border:${col.border};"></div>`;
           })
           .join("")
@@ -3532,9 +4328,10 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     const allProfileNames = Array.from(
       new Set(visibleEntries.flatMap(({ room }) => Object.keys(room.profiles || {})))
     );
-    const bulkPresets = Array.from(
-      new Set([...(this._roomsData[0]?.supported_presets || DEFAULT_PRESETS), ...DEFAULT_PRESETS])
-    ).filter((p) => p !== "none");
+    const bulkPresets = this._getBulkOverridePresets();
+    const selBulkPreset = bulkPresets.includes(this._bulkOverridePreset)
+      ? this._bulkOverridePreset
+      : (bulkPresets[0] || "eco");
 
     const filterChips = [
       { key: "all", label: `${t.filterAll} (${countAll})` },
@@ -3549,26 +4346,42 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     const roomsHtml = visibleEntries
       .map(({ room: d, live }) => {
         const expanded = this._expandedRoomId === d.entry_id;
-        const presetCol = getPresetColor(live.activePreset);
+        const presetCol = resolvePresetColor(d, live.activePreset);
         const presetLabel = this._getPresetLabel(d, live.activePreset);
         const profileNames = Object.keys(d.profiles || { Standard: {} });
         const activeProfile = d.active_profile || "Standard";
-        const presets = Array.from(new Set([...(d.supported_presets || DEFAULT_PRESETS), ...DEFAULT_PRESETS])).filter(
-          (p) => p !== "none"
-        );
-        const selOvPreset = this._overridePresets[d.entry_id] || "boost";
+        const presets = this._getRoomOverridePresets(d);
+        const storedOvPreset = this._overridePresets[d.entry_id];
+        const selOvPreset = storedOvPreset && presets.includes(storedOvPreset)
+          ? storedOvPreset
+          : (presets[0] || "comfort");
         const selOvDur = Number(this._overrideDurations[d.entry_id] || 60);
 
         let phaseBadge = "";
-        if (live.activeOverrides.length > 0) {
-          phaseBadge = `<span class="ov-phase ov-phase-warn">${escapeHtml(t.overrideActive)}</span>`;
+        if (live.windowOpen) {
+          phaseBadge = `<span class="ov-phase ov-phase-cool">🪟 ${escapeHtml(t.windowOpenBanner)}</span>`;
+        } else if (live.activeOverrides.length > 0) {
+          const ovData = live.activeOverrides[0][1];
+          const ovTempLabel =
+            ovData && ovData.temperature !== undefined && ovData.temperature !== null && (!ovData.preset || ovData.preset === "none")
+              ? ` ${Number(ovData.temperature).toFixed(1)}°`
+              : "";
+          phaseBadge = `<span class="ov-phase ov-phase-warn">${escapeHtml(`${t.overrideActive}${ovTempLabel}`)}</span>`;
         } else if (live.preheating) {
           phaseBadge = `<span class="ov-phase ov-phase-heat">${escapeHtml(t.preheating)}</span>`;
         } else if (live.coolingDown) {
           phaseBadge = `<span class="ov-phase ov-phase-cool">${escapeHtml(t.coolingDown)}</span>`;
-        } else if (live.isHeating) {
-          phaseBadge = `<span class="ov-phase ov-phase-heat">${escapeHtml(t.heatingActive)}</span>`;
         }
+
+        const heatClass = live.hvacAction === "heating" ? "heating" : (live.hvacAction === "off" ? "off" : "idle");
+        const heatLabel = live.hvacAction === "heating" ? t.heatingActive : (live.hvacAction === "off" ? t.heatingOff : t.heatingIdle);
+        const heatStateBadge = `<span class="ov-heat-state ${heatClass}"><span class="ov-heat-dot" aria-hidden="true"></span>${escapeHtml(heatLabel)}</span>`;
+
+        const onlineTrvs = live.thermostats.filter((x) => x.available).length;
+        const totalTrvs = live.thermostats.length;
+        const trvCountBadge = totalTrvs > 1
+          ? `<span class="ov-trv-count tabular">${onlineTrvs}/${totalTrvs} TRV</span>`
+          : "";
 
         const anomalySummary = formatAnomalySummary(live.anomaly, t);
         const anomalyBadge = live.anomalyActive
@@ -3587,32 +4400,60 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           ? `${t.nextAction}: ${nextAct.action} (${nextAct.time})`
           : "";
 
+        const drawerMetaParts = [];
+        if (d.room_temp_sensor) drawerMetaParts.push(`${t.roomSensorLabel}: ${d.room_temp_sensor}`);
+        else if (totalTrvs > 1) drawerMetaParts.push(t.thermostatsMeanLabel);
+        if (live.windowPendingAction && live.windowPendingSeconds !== null) {
+          const msgKey = live.windowPendingAction === "open" ? t.windowOpeningCountdown : t.windowClosingCountdown;
+          drawerMetaParts.push(msgKey.replace("{sec}", String(live.windowPendingSeconds)));
+        }
+
+        const displayName = this._getRoomDisplayName(d);
+        const rawRoomName = String(d.room_name || d.entry_id || "");
+        const nameTitleAttr = displayName !== rawRoomName ? ` title="${escapeHtml(rawRoomName)}"` : "";
+
         return `
           <div class="ov-room ${expanded ? "expanded" : ""} ${live.anomalyActive ? "has-anomaly" : ""}" data-room-id="${escapeHtml(d.entry_id)}">
             <div class="ov-row" data-toggle-expand="${escapeHtml(d.entry_id)}">
-              <div class="ov-row-main">
-                <div class="ov-row-top">
-                  <span class="ov-room-name">${escapeHtml(d.room_name || d.entry_id)}</span>
-                  <span class="ov-preset-dot" style="background:${presetCol.bg};border-color:${presetCol.border};color:${presetCol.text};">${escapeHtml(presetLabel)}</span>
-                  ${phaseBadge}
-                  ${anomalyBadge}
-                  <span class="ov-temps tabular">${escapeHtml(tempStr)}</span>
+              <div class="ov-row-header">
+                <span class="ov-room-name"${nameTitleAttr}>${escapeHtml(displayName)}</span>
+                <div class="ov-row-actions">
+                  <div class="mode-segment compact" data-stop-expand="1" role="group" aria-label="HVAC Modus">
+                    <button type="button" class="mode-btn ${live.climateMode === "auto" ? "active mode-auto" : ""}" data-ov-mode-entry="${escapeHtml(d.entry_id)}" data-ov-mode="auto">${escapeHtml(t.modeAuto)}</button>
+                    <button type="button" class="mode-btn ${live.climateMode === "heat" ? "active mode-heat" : ""}" data-ov-mode-entry="${escapeHtml(d.entry_id)}" data-ov-mode="heat">${escapeHtml(t.modeHeat)}</button>
+                    <button type="button" class="mode-btn ${live.climateMode === "off" ? "active mode-off" : ""}" data-ov-mode-entry="${escapeHtml(d.entry_id)}" data-ov-mode="off">${escapeHtml(t.modeOff)}</button>
+                  </div>
+                  <span class="ov-chevron ${expanded ? "open" : ""}">${ICONS.chevron}</span>
                 </div>
-                ${showMini ? this._renderMiniTimeline(d, t) : ""}
               </div>
-              <div class="ov-row-actions">
-                <label class="auto-switch" title="${escapeHtml(t.automatic)}" data-stop-expand="1">
-                  <input class="ov-auto-input" data-auto-entry="${escapeHtml(d.entry_id)}" type="checkbox" ${live.automationOn ? "checked" : ""} />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
-                </label>
-                <span class="ov-chevron ${expanded ? "open" : ""}">${ICONS.chevron}</span>
+              <div class="ov-row-meta">
+                <div class="ov-row-badges">
+                  <span class="ov-preset-dot" style="background:${presetCol.bg};border-color:${presetCol.border};color:${presetCol.text};">${escapeHtml(presetLabel)}</span>
+                  ${heatStateBadge}
+                  ${phaseBadge}
+                  ${trvCountBadge}
+                  ${anomalyBadge}
+                </div>
+                ${tempStr ? `<span class="ov-temps tabular">${escapeHtml(tempStr)}</span>` : ""}
               </div>
+              ${showMini ? this._renderMiniTimeline(d, t) : ""}
             </div>
 
             ${
               expanded
                 ? `<div class="ov-drawer">
                     ${live.anomalyActive ? `<div class="ov-anomaly-detail">⚠️ <strong>${escapeHtml(t.anomalyWarning)}:</strong> ${escapeHtml(anomalySummary.detailText)}</div>` : ""}
+                    ${drawerMetaParts.length > 0 ? `<div class="ov-next-action tabular">${escapeHtml(drawerMetaParts.join(" · "))}</div>` : ""}
+                    ${
+                      live.thermostats.length > 1
+                        ? `<div class="ov-trv-list tabular">${live.thermostats
+                            .map(
+                              (trv) =>
+                                `${trv.entity_id} (${trv.available ? `${trv.state}${trv.target_temperature !== null && trv.target_temperature !== undefined ? ` ${Number(trv.target_temperature).toFixed(1)}°` : ""}` : t.offline})`
+                            )
+                            .join(" · ")}</div>`
+                        : ""
+                    }
                     ${nextActionLine ? `<div class="ov-next-action tabular">${escapeHtml(nextActionLine)}</div>` : ""}
                     <div class="ov-drawer-controls">
                       <label class="ov-ctrl-group">
@@ -3681,8 +4522,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
             </select>
           </div>
           <div class="ov-bulk-row">
-            <button type="button" class="btn-outline ov-bulk-btn" id="ov-bulk-on" ${this._bulkPending || visibleEntries.length === 0 ? "disabled" : ""}>${escapeHtml(t.bulkAutoOn)}</button>
-            <button type="button" class="btn-outline ov-bulk-btn" id="ov-bulk-off" ${this._bulkPending || visibleEntries.length === 0 ? "disabled" : ""}>${escapeHtml(t.bulkAutoOff)}</button>
+            <button type="button" class="btn-outline ov-bulk-btn" id="ov-bulk-auto" ${this._bulkPending || visibleEntries.length === 0 ? "disabled" : ""}>${escapeHtml(t.bulkModeAuto)}</button>
+            <button type="button" class="btn-outline ov-bulk-btn" id="ov-bulk-heat" ${this._bulkPending || visibleEntries.length === 0 ? "disabled" : ""}>${escapeHtml(t.bulkModeHeat)}</button>
+            <button type="button" class="btn-outline ov-bulk-btn" id="ov-bulk-off" ${this._bulkPending || visibleEntries.length === 0 ? "disabled" : ""}>${escapeHtml(t.bulkModeOff)}</button>
             ${
               showOv
                 ? `<button type="button" class="btn-outline ov-bulk-btn ${this._bulkOverrideOpen ? "active" : ""}" id="ov-bulk-ov-toggle" ${this._bulkPending || visibleEntries.length === 0 ? "disabled" : ""}>${escapeHtml(t.bulkOverride)}</button>`
@@ -3709,7 +4551,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
                     ${bulkPresets
                       .map(
                         (p) =>
-                          `<option value="${escapeHtml(p)}" ${p === this._bulkOverridePreset ? "selected" : ""}>${escapeHtml(this._getPresetLabel(this._roomsData[0], p))}</option>`
+                          `<option value="${escapeHtml(p)}" ${p === selBulkPreset ? "selected" : ""}>${escapeHtml(this._getPresetLabel(this._roomsData[0], p))}</option>`
                       )
                       .join("")}
                   </select>
@@ -3774,8 +4616,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       this._render();
     });
 
-    root.querySelector("#ov-bulk-on")?.addEventListener("click", () => this._bulkSetAutomation(true));
-    root.querySelector("#ov-bulk-off")?.addEventListener("click", () => this._bulkSetAutomation(false));
+    root.querySelector("#ov-bulk-auto")?.addEventListener("click", () => this._bulkSetClimateMode("auto"));
+    root.querySelector("#ov-bulk-heat")?.addEventListener("click", () => this._bulkSetClimateMode("heat"));
+    root.querySelector("#ov-bulk-off")?.addEventListener("click", () => this._bulkSetClimateMode("off"));
     root.querySelector("#ov-bulk-ov-toggle")?.addEventListener("click", () => {
       this._bulkOverrideOpen = !this._bulkOverrideOpen;
       this._render();
@@ -3807,8 +4650,13 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       });
     });
 
-    root.querySelectorAll(".ov-auto-input").forEach((inp) => {
-      inp.addEventListener("change", () => this._toggleAuto(inp.dataset.autoEntry));
+    root.querySelectorAll("[data-ov-mode-entry]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const entryId = btn.dataset.ovModeEntry;
+        const mode = btn.dataset.ovMode;
+        if (entryId && mode) this._setRoomMode(entryId, mode);
+      });
     });
 
     root.querySelectorAll(".ov-prof-select").forEach((sel) => {
@@ -3843,7 +4691,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         display: block;
         --scs-accent: #f59e0b;
         --scs-accent-hover: #d97706;
+        --scs-card-bg: var(--card-background-color, #1c212b);
         --scs-surface: var(--secondary-background-color, rgba(255, 255, 255, 0.04));
+        --scs-surface-alt: color-mix(in srgb, var(--scs-text) 8%, transparent);
         --scs-border: var(--divider-color, rgba(255, 255, 255, 0.1));
         --scs-text: var(--primary-text-color, #f1f5f9);
         --scs-muted: var(--secondary-text-color, #94a3b8);
@@ -3876,9 +4726,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       .ov-toolbar {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        padding: 7px 8px;
-        border-radius: 9px;
+        gap: 5px;
+        padding: 6px 8px;
+        border-radius: 8px;
         border: 1px solid var(--scs-border);
         background: var(--scs-surface);
       }
@@ -3890,30 +4740,53 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         align-items: center;
         gap: 5px;
       }
+      .ov-filter-row {
+        justify-content: space-between;
+      }
       .ov-filter-chips {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 4px;
-        flex: 1;
+        flex: 1 1 220px;
+        min-width: 0;
+      }
+      .ov-filter-chip {
+        font-size: 0.7rem;
+        padding: 2px 6px;
+        white-space: nowrap;
+        background: color-mix(in srgb, var(--scs-card-bg) 72%, transparent);
       }
       .ov-sort-select,
       .ov-bulk-prof {
         min-height: 24px;
         font-size: 0.72rem;
         padding: 2px 6px;
+        background: var(--scs-card-bg);
+      }
+      .ov-sort-select {
+        margin-left: auto;
+        flex-shrink: 0;
+      }
+      .ov-bulk-row {
+        padding-top: 5px;
+        border-top: 1px solid var(--scs-border);
+        gap: 4px;
       }
       .ov-bulk-btn {
-        min-height: 24px;
-        font-size: 0.72rem;
-        padding: 2px 8px;
-        background: transparent;
+        flex: 1 1 auto;
+        text-align: center;
+        min-height: 25px;
+        font-size: 0.7rem;
+        padding: 2px 7px;
+        white-space: nowrap;
+        background: var(--scs-card-bg);
         color: var(--scs-text);
         border: 1px solid var(--scs-border);
       }
       .ov-bulk-btn.active {
         border-color: var(--scs-accent);
-        color: var(--scs-accent);
+        color: color-mix(in srgb, var(--scs-accent) 78%, var(--scs-text));
         background: rgba(245, 158, 11, 0.14);
       }
       .ov-bulk-btn:disabled,
@@ -3962,28 +4835,40 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       }
       .ov-row {
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 7px 9px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        padding: 8px 10px;
         cursor: pointer;
       }
-      .ov-row-main {
-        min-width: 0;
-        flex: 1;
+      .ov-row-header {
         display: flex;
-        flex-direction: column;
-        gap: 5px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
       }
-      .ov-row-top {
+      .ov-row-meta {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 5px 7px;
+        justify-content: space-between;
+        gap: 4px 8px;
+        min-width: 0;
+      }
+      .ov-row-badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 5px;
+        min-width: 0;
       }
       .ov-room-name {
-        font-size: 0.88rem;
+        font-size: 0.9rem;
         font-weight: 600;
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
       }
       .ov-preset-dot {
@@ -3994,6 +4879,48 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         padding: 1px 6px;
         line-height: 1.3;
       }
+      .ov-heat-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        border-radius: 5px;
+        padding: 1px 6px;
+        line-height: 1.3;
+        white-space: nowrap;
+      }
+      .ov-heat-state.heating {
+        background: rgba(245, 158, 11, 0.18);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        color: color-mix(in srgb, #f59e0b 82%, var(--scs-text));
+      }
+      .ov-heat-state.idle {
+        background: var(--scs-surface-alt);
+        border: 1px solid var(--scs-border);
+        color: var(--scs-muted);
+      }
+      .ov-heat-state.off {
+        background: rgba(148, 163, 184, 0.1);
+        border: 1px solid var(--scs-border);
+        color: var(--scs-muted);
+        opacity: 0.78;
+      }
+      .ov-heat-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .ov-heat-state.heating .ov-heat-dot {
+        background: #f59e0b;
+        box-shadow: 0 0 5px rgba(245, 158, 11, 0.75);
+      }
+      .ov-heat-state.idle .ov-heat-dot,
+      .ov-heat-state.off .ov-heat-dot {
+        background: var(--scs-muted);
+        opacity: 0.55;
+      }
       .ov-phase {
         font-size: 0.68rem;
         font-weight: 600;
@@ -4002,15 +4929,15 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       }
       .ov-phase-heat {
         background: rgba(245, 158, 11, 0.2);
-        color: #fbbf24;
+        color: color-mix(in srgb, #d97706 78%, var(--scs-text));
       }
       .ov-phase-cool {
         background: rgba(56, 189, 248, 0.18);
-        color: #38bdf8;
+        color: color-mix(in srgb, #0284c7 76%, var(--scs-text));
       }
       .ov-phase-warn {
         background: rgba(234, 88, 12, 0.22);
-        color: #fb923c;
+        color: color-mix(in srgb, #ea580c 78%, var(--scs-text));
       }
       .ov-phase-alert {
         background: rgba(239, 68, 68, 0.2);
@@ -4031,8 +4958,10 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       }
       .ov-temps {
         font-size: 0.78rem;
-        color: var(--scs-muted);
+        font-weight: 600;
+        color: var(--scs-text);
         margin-left: auto;
+        white-space: nowrap;
       }
       .ov-row-actions {
         display: flex;
@@ -4051,6 +4980,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       }
       .ov-mini-track {
         position: relative;
+        width: 100%;
         height: 7px;
         border-radius: 999px;
         overflow: hidden;
@@ -4084,8 +5014,8 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         top: 0;
         bottom: 0;
         width: 2px;
-        background: #ffffff;
-        box-shadow: 0 0 3px rgba(0, 0, 0, 0.7);
+        background: var(--scs-text);
+        box-shadow: 0 0 0 1px var(--scs-card-bg);
       }
       .ov-drawer {
         border-top: 1px solid var(--scs-border);
@@ -4093,10 +5023,18 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         display: flex;
         flex-direction: column;
         gap: 7px;
-        background: rgba(0, 0, 0, 0.12);
+        background: color-mix(in srgb, var(--scs-text) 4%, transparent);
       }
       .ov-next-action {
         font-size: 0.74rem;
+        color: var(--scs-muted);
+      }
+      .ov-trv-count {
+        font-size: 0.68rem;
+        color: var(--scs-muted);
+      }
+      .ov-trv-list {
+        font-size: 0.7rem;
         color: var(--scs-muted);
       }
       .ov-drawer-controls {
@@ -4119,41 +5057,49 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         gap: 6px;
         margin-left: auto;
       }
-      .auto-switch {
+      .mode-segment {
         display: inline-flex;
         align-items: center;
+        background: var(--scs-card-bg);
+        border: 1px solid var(--scs-border);
+        border-radius: 7px;
+        padding: 2px;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      .mode-segment.compact .mode-btn {
+        font-size: 0.68rem;
+        padding: 3px 6px;
+      }
+      .mode-btn {
+        border: none;
+        background: transparent;
+        color: var(--scs-muted);
+        font-family: inherit;
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.2;
+        padding: 4px 8px;
+        border-radius: 5px;
         cursor: pointer;
-        user-select: none;
+        transition: background 140ms ease, color 140ms ease;
+        white-space: nowrap;
       }
-      .auto-switch input {
-        position: absolute;
-        opacity: 0;
-        width: 0;
-        height: 0;
+      .mode-btn:hover {
+        color: var(--scs-text);
       }
-      .switch-track {
-        width: 34px;
-        height: 18px;
-        border-radius: 999px;
-        background: var(--scs-border);
-        position: relative;
-        transition: background 150ms ease;
-      }
-      .auto-switch input:checked + .switch-track {
+      .mode-btn.active.mode-auto {
         background: var(--scs-accent);
+        color: #111827;
       }
-      .switch-thumb {
-        position: absolute;
-        top: 2px;
-        left: 2px;
-        width: 14px;
-        height: 14px;
-        border-radius: 50%;
-        background: #ffffff;
-        transition: transform 150ms ease;
+      .mode-btn.active.mode-heat {
+        background: rgba(249, 115, 22, 0.2);
+        color: color-mix(in srgb, #ea580c 78%, var(--scs-text));
+        box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.5);
       }
-      .auto-switch input:checked + .switch-track .switch-thumb {
-        transform: translateX(16px);
+      .mode-btn.active.mode-off {
+        background: color-mix(in srgb, var(--scs-text) 14%, transparent);
+        color: var(--scs-text);
       }
       .ctrl-select {
         background: var(--scs-surface);
@@ -4179,9 +5125,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         cursor: pointer;
       }
       .day-chip.active {
-        background: rgba(245, 158, 11, 0.2);
+        background: rgba(245, 158, 11, 0.18);
         border-color: var(--scs-accent);
-        color: var(--scs-accent);
+        color: color-mix(in srgb, var(--scs-accent) 78%, var(--scs-text));
         font-weight: 600;
       }
       .btn-primary,
@@ -4239,10 +5185,15 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
   }
 
   setConfig(config) {
+    const rawRoomNames =
+      config?.room_names && typeof config.room_names === "object" && !Array.isArray(config.room_names)
+        ? config.room_names
+        : {};
     this._config = {
       title: "",
       rooms: [],
       room_order: [],
+      room_names: { ...rawRoomNames },
       show_mini_timeline: true,
       show_thermal_preview: true,
       show_override_bar: true,
@@ -4250,6 +5201,7 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
       default_filter: "all",
       default_sort: "name",
       ...config,
+      room_names: { ...rawRoomNames },
     };
     if (this._renderedOnce && this._isTextInputFocused()) {
       this._syncControlsFromConfig();
@@ -4291,6 +5243,23 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
 
   _emitChange(updated) {
     const nextConfig = { ...this._config, ...updated };
+    if (
+      nextConfig.room_names &&
+      typeof nextConfig.room_names === "object" &&
+      !Array.isArray(nextConfig.room_names)
+    ) {
+      const cleanedNames = {};
+      Object.entries(nextConfig.room_names).forEach(([k, v]) => {
+        if (k && typeof v === "string" && v.trim()) {
+          cleanedNames[k] = v;
+        }
+      });
+      if (Object.keys(cleanedNames).length > 0) {
+        nextConfig.room_names = cleanedNames;
+      } else {
+        delete nextConfig.room_names;
+      }
+    }
     Object.keys(nextConfig).forEach((k) => {
       if (nextConfig[k] === undefined) delete nextConfig[k];
     });
@@ -4302,6 +5271,23 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
         composed: true,
       })
     );
+  }
+
+  _buildNextRoomNames(entryId, rawValue, { trim = false } = {}) {
+    const prev =
+      this._config?.room_names &&
+      typeof this._config.room_names === "object" &&
+      !Array.isArray(this._config.room_names)
+        ? { ...this._config.room_names }
+        : {};
+    const strVal = String(rawValue ?? "");
+    const trimmed = strVal.trim();
+    if (!trimmed) {
+      delete prev[entryId];
+    } else {
+      prev[entryId] = trim ? trimmed : strVal;
+    }
+    return Object.keys(prev).length > 0 ? prev : undefined;
   }
 
   _scheduleTextEmit(updated) {
@@ -4403,6 +5389,16 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
     if (thermalEl) thermalEl.checked = this._config?.show_thermal_preview !== false;
     const ovEl = this.shadowRoot.querySelector("#oved-ov");
     if (ovEl) ovEl.checked = this._config?.show_override_bar !== false;
+    const roomNames =
+      this._config?.room_names && typeof this._config.room_names === "object"
+        ? this._config.room_names
+        : {};
+    this.shadowRoot.querySelectorAll(".oved-room-name").forEach((el) => {
+      if (el === active) return;
+      const entryId = el.dataset.roomNameEntry;
+      const nextVal = entryId && typeof roomNames[entryId] === "string" ? roomNames[entryId] : "";
+      if (el.value !== nextVal) el.value = nextVal;
+    });
   }
 
   _render() {
@@ -4410,6 +5406,12 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
     const savedFocus = captureTextInputFocus(this.shadowRoot);
     const t = getTexts(this._hass?.language || "de");
     const selectedRooms = new Set(Array.isArray(this._config?.rooms) ? this._config.rooms : []);
+    const roomNames =
+      this._config?.room_names &&
+      typeof this._config.room_names === "object" &&
+      !Array.isArray(this._config.room_names)
+        ? this._config.room_names
+        : {};
     const orderedRooms = this._getOrderedRooms();
     const titleVal = this._config?.title || "";
     const showMini = this._config?.show_mini_timeline !== false;
@@ -4478,9 +5480,26 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
           color: var(--secondary-text-color, #94a3b8);
           padding: 0 2px;
         }
-        .room-check-label {
+        .room-order-main {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 4px 8px;
           flex: 1;
           min-width: 0;
+        }
+        .room-check-label {
+          flex: 1 1 115px;
+          min-width: 0;
+        }
+        input[type="text"].oved-room-name {
+          flex: 1 1 130px;
+          min-width: 110px;
+          max-width: 220px;
+          width: auto;
+          padding: 4px 8px;
+          font-size: 0.82rem;
+          border-radius: 6px;
         }
         .room-order-btns {
           display: inline-flex;
@@ -4536,21 +5555,33 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
             ${
               orderedRooms.length > 0
                 ? orderedRooms
-                    .map(
-                      (r, idx) => `
+                    .map((r, idx) => {
+                      const customName = typeof roomNames[r.entry_id] === "string" ? roomNames[r.entry_id] : "";
+                      return `
                         <div class="room-order-row" draggable="true" data-room-id="${escapeHtml(r.entry_id)}">
                           <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-                          <label class="inline room-check-label">
-                            <input type="checkbox" class="oved-room" value="${escapeHtml(r.entry_id)}" ${selectedRooms.has(r.entry_id) ? "checked" : ""} />
-                            <span>${escapeHtml(r.name)}</span>
-                          </label>
+                          <div class="room-order-main">
+                            <label class="inline room-check-label">
+                              <input type="checkbox" class="oved-room" value="${escapeHtml(r.entry_id)}" ${selectedRooms.has(r.entry_id) ? "checked" : ""} />
+                              <span>${escapeHtml(r.name)}</span>
+                            </label>
+                            <input
+                              id="oved-room-name-${escapeHtml(r.entry_id)}"
+                              type="text"
+                              class="oved-room-name"
+                              data-room-name-entry="${escapeHtml(r.entry_id)}"
+                              value="${escapeHtml(customName)}"
+                              placeholder="${escapeHtml(t.editorName)}"
+                              aria-label="${escapeHtml(`${r.name}: ${t.editorName}`)}"
+                            />
+                          </div>
                           <div class="room-order-btns">
                             <button type="button" class="order-btn" data-move-up="${escapeHtml(r.entry_id)}" title="${escapeHtml(t.moveUp)}" aria-label="${escapeHtml(t.moveUp)}" ${idx === 0 ? "disabled" : ""}>▲</button>
                             <button type="button" class="order-btn" data-move-down="${escapeHtml(r.entry_id)}" title="${escapeHtml(t.moveDown)}" aria-label="${escapeHtml(t.moveDown)}" ${idx === orderedRooms.length - 1 ? "disabled" : ""}>▼</button>
                           </div>
                         </div>
-                      `
-                    )
+                      `;
+                    })
                     .join("")
                 : `<div class="hint">${escapeHtml(t.overviewAllRoomsHint)}</div>`
             }
@@ -4640,8 +5671,50 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
       });
     });
 
+    this.shadowRoot.querySelectorAll(".oved-room-name").forEach((inputEl) => {
+      const entryId = inputEl.dataset.roomNameEntry;
+      if (!entryId) return;
+      const parentRow = inputEl.closest(".room-order-row");
+      inputEl.addEventListener("mousedown", () => {
+        if (parentRow) parentRow.draggable = false;
+      });
+      inputEl.addEventListener("mouseup", () => {
+        if (parentRow) parentRow.draggable = true;
+      });
+      inputEl.addEventListener("input", (ev) => {
+        this._scheduleTextEmit({
+          room_names: this._buildNextRoomNames(entryId, ev.target.value, { trim: false }),
+        });
+      });
+      inputEl.addEventListener("change", (ev) => {
+        const trimmed = ev.target.value.trim();
+        ev.target.value = trimmed;
+        this._flushTextEmit({
+          room_names: this._buildNextRoomNames(entryId, trimmed, { trim: true }),
+        });
+      });
+      inputEl.addEventListener("blur", (ev) => {
+        if (parentRow) parentRow.draggable = true;
+        const trimmed = ev.target.value.trim();
+        ev.target.value = trimmed;
+        const stored =
+          this._config?.room_names && typeof this._config.room_names[entryId] === "string"
+            ? this._config.room_names[entryId]
+            : "";
+        if (stored !== trimmed || this._textDebounce) {
+          this._flushTextEmit({
+            room_names: this._buildNextRoomNames(entryId, trimmed, { trim: true }),
+          });
+        }
+      });
+    });
+
     this.shadowRoot.querySelectorAll(".room-order-row").forEach((row) => {
       row.addEventListener("dragstart", (ev) => {
+        if (ev.target?.closest("input, button, select")) {
+          ev.preventDefault();
+          return;
+        }
         this._dragRoomId = row.dataset.roomId || null;
         if (ev.dataTransfer && this._dragRoomId) {
           ev.dataTransfer.effectAllowed = "move";

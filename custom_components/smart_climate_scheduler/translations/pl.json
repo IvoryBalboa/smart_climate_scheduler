@@ -2,39 +2,66 @@
   "config": {
     "step": {
       "user": {
-        "title": "Smart Climate Scheduler 2.0 - Konfiguracja wstępna",
-        "description": "Skonfiguruj termostat, źródło temperatury zewnętrznej (czujnik ma priorytet nad pogodą), czujnik aktywności ogrzewania, samouczenie oraz domyślne wskaźniki.",
+        "title": "Pomieszczenie i Urządzenia (1/4)",
+        "description": "Ustaw nazwę pomieszczenia, termostaty, opcjonalny czujnik pokojowy, czujnik palnika i domyślny tryb.",
         "data": {
           "name": "Nazwa pomieszczenia",
-          "climate_entity": "Termostat / Encja Climate",
+          "climate_entities": "Termostaty / Encje Climate (Grupa pomieszczenia)",
+          "room_temp_sensor": "Czujnik temperatury pokojowej (Opcjonalnie - tylko dla termiki i histerezy SCS)",
+          "heating_active_sensor": "Czujnik pracy palnika / ogrzewania",
+          "default_preset": "Domyślny tryb dla pustych przedziałów"
+        }
+      },
+      "windows": {
+        "title": "Okna i Drzwi (2/4)",
+        "description": "Opcjonalne czujniki okien/drzwi oraz opóźnienia wstrzymania i wznowienia ogrzewania.",
+        "data": {
+          "window_sensors": "Czujniki otwarcia okna / drzwi (Opcjonalnie)",
+          "window_pause_enabled": "Wstrzymaj ogrzewanie (HVAC Off) przy otwartym oknie",
+          "window_open_delay_minutes": "Opóźnienie otwarcia okna przed pauzą (minuty)",
+          "window_close_delay_minutes": "Opóźnienie zamknięcia okna przed wznowieniem (minuty)"
+        }
+      },
+      "thermal": {
+        "title": "Termika, Pogoda i Regulacja (3/4)",
+        "description": "Skonfiguruj temperaturę zewnętrzną/pogodę, nagrzewanie, chłodzenie, samouczenie i histerezę.",
+        "data": {
           "outside_temp_sensor": "Czujnik temperatury zewnętrznej (priorytet nad pogodą)",
           "outside_weather_entity": "Encja pogody",
-          "heating_active_sensor": "Czujnik pracy palnika / ogrzewania",
-          "enable_self_learning": "Włącz samouczenie",
-          "fallback_heating_rate": "Domyślna prędkość nagrzewania (K/h)",
-          "fallback_cooling_rate": "Domyślna prędkość chłodzenia (K/h)",
-          "zone_home_entity": "Strefa obecności w domu",
-          "zone_away_near_entity": "Strefa zbliżania się (Opcjonalnie)",
-          "near_distance": "Próg odległości strefy zbliżania (km)",
-          "default_preset": "Domyślny tryb dla pustych przedziałów",
-          "away_near_preset": "Tryb w strefie bliskiej (Away Near)",
-          "away_preset": "Tryb podczas nieobecności (Away)",
+          "use_weather_forecast_for_preheat": "Użyj prognozy pogody do wstępnego nagrzewania (średnia godzinowa)",
           "preheat_enabled": "Włącz predykcyjne wstępne nagrzewanie",
           "max_minutes_preheat": "Maks. czas nagrzewania (minuty)",
           "cooldown_enabled": "Włącz wczesne chłodzenie",
           "max_minutes_cooldown": "Maks. czas chłodzenia (minuty)",
+          "enable_self_learning": "Włącz samouczenie",
+          "fallback_heating_rate": "Domyślna prędkość nagrzewania (K/h)",
+          "fallback_cooling_rate": "Domyślna prędkość chłodzenia (K/h)",
           "hvac_off_on_target": "Włącz regulację dwustawną (Wyłącz termostat gdy temp. rzeczywista >= zadana)",
-          "fallback_tolerance": "Tolerancja ponownego włączenia / rezerwowa (K)",
+          "fallback_tolerance": "Histereza / Tolerancja ponownego włączenia (K)",
           "opportunistic_heating": "Włącz dogrzewanie oportunistyczne (Grzej gdy temp. rzeczywista < zadana przy aktywnym ogrzewaniu centralnym)",
-          "tolerance_entity": "Encja tolerancji (Opcjonalnie - Automatyczne wykrywanie z urządzenia, jeśli puste)",
-          "use_weather_forecast_for_preheat": "Użyj prognozy pogody do wstępnego nagrzewania (średnia godzinowa)",
+          "kickstart_boost": "Początkowe podbicie kickstart dla zaworów (K, 0 = histereza z automatycznym wzrostem)"
+        }
+      },
+      "presence": {
+        "title": "Obecność i Diagnostyka (4/4)",
+        "description": "Skonfiguruj strefy obecności, tryby nieobecności oraz strażnika anomalii.",
+        "data": {
+          "zone_home_entity": "Strefa obecności w domu",
+          "zone_away_near_entity": "Strefa zbliżania się (Opcjonalnie)",
+          "near_distance": "Próg odległości strefy zbliżania (km)",
+          "away_near_preset": "Tryb w strefie bliskiej (Away Near)",
+          "away_preset": "Tryb podczas nieobecności (Away)",
+          "preheat_ignores_away": "Wstępne nagrzewanie mimo nieobecności",
           "anomaly_detection_enabled": "Włącz strażnika anomalii i sprzętu (brak nagrzewania, termostat offline, zamrożony czujnik)",
-          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)"
+          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)",
+          "enable_debug_sensor": "Włącz czujnik diagnostyczny / debugowania"
         }
       }
     },
     "error": {
-      "name_required": "Nazwa pomieszczenia jest wymagana."
+      "name_required": "Nazwa pomieszczenia jest wymagana.",
+      "climate_required": "Należy wybrać co najmniej jeden termostat (encję climate).",
+      "climate_self_reference": "Nie można wybrać własnego wirtualnego termostatu Smart Climate Scheduler jako fizycznego termostatu."
     }
   },
   "options": {
@@ -47,33 +74,65 @@
         }
       },
       "settings": {
-        "title": "Ustawienia ogólne i parametry cieplne",
-        "description": "Dostosuj źródło temperatury zewnętrznej, samouczenie oraz domyślne prędkości nagrzewania i chłodzenia:",
+        "title": "Ustawienia",
+        "description": "Wybierz kategorię ustawień:",
+        "data": {
+          "settings_section": "Kategoria"
+        }
+      },
+      "settings_devices": {
+        "title": "Urządzenia i Czujniki",
+        "description": "Termostaty, opcjonalny czujnik temperatury pokojowej, czujnik palnika i domyślny tryb.",
+        "data": {
+          "climate_entities": "Termostaty / Encje Climate (Grupa pomieszczenia)",
+          "room_temp_sensor": "Czujnik temperatury pokojowej (Opcjonalnie - tylko dla termiki i histerezy SCS)",
+          "heating_active_sensor": "Czujnik pracy ogrzewania / palnika",
+          "default_preset": "Domyślny tryb dla pustych przedziałów"
+        }
+      },
+      "settings_windows": {
+        "title": "Okna i Drzwi",
+        "description": "Czujniki okien/drzwi, pauza ogrzewania oraz opóźnienia otwarcia i zamknięcia.",
+        "data": {
+          "window_sensors": "Czujniki otwarcia okna / drzwi (Opcjonalnie)",
+          "window_pause_enabled": "Wstrzymaj ogrzewanie (HVAC Off) przy otwartym oknie",
+          "window_open_delay_minutes": "Opóźnienie otwarcia okna przed pauzą (minuty)",
+          "window_close_delay_minutes": "Opóźnienie zamknięcia okna przed wznowieniem (minuty)"
+        }
+      },
+      "settings_thermal": {
+        "title": "Termika, Pogoda i Regulacja",
+        "description": "Temperatura zewnętrzna/pogoda, nagrzewanie, chłodzenie, samouczenie i histereza.",
         "data": {
           "outside_temp_sensor": "Czujnik temperatury zewnętrznej (priorytet nad pogodą)",
           "outside_weather_entity": "Encja pogody dla temperatury zewnętrznej",
-          "heating_active_sensor": "Czujnik pracy ogrzewania / palnika",
-          "enable_self_learning": "Włącz samouczenie",
-          "fallback_heating_rate": "Domyślna prędkość nagrzewania (K/h)",
-          "fallback_cooling_rate": "Domyślna prędkość chłodzenia (K/h)",
-          "zone_home_entity": "Strefa obecności w domu",
-          "zone_away_near_entity": "Strefa zbliżania się (Opcjonalnie)",
-          "near_distance": "Próg odległości strefy zbliżania (km)",
-          "default_preset": "Domyślny tryb dla pustych przedziałów",
-          "away_near_preset": "Tryb w strefie bliskiej (Away Near)",
-          "away_preset": "Tryb podczas nieobecności (Away)",
+          "use_weather_forecast_for_preheat": "Użyj prognozy pogody do wstępnego nagrzewania (średnia godzinowa)",
           "preheat_enabled": "Włącz predykcyjne wstępne nagrzewanie",
           "max_minutes_preheat": "Maks. czas nagrzewania (minuty)",
           "cooldown_enabled": "Włącz wczesne chłodzenie",
           "max_minutes_cooldown": "Maks. czas chłodzenia (minuty)",
+          "enable_self_learning": "Włącz samouczenie",
+          "fallback_heating_rate": "Domyślna prędkość nagrzewania (K/h)",
+          "fallback_cooling_rate": "Domyślna prędkość chłodzenia (K/h)",
           "hvac_off_on_target": "Włącz regulację dwustawną (Wyłącz termostat gdy temp. rzeczywista >= zadana)",
-          "fallback_tolerance": "Tolerancja ponownego włączenia / rezerwowa (K)",
+          "fallback_tolerance": "Histereza / Tolerancja ponownego włączenia (K)",
           "opportunistic_heating": "Włącz dogrzewanie oportunistyczne (Grzej gdy temp. rzeczywista < zadana przy aktywnym ogrzewaniu centralnym)",
-          "tolerance_entity": "Encja tolerancji (Opcjonalnie - Automatyczne wykrywanie z urządzenia, jeśli puste)",
-          "use_weather_forecast_for_preheat": "Użyj prognozy pogody do wstępnego nagrzewania (średnia godzinowa)",
-          "preheat_ignores_away": "Wstępne nagrzewanie przed przyjazdem podczas nieobecności (Zastępuje nieobecność i strefę bliską)",
+          "kickstart_boost": "Początkowe podbicie kickstart dla zaworów (K, 0 = histereza z automatycznym wzrostem)"
+        }
+      },
+      "settings_presence": {
+        "title": "Obecność i Diagnostyka",
+        "description": "Strefy obecności, tryby nieobecności, nagrzewanie mimo nieobecności i strażnik anomalii.",
+        "data": {
+          "zone_home_entity": "Strefa obecności w domu",
+          "zone_away_near_entity": "Strefa zbliżania się (Opcjonalnie)",
+          "near_distance": "Próg odległości strefy zbliżania (km)",
+          "away_near_preset": "Tryb w strefie bliskiej (Away Near)",
+          "away_preset": "Tryb podczas nieobecności (Away)",
+          "preheat_ignores_away": "Wstępne nagrzewanie mimo nieobecności",
           "anomaly_detection_enabled": "Włącz strażnika anomalii i sprzętu (brak nagrzewania, termostat offline, zamrożony czujnik)",
-          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)"
+          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)",
+          "enable_debug_sensor": "Włącz czujnik diagnostyczny / debugowania"
         }
       },
       "schedule_menu": {
@@ -157,12 +216,49 @@
           "preheat": "Nagrzewaj przed startem przedziału",
           "cooldown": "Ochładzaj przed końcem przedziału"
         }
+      },
+      "custom_presets": {
+        "title": "Zarządzaj własnymi trybami ({presets_count})",
+        "description": "Skonfigurowane tryby pomieszczenia z własnymi temperaturami docelowymi:{presets_list}",
+        "data": {
+          "preset_action": "Wybierz akcję"
+        }
+      },
+      "add_custom_preset": {
+        "title": "Dodaj własny tryb",
+        "description": "Podaj nazwę, temperaturę docelową i kolor:",
+        "data": {
+          "name": "Nazwa trybu",
+          "temperature": "Temperatura docelowa (°C)",
+          "color": "Kolor"
+        }
+      },
+      "select_custom_preset": {
+        "title": "Wybierz własny tryb",
+        "description": "Wybierz tryb do edycji lub usunięcia:",
+        "data": {
+          "selected_preset": "Wybierz tryb"
+        }
+      },
+      "edit_custom_preset": {
+        "title": "Edytuj własny tryb",
+        "description": "Zaktualizuj lub usuń wybrany własny tryb:",
+        "data": {
+          "action": "Wybierz akcję",
+          "name": "Nazwa trybu",
+          "temperature": "Temperatura docelowa (°C)",
+          "color": "Kolor"
+        }
       }
     },
     "error": {
       "invalid_time_range": "Czas zakończenia musi być późniejszy niż czas rozpoczęcia.",
       "profile_name_empty": "Nazwa profilu nie może być pusta.",
-      "profile_name_exists": "Profil o tej nazwie już istnieje."
+      "profile_name_exists": "Profil o tej nazwie już istnieje.",
+      "climate_required": "Należy wybrać co najmniej jeden termostat (encję climate).",
+      "preset_name_empty": "Nazwa trybu nie może być pusta.",
+      "cannot_delete_last_preset": "Musi pozostać co najmniej jeden własny tryb.",
+      "climate_self_reference": "Nie można wybrać własnego wirtualnego termostatu Smart Climate Scheduler jako fizycznego termostatu."
     }
   },
   "selector": {
@@ -192,8 +288,28 @@
     "init_action": {
       "options": {
         "schedules": "📅 Zarządzaj harmonogramami i profilami",
+        "custom_presets": "🌡️ Zarządzaj własnymi trybami",
         "settings": "⚙️ Ustawienia (Czujniki, Uczenie i Prędkości)",
         "save": "💾 Zapisz i zamknij"
+      }
+    },
+    "custom_preset_action": {
+      "options": {
+        "add": "➕ Dodaj własny tryb",
+        "edit": "✏️ Edytuj lub usuń tryb",
+        "back": "← Powrót do menu głównego"
+      }
+    },
+    "preset_color": {
+      "options": {
+        "amber": "Bursztynowy (#f59e0b)",
+        "emerald": "Szmaragdowy (#10b981)",
+        "indigo": "Indygo (#6366f1)",
+        "red": "Czerwony (#ef4444)",
+        "sky": "Błękitny (#0ea5e9)",
+        "pink": "Różowy (#ec4899)",
+        "violet": "Fioletowy (#8b5cf6)",
+        "slate": "Łupkowy (#64748b)"
       }
     },
     "schedule_action": {
@@ -219,6 +335,16 @@
         "copy": "📋 Kopiuj przedziały na inne dni",
         "clear": "🗑 Wyczyść wszystkie przedziały dnia",
         "back": "◀️ Powrót do wyboru dnia"
+      }
+    },
+    "settings_section": {
+      "options": {
+        "devices": "🌡️ Urządzenia i Czujniki (Termostaty, Czujnik, Palnik)",
+        "windows": "🪟 Okna i Drzwi (Kontaktrony i Opóźnienia)",
+        "thermal": "🔥 Termika, Pogoda i Regulacja (Nagrzewanie, Histereza)",
+        "presence": "🏠 Obecność i Diagnostyka (Strefy, Nieobecność, Anomalie)",
+        "save": "💾 Zapisz i Wyjdź",
+        "back": "← Powrót do menu głównego"
       }
     }
   },
@@ -255,7 +381,7 @@
     },
     "remove_override": {
       "name": "Usuń nadpisanie",
-      "description": "Usuwa aktywne nadpisanie na podstawie ID.",
+      "description": "Anuluje wskazany tymczasowy override lub wszystkie override'y dla wybranego pomieszczenia, jeśli ID pozostanie puste.",
       "fields": {
         "device_id": {
           "name": "Urządzenie",
@@ -263,7 +389,7 @@
         },
         "override_id": {
           "name": "ID nadpisania",
-          "description": "ID nadpisania do usunięcia."
+          "description": "ID override'u do usunięcia (np. goscie lub impreza). Pozostaw puste, aby usunąć wszystkie override'y dla wybranego pomieszczenia."
         }
       }
     },
@@ -552,9 +678,6 @@
       }
     },
     "switch": {
-      "automatic": {
-        "name": "Automatyka"
-      },
       "self_learning": {
         "name": "Uczenie adaptacyjne"
       },

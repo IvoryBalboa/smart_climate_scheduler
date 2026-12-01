@@ -1,13 +1,15 @@
-"""Sensor-Plattform für Smart Climate Scheduler (Version 2.3.5)."""
+"""Sensor-Plattform für Smart Climate Scheduler (v4.0.0)."""
 from __future__ import annotations
 
+import inspect
 import logging
 import math
 import time as time_mod
 from datetime import datetime, timedelta
+from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback as ha_callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
@@ -27,34 +29,45 @@ from .cooling_rate import (
     calculate_step_cooling_rate,
 )
 from .heating_rate import (
-    apply_step_ema,
+    MAX_PLAUSIBLE_RATE,
+    MIN_PLAUSIBLE_RATE,
     async_record_live_heating_rate,
-    calculate_step_heating_rate,
 )
 from .helpers import (
-    async_backup_and_zero_tolerance,
     async_get_hourly_forecast,
-    async_restore_tolerance,
     async_sync_entity_registry_disabled,
     async_write_ha_state_if_enabled,
     calculate_overall_average,
+    clear_kickstart_timer,
+    clear_window_debounce_timer,
+    compute_room_desired_heating_state,
+    evaluate_window_debounce,
+    get_climate_entities,
     get_config_entry_slug,
+    get_custom_presets,
     get_device_info,
+    get_effective_window_open,
+    get_group_hvac_heating,
     get_ha_language,
     get_localized_slug_suffix,
-    get_numeric_entity_value,
     get_outside_temperature,
     get_preset_temperature,
     get_profiles_and_active,
+    get_raw_window_open,
+    get_room_current_temperature,
+    get_room_temp_sensor,
     get_target_hvac_mode,
+    get_trv_kickstart_profile,
+    get_window_delays,
+    get_window_sensors,
     is_hass_starting,
     is_in_startup_grace,
-    is_window_or_door_open,
+    normalize_kickstart_trv_profiles,
     normalize_matrix,
     parse_time,
     register_startup_grace_callback,
+    reset_opportunistic_kickstart,
     resolve_entry_entity_id,
-    resolve_tolerance_entity,
     safe_float as _safe_float,
     unregister_startup_grace_callback,
 )
@@ -69,6 +82,7 @@ from .const import (
     CONF_HVAC_OFF_ON_TARGET,
     CONF_FALLBACK_TOLERANCE,
     CONF_OPPORTUNISTIC_HEATING,
+    CONF_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_HEATING_RATE,
@@ -76,12 +90,865 @@ from .const import (
     DEFAULT_HVAC_OFF_ON_TARGET,
     DEFAULT_FALLBACK_TOLERANCE,
     DEFAULT_OPPORTUNISTIC_HEATING,
+    DEFAULT_KICKSTART_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DOMAIN,
+    KICKSTART_DOWNWARD_PROBE_CYCLES,
+    KICKSTART_ESCALATION_SECONDS,
+    KICKSTART_HOLD_OBSERVE_SECONDS,
+    KICKSTART_MAX_BOOST,
+    KICKSTART_STEP_INCREMENT,
+    MAX_TARGET_TEMP,
+    MIN_TARGET_TEMP,
 )
-from .storage import ClimateSchedulerStorage
+from .storage import (
+    ClimateSchedulerStorage,
+    deserialize_active_session,
+    deserialize_preheat_state,
+    serialize_preheat_state,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _check_heating_active_sensor_status(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    domain_data: dict[str, Any],
+    heating_active_sensor: str | None,
+) -> None:
+    """Prüft den konfigurierten Brenner-/Heizungs-Sensor und loggt Startup-Karenz-gerecht."""
+    if not heating_active_sensor or not hass:
+        return
+    entry_name = getattr(config_entry, "title", None) or getattr(config_entry, "entry_id", "")
+    in_grace = is_in_startup_grace(hass)
+    states_mgr = getattr(hass, "states", None)
+    st = states_mgr.get(heating_active_sensor) if states_mgr else None
+    if not st:
+        if in_grace:
+            if domain_data.get("_last_burner_debug_missing") != heating_active_sensor:
+                domain_data["_last_burner_debug_missing"] = heating_active_sensor
+                _LOGGER.debug(
+                    "Smart Climate Scheduler [%s]: Heizungs-Sensor '%s' während Start-Karenzzeit noch nicht vorhanden",
+                    entry_name,
+                    heating_active_sensor,
+                )
+        else:
+            domain_data.pop("_last_burner_debug_missing", None)
+            if domain_data.get("_last_burner_missing") != heating_active_sensor:
+                domain_data["_last_burner_missing"] = heating_active_sensor
+                _LOGGER.warning(
+                    "Smart Climate Scheduler [%s]: Konfigurierter Heizungs-Sensor '%s' existiert nicht in Home Assistant",
+                    entry_name,
+                    heating_active_sensor,
+                )
+    elif st.state in ("unavailable", "unknown"):
+        if in_grace:
+            if domain_data.get("_last_burner_debug_state") != st.state:
+                domain_data["_last_burner_debug_state"] = st.state
+                _LOGGER.debug(
+                    "Smart Climate Scheduler [%s]: Heizungs-Sensor '%s' während Start-Karenzzeit noch nicht verfügbar (Status: '%s')",
+                    entry_name,
+                    heating_active_sensor,
+                    st.state,
+                )
+        else:
+            domain_data.pop("_last_burner_debug_state", None)
+            if domain_data.get("_last_burner_state") != st.state:
+                domain_data["_last_burner_state"] = st.state
+                _LOGGER.warning(
+                    "Smart Climate Scheduler [%s]: Heizungs-Sensor '%s' ist nicht verfügbar (Status: '%s')",
+                    entry_name,
+                    heating_active_sensor,
+                    st.state,
+                )
+    else:
+        domain_data.pop("_last_burner_state", None)
+        domain_data.pop("_last_burner_missing", None)
+        domain_data.pop("_last_burner_debug_state", None)
+        domain_data.pop("_last_burner_debug_missing", None)
+
+
+async def async_apply_schedule_to_climate(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    domain_data: dict[str, Any] | None = None,
+    event: Any = None,
+    *,
+    schedule_window_fn: Any = None,
+    schedule_kickstart_fn: Any = None,
+) -> None:
+    """Universelle Direkttemperatur-Steuerung, Gruppensteuerung, Fenster-Entprellung, Zweipunkt-Regelung & Kickstarter."""
+    if not hass or not config_entry:
+        return
+    if domain_data is None:
+        domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
+
+    entry_name = getattr(config_entry, "title", None) or config_entry.entry_id
+    if is_hass_starting(hass):
+        if not domain_data.get("_startup_apply_deferred_logged"):
+            domain_data["_startup_apply_deferred_logged"] = True
+            _LOGGER.debug(
+                "Smart Climate Scheduler [%s]: Erste aktive Thermostat-Schaltung wartet auf Abschluss des Home-Assistant-Starts",
+                entry_name,
+            )
+        return
+    domain_data.pop("_startup_apply_deferred_logged", None)
+
+    is_auto = bool(domain_data.get("automation_enabled", False))
+    is_manual_heat = (
+        not is_auto
+        and str(domain_data.get("climate_mode") or "").strip().lower() == "heat"
+    )
+
+    if not is_auto and not is_manual_heat:
+        domain_data["_two_point_heating_cycle"] = False
+        reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=True)
+        clear_window_debounce_timer(domain_data)
+        return
+
+    heating_active_sensor = (
+        config_entry.options.get(CONF_HEATING_ACTIVE_SENSOR)
+        or config_entry.data.get(CONF_HEATING_ACTIVE_SENSOR)
+    )
+    _check_heating_active_sensor_status(hass, config_entry, domain_data, heating_active_sensor)
+
+    climate_entities = get_climate_entities(config_entry)
+    if not climate_entities:
+        legacy_single = (
+            config_entry.options.get(CONF_CLIMATE_ENTITY)
+            or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
+        )
+        if isinstance(legacy_single, str) and legacy_single.strip():
+            climate_entities = [legacy_single.strip()]
+
+    available_devices: list[tuple[str, Any]] = []
+    unavailable_now: dict[str, str] = {}
+    for cl_id in climate_entities:
+        st_obj = hass.states.get(cl_id)
+        if not st_obj or st_obj.state in ("unavailable", "unknown", "None", None):
+            unavailable_now[cl_id] = str(st_obj.state) if st_obj else "nicht gefunden"
+        else:
+            available_devices.append((cl_id, st_obj))
+
+    prev_warn_map = domain_data.setdefault("_last_unavail_warn_map", {})
+    prev_debug_map = domain_data.setdefault("_last_unavail_debug_map", {})
+    for cl_id in list(prev_warn_map.keys()):
+        if cl_id not in unavailable_now:
+            prev_warn_map.pop(cl_id, None)
+    for cl_id in list(prev_debug_map.keys()):
+        if cl_id not in unavailable_now:
+            prev_debug_map.pop(cl_id, None)
+
+    in_grace = is_in_startup_grace(hass)
+    for cl_id, cur_state in unavailable_now.items():
+        if in_grace:
+            if prev_debug_map.get(cl_id) != cur_state:
+                prev_debug_map[cl_id] = cur_state
+                _LOGGER.debug(
+                    "Smart Climate Scheduler [%s]: Thermostat '%s' während Start-Karenzzeit noch nicht verfügbar (Status: '%s')",
+                    entry_name,
+                    cl_id,
+                    cur_state,
+                )
+        else:
+            prev_debug_map.pop(cl_id, None)
+            if prev_warn_map.get(cl_id) != cur_state:
+                prev_warn_map[cl_id] = cur_state
+                _LOGGER.warning(
+                    "Smart Climate Scheduler [%s]: Thermostat '%s' ist nicht verfügbar (Status: '%s')",
+                    entry_name,
+                    cl_id,
+                    cur_state,
+                )
+
+    if not available_devices:
+        return
+
+    raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
+    open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
+    win_debounce = evaluate_window_debounce(
+        domain_data,
+        raw_open=raw_win_open,
+        open_delay_seconds=open_delay_min * 60,
+        close_delay_seconds=close_delay_min * 60,
+        now_dt=dt_util.now(),
+        schedule_fn=schedule_window_fn,
+    )
+    effective_win_open = bool(win_debounce.get("effective_open", False))
+    window_or_door_open = effective_win_open
+    if win_debounce.get("transition") is not None:
+        invalidate_eval_cache(domain_data)
+
+    state_snap = compute_room_desired_heating_state(
+        hass, config_entry, domain_data, eval_fn=evaluate_state
+    )
+    base_target_temp = float(state_snap["target_temp"])
+    current_temp = state_snap["current_temp"]
+    target_preset = state_snap["preset"]
+    desired_hvac_action = state_snap["desired_hvac_action"]
+    is_opp_deadband = bool(state_snap["is_opp_deadband"])
+    hvac_off_on_target = bool(state_snap["hvac_off_on_target"])
+    tolerance = float(state_snap["tolerance"])
+    domain_data["_two_point_heating_cycle"] = bool(state_snap["heating_cycle"])
+
+    # Aktive Fenster-Pause (wenn effektiver Zustand nach open_delay_min offen ist & window_pause_enabled)
+    if effective_win_open and win_pause_enabled:
+        dev_states_pre = domain_data.get("opportunistic_kickstart_devices")
+        was_kickstart = bool(
+            domain_data.get("opportunistic_kickstart", False)
+            or (
+                isinstance(dev_states_pre, dict)
+                and any(isinstance(v, dict) and v.get("active") for v in dev_states_pre.values())
+            )
+        )
+        active_kick_ids = {
+            cid
+            for cid, v in (dev_states_pre or {}).items()
+            if isinstance(v, dict) and v.get("active")
+        } if isinstance(dev_states_pre, dict) else set()
+        reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=False)
+
+        w_state = domain_data.setdefault("window_state", {})
+        saved_modes = w_state.setdefault("saved_hvac_modes", {})
+        for cl_id, st_obj in available_devices:
+            if was_kickstart and (not active_kick_ids or cl_id in active_kick_ids):
+                attrs = st_obj.attributes or {}
+                cur_set = attrs.get("temperature")
+                needs_restore = True
+                if cur_set is not None:
+                    try:
+                        if abs(float(cur_set) - base_target_temp) < 0.05:
+                            needs_restore = False
+                    except (ValueError, TypeError):
+                        pass
+                if needs_restore:
+                    try:
+                        await hass.services.async_call(
+                            "climate",
+                            "set_temperature",
+                            service_data={"temperature": base_target_temp},
+                            target={"entity_id": cl_id},
+                            blocking=False,
+                        )
+                    except Exception as err:
+                        _LOGGER.error(
+                            "Smart Climate Scheduler [%s]: Fehler beim Zurücksetzen der Kickstart-Temperatur auf '%s': %s",
+                            entry_name,
+                            cl_id,
+                            err,
+                        )
+            cur_mode = str(st_obj.state or "").strip().lower()
+            if cur_mode != "off":
+                if cl_id not in saved_modes:
+                    saved_modes[cl_id] = cur_mode
+                _LOGGER.info(
+                    "Automatik Fenster-Pause [%s]: Fenster offen (nach %d Min Verzögerung) -> Schalte '%s' auf 'off' (vorher '%s')",
+                    entry_name,
+                    open_delay_min,
+                    cl_id,
+                    cur_mode,
+                )
+                try:
+                    await hass.services.async_call(
+                        "climate",
+                        "set_hvac_mode",
+                        service_data={"hvac_mode": "off"},
+                        target={"entity_id": cl_id},
+                        blocking=False,
+                    )
+                except Exception as err:
+                    _LOGGER.error(
+                        "Smart Climate Scheduler [%s]: Fehler beim Fenster-Pause-Ausschalten ('off') von '%s': %s",
+                        entry_name,
+                        cl_id,
+                        err,
+                    )
+        return
+
+    ev_data = getattr(event, "data", None) if event is not None else None
+    ev_entity = ev_data.get("entity_id") if isinstance(ev_data, dict) else None
+    if ev_entity and ev_entity in climate_entities and domain_data.get("is_setting_hvac", False):
+        return
+
+    w_state = domain_data.get("window_state")
+    saved_hvac_modes: dict[str, str] = (
+        w_state.get("saved_hvac_modes", {}) if isinstance(w_state, dict) else {}
+    )
+
+    kickstart_boost_cfg = max(
+        0.0,
+        _safe_float(
+            config_entry.options.get(
+                CONF_KICKSTART_BOOST,
+                config_entry.data.get(CONF_KICKSTART_BOOST),
+            ),
+            DEFAULT_KICKSTART_BOOST,
+            allow_zero_or_negative=True,
+        ),
+    )
+    unlearned_initial_boost = round(max(0.1, tolerance, kickstart_boost_cfg), 1)
+    max_boost = max(KICKSTART_MAX_BOOST, unlearned_initial_boost)
+
+    now_mono = time_mod.monotonic()
+    dev_states = domain_data.setdefault("opportunistic_kickstart_devices", {})
+    if not isinstance(dev_states, dict):
+        dev_states = {}
+        domain_data["opportunistic_kickstart_devices"] = dev_states
+
+    trv_profiles = domain_data.setdefault("kickstart_trv_profiles", {})
+    if not isinstance(trv_profiles, dict):
+        trv_profiles = {}
+        domain_data["kickstart_trv_profiles"] = trv_profiles
+    profiles_dirty = False
+
+    def _default_valve_state() -> dict[str, Any]:
+        return {
+            "phase": "idle",
+            "active": False,
+            "done": False,
+            "step": 0,
+            "start_offset": None,
+            "current_offset": 0.0,
+            "last_working_offset": 0.0,
+            "probe_target_offset": 0.0,
+            "hold_offset": 0.0,
+            "downward_probing": None,
+            "fallback_locked": False,
+            "fallback_occurred": False,
+            "had_heating": False,
+            "next_escalate_at": None,
+        }
+
+    def _ensure_valve_state(cid: str) -> dict[str, Any]:
+        st = dev_states.get(cid)
+        if not isinstance(st, dict):
+            st = _default_valve_state()
+            dev_states[cid] = st
+        else:
+            for k, dv in _default_valve_state().items():
+                st.setdefault(k, dv)
+        return st
+
+    def _boost_temp(offset_val: float) -> float:
+        clamped_off = min(max_boost, max(0.0, round(float(offset_val), 1)))
+        return round(min(MAX_TARGET_TEMP, base_target_temp + clamped_off), 1)
+
+    def _compute_start_offset(cid: str, v_st: dict[str, Any]) -> float:
+        prof = get_trv_kickstart_profile(domain_data, cid)
+        learned_open = round(float(prof.get("open_offset", 0.0) or 0.0), 1)
+        learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+        stable_cycles = int(prof.get("stable_cycles", 0) or 0)
+        if learned_open > 0.0 or learned_hold > 0.0:
+            if (
+                learned_hold <= 0.0
+                and learned_open > unlearned_initial_boost
+                and stable_cycles >= KICKSTART_DOWNWARD_PROBE_CYCLES
+                and not v_st.get("fallback_locked")
+            ):
+                v_st["downward_probing"] = "open"
+                base_start = round(max(0.0, learned_open - KICKSTART_STEP_INCREMENT), 1)
+            else:
+                base_start = round(max(learned_open, learned_hold, kickstart_boost_cfg), 1)
+        else:
+            base_start = unlearned_initial_boost
+        return min(max_boost, max(0.1, base_start))
+
+    def _finalize_cycle_learning() -> None:
+        nonlocal profiles_dirty
+        now_iso = dt_util.now().isoformat()
+        for cid, v_st in list(dev_states.items()):
+            if not isinstance(v_st, dict) or not v_st.get("had_heating"):
+                continue
+            prof = get_trv_kickstart_profile(domain_data, cid)
+            if v_st.get("downward_probing") == "hold" and not v_st.get("fallback_occurred"):
+                confirmed_hold = round(
+                    max(0.0, min(max_boost, float(v_st.get("probe_target_offset", 0.0) or 0.0))), 1
+                )
+                prof["hold_offset"] = confirmed_hold
+                prof["stable_cycles"] = 0
+                prof["last_updated"] = now_iso
+                profiles_dirty = True
+            elif not v_st.get("downward_probing") and not v_st.get("fallback_occurred"):
+                if float(prof.get("open_offset", 0.0) or 0.0) > 0.0 or float(prof.get("hold_offset", 0.0) or 0.0) > 0.0:
+                    prof["stable_cycles"] = int(prof.get("stable_cycles", 0) or 0) + 1
+                    prof["last_updated"] = now_iso
+                    profiles_dirty = True
+
+    # Abwärtskompatibilität für Aufrufer/Tests, die nur globale Kickstart-Flags setzen
+    if domain_data.get("opportunistic_kickstart") and not any(
+        isinstance(st, dict) and st.get("active") for st in dev_states.values()
+    ):
+        for cl_id, _ in available_devices:
+            st = _default_valve_state()
+            st.update({
+                "phase": "probing_open",
+                "active": True,
+                "done": False,
+                "step": 0,
+                "start_offset": None,
+                "current_offset": unlearned_initial_boost,
+                "next_escalate_at": now_mono + KICKSTART_ESCALATION_SECONDS,
+            })
+            dev_states[cl_id] = st
+    elif domain_data.get("opportunistic_kickstart_done") and not dev_states:
+        for cl_id, _ in available_devices:
+            st = _default_valve_state()
+            st.update({
+                "phase": "done",
+                "active": False,
+                "done": True,
+                "step": 0,
+                "next_escalate_at": None,
+            })
+            dev_states[cl_id] = st
+
+    active_cl_ids = {cl_id for cl_id, _ in available_devices}
+    for old_cid in list(dev_states.keys()):
+        if old_cid not in active_cl_ids:
+            dev_states.pop(old_cid, None)
+
+    # Zyklus-Schutzmerker zurücksetzen bei Sollwerterhöhung oder wenn kein Heizbedarf besteht
+    prev_kick_target = domain_data.get("opportunistic_kickstart_target")
+    if prev_kick_target is not None and base_target_temp > prev_kick_target:
+        for cid, v_state in dev_states.items():
+            if isinstance(v_state, dict):
+                v_state["done"] = False
+                v_state["fallback_locked"] = False
+                if v_state.get("active"):
+                    v_state["step"] = 0
+                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                elif v_state.get("phase") in ("done", "holding"):
+                    v_state["phase"] = "idle"
+        domain_data["opportunistic_kickstart_done"] = False
+        domain_data["opportunistic_kickstart_target"] = base_target_temp
+
+    target_reached_off = bool(
+        hvac_off_on_target and is_auto and current_temp is not None and current_temp >= base_target_temp
+    )
+
+    if window_or_door_open or desired_hvac_action != "heating" or target_reached_off:
+        if not window_or_door_open:
+            _finalize_cycle_learning()
+        reset_opportunistic_kickstart(
+            domain_data,
+            reset_done=True,
+            clear_target=(not target_reached_off),
+        )
+        dev_states = domain_data.setdefault("opportunistic_kickstart_devices", {})
+
+    if not window_or_door_open and desired_hvac_action == "heating" and not target_reached_off:
+        now_iso = dt_util.now().isoformat()
+        for cl_id, st_obj in available_devices:
+            v_state = _ensure_valve_state(cl_id)
+            prof = get_trv_kickstart_profile(domain_data, cl_id)
+            cur_act = str((st_obj.attributes or {}).get("hvac_action") or "").strip().lower()
+
+            if v_state.get("active"):
+                if cur_act == "heating":
+                    raw_start = v_state.get("start_offset")
+                    base_off = float(raw_start) if raw_start is not None else unlearned_initial_boost
+                    opened_off = min(
+                        max_boost,
+                        round(base_off + int(v_state.get("step", 0)) * KICKSTART_STEP_INCREMENT, 1),
+                    )
+                    v_state["had_heating"] = True
+                    v_state["last_working_offset"] = opened_off
+                    v_state["active"] = False
+                    v_state["done"] = True
+                    v_state["step"] = 0
+                    domain_data["opportunistic_kickstart_target"] = base_target_temp
+
+                    if raw_start is not None:
+                        if v_state.get("downward_probing") == "open":
+                            if int(v_state.get("step", 0)) == 0:
+                                prof["open_offset"] = opened_off
+                            else:
+                                prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), opened_off)
+                            prof["stable_cycles"] = 0
+                            prof["last_updated"] = now_iso
+                            profiles_dirty = True
+                            v_state["downward_probing"] = None
+                        elif float(prof.get("open_offset", 0.0) or 0.0) != opened_off:
+                            prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), opened_off) if v_state.get("fallback_locked") else opened_off
+                            prof["last_updated"] = now_iso
+                            profiles_dirty = True
+
+                    learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+                    if v_state.get("fallback_locked"):
+                        new_hold = max(learned_hold, opened_off)
+                        prof["hold_offset"] = new_hold
+                        prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), new_hold)
+                        prof["stable_cycles"] = 0
+                        prof["last_updated"] = now_iso
+                        profiles_dirty = True
+                        v_state["phase"] = "holding"
+                        v_state["hold_offset"] = new_hold
+                        v_state["current_offset"] = new_hold
+                        v_state["next_escalate_at"] = None
+                    elif learned_hold > 0.0:
+                        if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
+                            probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
+                            v_state["phase"] = "probing_hold"
+                            v_state["downward_probing"] = "hold"
+                            v_state["probe_target_offset"] = probe_t
+                            v_state["hold_offset"] = probe_t
+                            v_state["current_offset"] = probe_t
+                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                        elif opened_off > learned_hold:
+                            v_state["phase"] = "probing_hold"
+                            v_state["probe_target_offset"] = learned_hold
+                            v_state["hold_offset"] = learned_hold
+                            v_state["current_offset"] = learned_hold
+                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                        else:
+                            v_state["phase"] = "holding"
+                            v_state["hold_offset"] = learned_hold
+                            v_state["current_offset"] = learned_hold
+                            v_state["next_escalate_at"] = None
+                    else:
+                        v_state["phase"] = "probing_hold"
+                        v_state["probe_target_offset"] = 0.0
+                        v_state["hold_offset"] = 0.0
+                        v_state["current_offset"] = 0.0
+                        v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                else:
+                    next_esc = v_state.get("next_escalate_at")
+                    if next_esc is not None and now_mono >= float(next_esc):
+                        cur_step = int(v_state.get("step", 0))
+                        raw_start = v_state.get("start_offset")
+                        base_off = float(raw_start) if raw_start is not None else unlearned_initial_boost
+                        cur_boost_t = _boost_temp(base_off + cur_step * KICKSTART_STEP_INCREMENT)
+                        next_off = min(max_boost, round(base_off + (cur_step + 1) * KICKSTART_STEP_INCREMENT, 1))
+                        next_boost_t = _boost_temp(next_off)
+                        if next_boost_t > cur_boost_t:
+                            v_state["step"] = cur_step + 1
+                            v_state["current_offset"] = next_off
+                            v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                            _LOGGER.info(
+                                "Kickstart [%s]: Ventil noch '%s' nach %ds -> Erhöhe Anhebung (Stufe %d, +%.1f K) auf %.1f °C",
+                                cl_id,
+                                cur_act or "idle",
+                                KICKSTART_ESCALATION_SECONDS,
+                                v_state["step"],
+                                next_off,
+                                next_boost_t,
+                            )
+                        else:
+                            v_state["active"] = False
+                            v_state["done"] = True
+                            v_state["phase"] = "done"
+                            v_state["step"] = 0
+                            v_state["next_escalate_at"] = None
+
+            elif v_state.get("phase") == "probing_hold":
+                if cur_act in ("idle", "off") and (current_temp is None or current_temp < base_target_temp):
+                    prior_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+                    if v_state.get("downward_probing") == "hold" and prior_hold > 0.0:
+                        fallback_candidate = prior_hold
+                    else:
+                        fallback_candidate = float(
+                            v_state.get("last_working_offset")
+                            or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT)
+                        )
+                    restored_off = round(
+                        max(KICKSTART_STEP_INCREMENT, min(max_boost, fallback_candidate)),
+                        1,
+                    )
+                    prof["hold_offset"] = restored_off
+                    prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), restored_off)
+                    prof["stable_cycles"] = 0
+                    prof["last_updated"] = now_iso
+                    profiles_dirty = True
+                    v_state["phase"] = "holding"
+                    v_state["hold_offset"] = restored_off
+                    v_state["current_offset"] = restored_off
+                    v_state["fallback_locked"] = True
+                    v_state["fallback_occurred"] = True
+                    v_state["downward_probing"] = None
+                    v_state["next_escalate_at"] = None
+                    _LOGGER.info(
+                        "Kickstart-Lerner [%s]: Rückfall auf '%s' bei +%.1f K erkannt -> Halte-Offset +%.1f K (%.1f °C) gelernt",
+                        cl_id,
+                        cur_act,
+                        float(v_state.get("probe_target_offset", 0.0) or 0.0),
+                        restored_off,
+                        _boost_temp(restored_off),
+                    )
+                elif cur_act == "heating":
+                    v_state["had_heating"] = True
+                    v_state["last_working_offset"] = round(float(v_state.get("probe_target_offset", 0.0) or 0.0), 1)
+                    next_obs = v_state.get("next_escalate_at")
+                    if next_obs is not None and now_mono >= float(next_obs):
+                        confirmed_hold = round(float(v_state.get("probe_target_offset", 0.0) or 0.0), 1)
+                        if v_state.get("downward_probing") == "hold" or float(prof.get("hold_offset", 0.0) or 0.0) != confirmed_hold:
+                            prof["hold_offset"] = confirmed_hold
+                            if v_state.get("downward_probing") == "hold":
+                                prof["stable_cycles"] = 0
+                            prof["last_updated"] = now_iso
+                            profiles_dirty = True
+                        v_state["phase"] = "holding"
+                        v_state["hold_offset"] = confirmed_hold
+                        v_state["current_offset"] = confirmed_hold
+                        v_state["downward_probing"] = None
+                        v_state["next_escalate_at"] = None
+
+            elif v_state.get("phase") == "holding":
+                if cur_act == "heating":
+                    v_state["had_heating"] = True
+                    v_state["last_working_offset"] = round(float(v_state.get("hold_offset", 0.0) or 0.0), 1)
+                elif (
+                    cur_act in ("idle", "off")
+                    and (current_temp is None or current_temp < base_target_temp)
+                ):
+                    cur_set = (st_obj.attributes or {}).get("temperature")
+                    expected_t = _boost_temp(float(v_state.get("hold_offset", 0.0) or 0.0))
+                    set_matches = False
+                    if cur_set is not None:
+                        try:
+                            set_matches = abs(float(cur_set) - expected_t) < 0.05
+                        except (ValueError, TypeError):
+                            pass
+                    if set_matches:
+                        next_start = min(
+                            max_boost,
+                            round(float(v_state.get("hold_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT, 1),
+                        )
+                        if next_start > float(v_state.get("hold_offset", 0.0) or 0.0):
+                            v_state["phase"] = "probing_open"
+                            v_state["active"] = True
+                            v_state["done"] = False
+                            v_state["step"] = 0
+                            v_state["start_offset"] = next_start
+                            v_state["current_offset"] = next_start
+                            v_state["fallback_locked"] = True
+                            v_state["fallback_occurred"] = True
+                            v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+
+    async def _async_sync_direct_temp(cl_id: str, st_obj: Any, desired_t: float) -> None:
+        attrs = st_obj.attributes or {}
+        cur_set = attrs.get("temperature")
+        needs_set = True
+        if cur_set is not None:
+            try:
+                if abs(float(cur_set) - desired_t) < 0.05:
+                    needs_set = False
+            except (ValueError, TypeError):
+                pass
+        if not needs_set:
+            return
+        _LOGGER.info(
+            "Automatik [%s]: Setze Zieltemperatur %.1f °C (bisher: %s °C, Preset: '%s')",
+            cl_id,
+            desired_t,
+            cur_set,
+            target_preset,
+        )
+        try:
+            await hass.services.async_call(
+                "climate",
+                "set_temperature",
+                service_data={"temperature": desired_t},
+                target={"entity_id": cl_id},
+                blocking=False,
+            )
+        except Exception as err:
+            _LOGGER.error(
+                "Smart Climate Scheduler [%s]: Fehler beim Setzen der Zieltemperatur %.1f auf '%s': %s",
+                entry_name,
+                desired_t,
+                cl_id,
+                err,
+            )
+
+    async def _async_set_direct_hvac(cl_id: str, mode_str: str, reason_text: str) -> None:
+        _LOGGER.info(
+            "Automatik [%s]: %s -> Schalte Thermostat auf '%s'",
+            cl_id,
+            reason_text,
+            mode_str,
+        )
+        try:
+            await hass.services.async_call(
+                "climate",
+                "set_hvac_mode",
+                service_data={"hvac_mode": mode_str},
+                target={"entity_id": cl_id},
+                blocking=False,
+            )
+        except Exception as err:
+            _LOGGER.error(
+                "Smart Climate Scheduler [%s]: Fehler beim Schalten ('%s') von '%s': %s",
+                entry_name,
+                mode_str,
+                cl_id,
+                err,
+            )
+
+    def _schedule_hvac_reset() -> None:
+        loop = getattr(hass, "loop", None)
+        call_later = getattr(loop, "call_later", None) if loop else None
+        if callable(call_later):
+            call_later(2, lambda: domain_data.update({"is_setting_hvac": False}))
+        else:
+            domain_data["is_setting_hvac"] = False
+
+    if target_reached_off:
+        domain_data["two_point_target_reached"] = True
+        saved_hvac_modes.clear()
+        domain_data["is_setting_hvac"] = True
+        try:
+            for cl_id, st_obj in available_devices:
+                cur_act = (st_obj.attributes or {}).get("hvac_action")
+                if st_obj.state != "off" and cur_act != "heating":
+                    await _async_set_direct_hvac(
+                        cl_id,
+                        "off",
+                        f"Ist ({current_temp:.1f} °C) >= Soll ({base_target_temp:.1f} °C)",
+                    )
+                elif st_obj.state != "off":
+                    await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+        finally:
+            _schedule_hvac_reset()
+    elif desired_hvac_action == "heating":
+        if window_or_door_open:
+            domain_data["is_setting_hvac"] = True
+            try:
+                for cl_id, st_obj in available_devices:
+                    if st_obj.state != "off":
+                        await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+            finally:
+                _schedule_hvac_reset()
+        else:
+            domain_data["two_point_target_reached"] = False
+            domain_data["is_setting_hvac"] = True
+            try:
+                for cl_id, st_obj in available_devices:
+                    attrs = st_obj.attributes or {}
+                    cur_act = str(attrs.get("hvac_action") or "").strip().lower()
+                    cur_set = attrs.get("temperature")
+                    cur_set_matches_base = False
+                    if cur_set is not None:
+                        try:
+                            if abs(float(cur_set) - base_target_temp) < 0.05:
+                                cur_set_matches_base = True
+                        except (ValueError, TypeError):
+                            pass
+                    saved_mode = saved_hvac_modes.pop(cl_id, None)
+                    target_mode = saved_mode or get_target_hvac_mode(st_obj)
+                    was_off = str(st_obj.state or "").strip().lower() == "off"
+                    if was_off:
+                        await _async_set_direct_hvac(
+                            cl_id,
+                            target_mode,
+                            "Heizbedarf aktiv (Soll-Zustand: heating)",
+                        )
+                    v_state = _ensure_valve_state(cl_id)
+                    prof = get_trv_kickstart_profile(domain_data, cl_id)
+                    learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+                    desired_temp = base_target_temp
+
+                    if v_state.get("active"):
+                        desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
+                    elif v_state.get("phase") in ("probing_hold", "holding"):
+                        desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
+                    elif (
+                        not v_state.get("done", False)
+                        and (current_temp is None or current_temp < base_target_temp)
+                        and (
+                            (is_opp_deadband and (was_off or cur_act in ("idle", "off")))
+                            or (not was_off and cur_set_matches_base and cur_act in ("idle", "off"))
+                            or (was_off and (learned_hold > 0.0 or float(prof.get("open_offset", 0.0) or 0.0) > 0.0))
+                        )
+                    ):
+                        s_off = _compute_start_offset(cl_id, v_state)
+                        v_state["phase"] = "probing_open"
+                        v_state["active"] = True
+                        v_state["done"] = False
+                        v_state["step"] = 0
+                        v_state["start_offset"] = s_off
+                        v_state["current_offset"] = s_off
+                        v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                        desired_temp = _boost_temp(s_off)
+                        domain_data["opportunistic_kickstart_target"] = base_target_temp
+                    elif (
+                        v_state.get("phase") == "idle"
+                        and cur_act == "heating"
+                        and learned_hold > 0.0
+                    ):
+                        v_state["had_heating"] = True
+                        v_state["done"] = True
+                        v_state["last_working_offset"] = learned_hold
+                        if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
+                            probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
+                            v_state["phase"] = "probing_hold"
+                            v_state["downward_probing"] = "hold"
+                            v_state["probe_target_offset"] = probe_t
+                            v_state["hold_offset"] = probe_t
+                            v_state["current_offset"] = probe_t
+                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                            desired_temp = _boost_temp(probe_t)
+                        else:
+                            v_state["phase"] = "holding"
+                            v_state["hold_offset"] = learned_hold
+                            v_state["current_offset"] = learned_hold
+                            desired_temp = _boost_temp(learned_hold)
+
+                    await _async_sync_direct_temp(cl_id, st_obj, desired_temp)
+            finally:
+                _schedule_hvac_reset()
+    else:
+        domain_data["is_setting_hvac"] = True
+        try:
+            for cl_id, st_obj in available_devices:
+                saved_mode = saved_hvac_modes.pop(cl_id, None)
+                if saved_mode and st_obj.state == "off" and not window_or_door_open:
+                    await _async_set_direct_hvac(cl_id, saved_mode, "Fenster wieder geschlossen")
+                if st_obj.state != "off" or saved_mode:
+                    await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+        finally:
+            _schedule_hvac_reset()
+
+    if profiles_dirty:
+        storage_obj = domain_data.get("storage")
+        if storage_obj and hasattr(storage_obj, "async_save_data"):
+            try:
+                save_res = storage_obj.async_save_data(
+                    {"kickstart_trv_profiles": normalize_kickstart_trv_profiles(trv_profiles)}
+                )
+                if inspect.isawaitable(save_res):
+                    await save_res
+            except Exception as err:
+                _LOGGER.debug("Fehler beim Speichern der TRV-Kickstarter-Profile: %s", err)
+
+    # Raumweite Zusammenfassung & Eskalations-/Beobachtungs-Timer synchronisieren
+    any_active = any(
+        isinstance(dev_states.get(cid), dict) and dev_states[cid].get("active", False)
+        for cid, _ in available_devices
+    )
+    all_done = bool(available_devices) and all(
+        isinstance(dev_states.get(cid), dict) and dev_states[cid].get("done", False)
+        for cid, _ in available_devices
+    )
+    domain_data["opportunistic_kickstart"] = any_active
+    domain_data["opportunistic_kickstart_done"] = (not any_active) and all_done
+    if any_active or any(
+        isinstance(dev_states.get(cid), dict) and dev_states[cid].get("done", False)
+        for cid, _ in available_devices
+    ):
+        domain_data["opportunistic_kickstart_target"] = base_target_temp
+
+    next_deadlines = [
+        float(dev_states[cid]["next_escalate_at"])
+        for cid, _ in available_devices
+        if isinstance(dev_states.get(cid), dict)
+        and (dev_states[cid].get("active") or dev_states[cid].get("phase") == "probing_hold")
+        and dev_states[cid].get("next_escalate_at") is not None
+    ]
+    if next_deadlines and callable(schedule_kickstart_fn):
+        schedule_kickstart_fn(max(1.0, min(next_deadlines) - now_mono))
+    else:
+        clear_kickstart_timer(domain_data)
 
 
 async def async_setup_entry(
@@ -128,18 +995,41 @@ async def async_setup_entry(
 
     if "automation_enabled" not in domain_data:
         domain_data["automation_enabled"] = bool(stored_data.get("automation_enabled", False))
+    if "climate_mode" not in domain_data:
+        raw_cm = str(stored_data.get("climate_mode") or "").strip().lower()
+        domain_data["climate_mode"] = (
+            "auto" if domain_data["automation_enabled"] else (raw_cm if raw_cm in ("heat", "off") else "off")
+        )
+    if "manual_temperature" not in domain_data:
+        raw_mt = stored_data.get("manual_temperature")
+        parsed_mt = _safe_float(raw_mt, None, allow_zero_or_negative=True) if raw_mt is not None else None
+        domain_data["manual_temperature"] = round(parsed_mt, 1) if parsed_mt is not None else None
     if "active_session" not in domain_data:
-        domain_data["active_session"] = None
+        domain_data["active_session"] = deserialize_active_session(stored_data.get("active_session"))
+    if "preheat_latched" not in domain_data:
+        restored_preheat = deserialize_preheat_state(stored_data.get("preheat_state"))
+        if restored_preheat:
+            domain_data["locked_slot_key"] = restored_preheat["locked_slot_key"]
+            domain_data["locked_preheat_duration"] = restored_preheat["locked_preheat_duration"]
+            domain_data["preheat_latched"] = True
+            domain_data["preheat_target_reached"] = restored_preheat["preheat_target_reached"]
+            domain_data["_saved_preheat_state"] = restored_preheat
+        else:
+            domain_data["_saved_preheat_state"] = None
     if "active_cooling_session" not in domain_data:
         domain_data["active_cooling_session"] = None
     if "last_heating_off_time" not in domain_data:
         domain_data["last_heating_off_time"] = None
-    if "tolerance_backup" not in domain_data:
-        domain_data["tolerance_backup"] = stored_data.get("tolerance_backup")
-    if "tolerance_kickstart_done" not in domain_data:
-        domain_data["tolerance_kickstart_done"] = False
-    if "tolerance_kickstart_target" not in domain_data:
-        domain_data["tolerance_kickstart_target"] = None
+    if "opportunistic_kickstart" not in domain_data:
+        domain_data["opportunistic_kickstart"] = False
+    if "opportunistic_kickstart_done" not in domain_data:
+        domain_data["opportunistic_kickstart_done"] = False
+    if "opportunistic_kickstart_target" not in domain_data:
+        domain_data["opportunistic_kickstart_target"] = None
+    if "kickstart_trv_profiles" not in domain_data:
+        domain_data["kickstart_trv_profiles"] = normalize_kickstart_trv_profiles(
+            stored_data.get("kickstart_trv_profiles")
+        )
 
     main_sensor = SmartClimateSchedulerSensor(config_entry, hass=hass)
     heating_rate_sensor = SmartClimateSchedulerHeatingRateSensor(config_entry, hass=hass)
@@ -156,10 +1046,16 @@ async def async_setup_entry(
     # Entity-Registry Deaktivierung/Aktivierung für die Raten- und Binär-Sensoren synchronisieren
     await async_sync_entity_registry_disabled(hass, config_entry)
 
-    climate_entity = (
+    climate_entities = get_climate_entities(config_entry)
+    climate_entity = climate_entities[0] if climate_entities else (
         config_entry.options.get(CONF_CLIMATE_ENTITY)
         or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
     ).strip()
+    if not climate_entities and climate_entity:
+        climate_entities = [climate_entity]
+
+    room_temp_sensor = get_room_temp_sensor(config_entry)
+    window_sensors = get_window_sensors(config_entry)
 
     outside_sensor = (
         config_entry.options.get(CONF_OUTSIDE_TEMP_SENSOR)
@@ -179,21 +1075,12 @@ async def async_setup_entry(
     schedule_entity = config_entry.data.get("schedule_entity")
 
     def _is_burner_active() -> bool:
-        """Prüft, ob Heizen aktiv ist: Brenner 'on' UND Thermostat hvac_action == 'heating'."""
+        """Prüft, ob Heizen aktiv ist: Brenner 'on' UND mindestens ein Thermostat hvac_action == 'heating'."""
         if not hass:
             return False
 
-        # 1. Thermostat muss aktiv heizen (hvac_action == 'heating')
-        thermostat_heating = False
-        if climate_entity:
-            cl_state = hass.states.get(climate_entity)
-            if cl_state:
-                hvac_act = cl_state.attributes.get("hvac_action")
-                if hvac_act == "heating":
-                    thermostat_heating = True
-                elif not hvac_act and cl_state.state == "heat":
-                    thermostat_heating = True
-
+        # 1. Mindestens ein Thermostat der Gruppe muss aktiv heizen
+        _, thermostat_heating, _ = get_group_hvac_heating(hass, climate_entities)
         if not thermostat_heating:
             return False
 
@@ -206,20 +1093,9 @@ async def async_setup_entry(
         return thermostat_heating
 
     def _get_current_temp() -> float:
-        """Liest die aktuelle Raumtemperatur."""
-        if not climate_entity or not hass:
-            return 20.0
-        cl_state = hass.states.get(climate_entity)
-        if not cl_state:
-            return 20.0
-        temp = cl_state.attributes.get("current_temperature")
-        if temp is None:
-            temp = cl_state.attributes.get("external_temp_ema", 20.0)
-        try:
-            f = float(temp)
-            return 20.0 if math.isnan(f) or math.isinf(f) else f
-        except (ValueError, TypeError):
-            return 20.0
+        """Liest die aktuelle Raumtemperatur (externer Sensor vor Mittelwert der Thermostate)."""
+        temp, _ = get_room_current_temperature(hass, config_entry, climate_entities)
+        return float(temp) if temp is not None else 20.0
 
     def _get_outside_temp() -> float | None:
         """Liest die Außentemperatur (Sensor hat Vorrang vor Wetter-Entität)."""
@@ -233,13 +1109,62 @@ async def async_setup_entry(
         except Exception:
             return False
 
-    # Live-Berechnung der Aufheizrate & Lernen in die Außentemperatur-Matrix (ausschließlich beim Vorheizen, V2.3.2)
+    async def _async_sync_preheat_state() -> None:
+        """Persistiert den Preheat-Latch-Zustand bei Änderung, damit ein laufendes Vorheizen nach Neustarts aktiv bleibt."""
+        if not storage or not hasattr(storage, "async_save_data"):
+            return
+        cur_ps = serialize_preheat_state(domain_data)
+        if cur_ps != domain_data.get("_saved_preheat_state"):
+            domain_data["_saved_preheat_state"] = cur_ps
+            await storage.async_save_data({"preheat_state": cur_ps})
+
+    async def _async_save_active_session(
+        sess: dict | None,
+        *,
+        save_ts: datetime | None = None,
+        force: bool = True,
+    ) -> None:
+        if not storage or not hasattr(storage, "async_save_data"):
+            return
+        if sess is None:
+            domain_data.pop("_last_session_save_dt", None)
+            await storage.async_save_data({"active_session": None})
+            return
+        if not force and save_ts is not None:
+            last_save_dt = domain_data.get("_last_session_save_dt")
+            if last_save_dt is not None and (save_ts - last_save_dt).total_seconds() < 300:
+                return
+        if save_ts is not None:
+            domain_data["_last_session_save_dt"] = save_ts
+        await storage.async_save_data({"active_session": sess})
+
+    # Echte Gesamtraten-Bewertung der Aufheizrate & Lernen in die Außentemperatur-Matrix (ausschließlich beim Vorheizen)
     async def async_check_heating_session(event=None):
         now_dt = dt_util.now()
         is_burner_on = _is_burner_active()
         is_preheating = _is_preheating_active()
+        climate_mode = get_target_hvac_mode(domain_data)
+        win_open = get_effective_window_open(domain_data, hass, config_entry)
         is_heating = is_burner_on and is_preheating
+        can_preheat_session = is_preheating and (climate_mode != "off") and (not win_open)
         session = domain_data.get("active_session")
+
+        # Falls nach einem langen HA-Ausfall (> 30 Min seit letztem Schritt) beim Start kein Vorheizen mehr aktiv ist,
+        # veraltete Session sauber verwerfen statt die Downtime in die Rate einzurechnen
+        if session is not None and session.get("_restored_from_storage"):
+            if can_preheat_session:
+                session.pop("_restored_from_storage", None)
+            else:
+                ref_dt = session.get("last_step_time") or session.get("start_time")
+                if ref_dt is not None and (now_dt - ref_dt).total_seconds() > 1800:
+                    domain_data["active_session"] = None
+                    await _async_save_active_session(None)
+                    await _async_sync_preheat_state()
+                    async_write_ha_state_if_enabled(heating_rate_sensor)
+                    async_write_ha_state_if_enabled(main_sensor)
+                    session = None
+                else:
+                    session.pop("_restored_from_storage", None)
 
         fallback_r = _safe_float(
             config_entry.options.get(
@@ -255,141 +1180,149 @@ async def async_setup_entry(
             )
         )
 
-        if is_heating:
+        if is_burner_on or (can_preheat_session and session is not None):
             domain_data["last_heating_off_time"] = None
             if domain_data.get("active_cooling_session") is not None:
                 domain_data["active_cooling_session"] = None
 
-        if is_heating and session is None:
-            # Brenner eingeschaltet -> Live-Session mit Schritt-Tracking starten
+        if win_open and session is not None:
+            # Fensteröffnung bricht laufende Vorheiz-Session sofort ohne Matrix-Eintrag ab
+            domain_data["active_session"] = None
+            if not is_burner_on:
+                domain_data["last_heating_off_time"] = now_dt
+            await _async_save_active_session(None)
+            await _async_sync_preheat_state()
+            async_write_ha_state_if_enabled(heating_rate_sensor)
+            async_write_ha_state_if_enabled(main_sensor)
+        elif can_preheat_session and is_burner_on and session is None:
+            # Vorheiz-Session mit aktivem Brenner starten -> Referenz für Gesamtrate merken & persistieren
             start_t = _get_current_temp()
-            domain_data["active_session"] = {
+            out_start = _get_outside_temp()
+            new_session = {
                 "start_time": now_dt,
                 "start_temp": start_t,
                 "last_step_time": now_dt,
                 "last_step_temp": start_t,
-                "outside_start": _get_outside_temp(),
+                "outside_start": out_start,
+                "outside_sum": float(out_start) if out_start is not None else 0.0,
+                "outside_count": 1 if out_start is not None else 0,
                 "live_rate": 0.0,
-                "last_recorded_rate": None,
+                "burner_off_since": None,
             }
+            domain_data["active_session"] = new_session
             _LOGGER.debug(
-                "Smart Climate Scheduler [%s]: Brenner 'on' -> Live-Messung gestartet (Temp: %.2f°C)",
+                "Smart Climate Scheduler [%s]: Vorheizen + Brenner 'on' -> Gesamtraten-Messung gestartet (Temp: %.2f°C)",
                 config_entry.entry_id,
                 start_t,
             )
+            await _async_save_active_session(new_session, save_ts=now_dt, force=True)
+            await _async_sync_preheat_state()
             async_write_ha_state_if_enabled(heating_rate_sensor)
-
-        elif is_heating and session is not None:
-            # Brenner ist aktiv ('on') -> Differenziellen Schritt bei mindestens 0.10°C Anstieg und 300s (5 Min) prüfen
-            curr_temp = _get_current_temp()
-            last_step_time = session.get("last_step_time") or session.get("start_time")
-            last_step_temp = session.get("last_step_temp", session.get("start_temp", curr_temp))
+        elif session is not None:
             out_temp = _get_outside_temp()
-            if out_temp is None:
-                out_temp = session.get("outside_start")
+            if out_temp is not None:
+                session["outside_sum"] = float(session.get("outside_sum", 0.0) or 0.0) + float(out_temp)
+                session["outside_count"] = int(session.get("outside_count", 0) or 0) + 1
 
-            step_rate, is_valid_step = calculate_step_heating_rate(
-                last_time=last_step_time,
-                last_temp=last_step_temp,
-                curr_time=now_dt,
-                curr_temp=curr_temp,
-                min_seconds=300,
-                min_temp_delta=0.01,
-            )
+            burner_timed_out = False
+            session_dirty = False
+            burner_pause_changed = False
+            if can_preheat_session:
+                if is_burner_on:
+                    if session.get("burner_off_since") is not None:
+                        session["burner_off_since"] = None
+                        session_dirty = True
+                        burner_pause_changed = True
+                else:
+                    if session.get("burner_off_since") is None:
+                        session["burner_off_since"] = now_dt
+                        session_dirty = True
+                        burner_pause_changed = True
+                    elif (now_dt - session["burner_off_since"]).total_seconds() >= 900:
+                        burner_timed_out = True
 
-            if is_valid_step and step_rate is not None:
-                prev_live = session.get("live_rate")
-                smoothed_rate = apply_step_ema(
-                    step_rate,
-                    prev_live if (prev_live and prev_live > 0) else None,
-                )
-                session["live_rate"] = smoothed_rate
-                session["last_step_time"] = now_dt
-                session["last_step_temp"] = curr_temp
-
-                if smoothed_rate > 0 and smoothed_rate != session.get("last_recorded_rate"):
-                    session["last_recorded_rate"] = smoothed_rate
-                    await async_record_live_heating_rate(
-                        hass=hass,
-                        entry_id=config_entry.entry_id,
-                        live_rate=smoothed_rate,
-                        outside_temp=out_temp,
-                        entry_data=domain_data,
-                        storage=storage,
-                        fallback_rate=fallback_r,
-                        learning_enabled=learning_enabled,
+            if can_preheat_session and not burner_timed_out:
+                # Laufende Vorheizphase: Nur Live-Gesamtrate ab Session-Start für Sensor-Anzeige berechnen
+                # (kein Zwischenschritt-Schreiben in die Außentemperatur-Matrix!)
+                curr_temp = _get_current_temp()
+                start_t = session.get("start_time")
+                start_val = session.get("start_temp")
+                if start_t is not None and start_val is not None:
+                    elapsed_sec = (now_dt - start_t).total_seconds()
+                    tot_delta = curr_temp - start_val
+                    if elapsed_sec >= 300 and tot_delta >= 0.01:
+                        live_overall = round(
+                            max(MIN_PLAUSIBLE_RATE, min(MAX_PLAUSIBLE_RATE, tot_delta / (elapsed_sec / 3600.0))),
+                            3,
+                        )
+                        if live_overall != session.get("live_rate") or curr_temp != session.get("last_step_temp"):
+                            session["live_rate"] = live_overall
+                            session["last_step_time"] = now_dt
+                            session["last_step_temp"] = curr_temp
+                            session_dirty = True
+                            async_write_ha_state_if_enabled(heating_rate_sensor)
+                            async_write_ha_state_if_enabled(main_sensor)
+                if session_dirty:
+                    await _async_save_active_session(
+                        session,
+                        save_ts=now_dt,
+                        force=burner_pause_changed,
                     )
+                await _async_sync_preheat_state()
+            else:
+                # Session-Ende (Ziel erreicht, Zielzeitpunkt erreicht, Modus 'off' oder Brenner >= 15 Min aus):
+                # Einmalige echte Gesamtraten-Bewertung über komplette Session (inkl. Anlauf-Totzeit & Ziel-Abflachung)
+                start_t = session.get("start_time")
+                start_val = session.get("start_temp")
+                end_dt = (
+                    session.get("burner_off_since")
+                    if burner_timed_out and session.get("burner_off_since")
+                    else now_dt
+                )
+                end_temp = _get_current_temp()
 
+                out_count = int(session.get("outside_count", 0) or 0)
+                if out_count > 0:
+                    session_outside_temp = round(float(session.get("outside_sum", 0.0) or 0.0) / out_count, 2)
+                else:
+                    session_outside_temp = out_temp if out_temp is not None else session.get("outside_start")
+
+                if start_t is not None and start_val is not None:
+                    tot_seconds = (end_dt - start_t).total_seconds()
+                    tot_delta = end_temp - start_val
+                    if (tot_seconds >= 900 and tot_delta >= 0.10) or (tot_seconds >= 1800 and tot_delta >= 0.05):
+                        raw_overall = tot_delta / (tot_seconds / 3600.0)
+                        if raw_overall <= MAX_PLAUSIBLE_RATE:
+                            overall_session_rate = round(
+                                max(MIN_PLAUSIBLE_RATE, min(MAX_PLAUSIBLE_RATE, raw_overall)),
+                                3,
+                            )
+                            await async_record_live_heating_rate(
+                                hass=hass,
+                                entry_id=config_entry.entry_id,
+                                live_rate=overall_session_rate,
+                                outside_temp=session_outside_temp,
+                                entry_data=domain_data,
+                                storage=storage,
+                                fallback_rate=fallback_r,
+                                learning_enabled=learning_enabled,
+                            )
+
+                domain_data["active_session"] = None
+                if not is_burner_on:
+                    domain_data["last_heating_off_time"] = now_dt
+                await _async_save_active_session(None)
+                await _async_sync_preheat_state()
                 async_write_ha_state_if_enabled(heating_rate_sensor)
                 async_write_ha_state_if_enabled(main_sensor)
-
-        elif not is_heating and session is not None:
-            # Brenner ausgeschaltet ('off') -> Ggf. noch offenen letzten Teilschritt verbuchen
-            last_step_time = session.get("last_step_time") or session.get("start_time")
-            last_step_temp = session.get("last_step_temp", session.get("start_temp", 20.0))
-            end_temp = _get_current_temp()
-            out_temp = _get_outside_temp()
-            if out_temp is None:
-                out_temp = session.get("outside_start")
-
-            step_rate, is_valid_step = calculate_step_heating_rate(
-                last_time=last_step_time,
-                last_temp=last_step_temp,
-                curr_time=now_dt,
-                curr_temp=end_temp,
-                min_seconds=180,
-                min_temp_delta=0.01,
-            )
-            if is_valid_step and step_rate is not None:
-                prev_live = session.get("live_rate")
-                final_rate = apply_step_ema(
-                    step_rate,
-                    prev_live if (prev_live and prev_live > 0) else None,
-                )
-                if final_rate > 0 and final_rate != session.get("last_recorded_rate"):
-                    await async_record_live_heating_rate(
-                        hass=hass,
-                        entry_id=config_entry.entry_id,
-                        live_rate=final_rate,
-                        outside_temp=out_temp,
-                        entry_data=domain_data,
-                        storage=storage,
-                        fallback_rate=fallback_r,
-                        learning_enabled=learning_enabled,
-                    )
-
-            # Bei längeren Heizphasen (>= 30 Min) zusätzlich Gesamtrate der Session auswerten
-            start_t = session.get("start_time")
-            start_val = session.get("start_temp")
-            if start_t and start_val is not None:
-                tot_seconds = (now_dt - start_t).total_seconds()
-                tot_delta = end_temp - start_val
-                if tot_seconds >= 1800 and tot_delta >= 0.05:
-                    overall_session_rate = round(tot_delta / (tot_seconds / 3600.0), 3)
-                    if 0.10 <= overall_session_rate <= 3.0:
-                        await async_record_live_heating_rate(
-                            hass=hass,
-                            entry_id=config_entry.entry_id,
-                            live_rate=overall_session_rate,
-                            outside_temp=out_temp,
-                            entry_data=domain_data,
-                            storage=storage,
-                            fallback_rate=fallback_r,
-                            learning_enabled=learning_enabled,
-                        )
-
-            domain_data["active_session"] = None
-            domain_data["last_heating_off_time"] = now_dt
-            async_write_ha_state_if_enabled(heating_rate_sensor)
-            async_write_ha_state_if_enabled(main_sensor)
-
-        elif not is_heating and session is None:
+        elif not is_burner_on and not is_preheating:
             # Brenner ist aus und keine Heiz-Session aktiv (kein unnötiger State-Write)
             if domain_data.get("last_heating_off_time") is None:
                 domain_data["last_heating_off_time"] = now_dt
+            await _async_sync_preheat_state()
 
         # Abkühlraten-Messung: Nur wenn Heizung seit >= 30 Minuten aus ist (Schutz vor Restwärme)
-        if not is_heating and learning_enabled:
+        if not is_heating and not is_burner_on and learning_enabled:
             last_off = domain_data.get("last_heating_off_time")
             if last_off is not None and (now_dt - last_off).total_seconds() >= 1800:
                 cooling_session = domain_data.get("active_cooling_session")
@@ -464,500 +1397,85 @@ async def async_setup_entry(
                             async_write_ha_state_if_enabled(cooling_rate_sensor)
                             async_write_ha_state_if_enabled(main_sensor)
 
-    def _async_update_all_entities():
+    def _async_update_all_entities(*, invalidate_cache: bool = True):
         """Triggert ein sofortiges Update aller registrierten Entitäten dieses Entrys."""
-        invalidate_eval_cache(domain_data)
+        if invalidate_cache:
+            invalidate_eval_cache(domain_data)
         for ent in hass.data.get(f"{DOMAIN}_sensors", []):
             if getattr(ent, "config_entry", None) and ent.config_entry.entry_id == config_entry.entry_id:
                 async_write_ha_state_if_enabled(ent)
 
-    _tol_tracker: dict[str, object] = {"entity": None, "unsub": None, "cb": None}
+    async def _async_window_debounce_fired() -> None:
+        invalidate_eval_cache(domain_data)
+        await _async_apply_schedule_wrapper()
+        evaluate_and_update_anomaly(hass, config_entry, domain_data)
+        _async_update_all_entities(invalidate_cache=False)
 
-    def _ensure_tolerance_entity_tracked(tol_entity: str | None) -> None:
-        """Stellt sicher, dass Änderungen an einer aufgelösten number.* Toleranz-Entität direkt getriggert werden."""
-        if not tol_entity or _tol_tracker["entity"] == tol_entity:
+    def _schedule_window_debounce_timer(delay_sec: float):
+        loop = getattr(hass, "loop", None)
+        call_later = getattr(loop, "call_later", None)
+        if not callable(call_later):
+            return None
+
+        @ha_callback
+        def _on_window_timer() -> None:
+            w_st = domain_data.get("window_state")
+            if isinstance(w_st, dict):
+                w_st["timer_handle"] = None
+            if hasattr(hass, "async_create_task"):
+                hass.async_create_task(_async_window_debounce_fired())
+
+        return call_later(delay_sec, _on_window_timer)
+
+    config_entry.async_on_unload(lambda: clear_window_debounce_timer(domain_data))
+    config_entry.async_on_unload(lambda: clear_kickstart_timer(domain_data))
+
+    async def _async_kickstart_timer_fired() -> None:
+        invalidate_eval_cache(domain_data)
+        await _async_apply_schedule_wrapper()
+        evaluate_and_update_anomaly(hass, config_entry, domain_data)
+        _async_update_all_entities(invalidate_cache=False)
+
+    def _schedule_kickstart_escalation_timer(delay_sec: float) -> None:
+        clear_kickstart_timer(domain_data)
+        if delay_sec <= 0:
             return
-        old_unsub = _tol_tracker.get("unsub")
-        if callable(old_unsub):
-            try:
-                old_unsub()
-            except Exception:
-                pass
-            _tol_tracker["unsub"] = None
-        _tol_tracker["entity"] = tol_entity
-        cb = _tol_tracker.get("cb")
-        if callable(cb):
-            _tol_tracker["unsub"] = async_track_state_change_event(hass, [tol_entity], cb)
+        loop = getattr(hass, "loop", None)
+        call_later = getattr(loop, "call_later", None) if loop else None
+        if not callable(call_later):
+            return
 
-    def _cancel_tol_tracker() -> None:
-        old_unsub = _tol_tracker.get("unsub")
-        if callable(old_unsub):
-            try:
-                old_unsub()
-            except Exception:
-                pass
-            _tol_tracker["unsub"] = None
+        @ha_callback
+        def _on_kickstart_timer() -> None:
+            domain_data["opportunistic_kickstart_timer_handle"] = None
+            if hasattr(hass, "async_create_task"):
+                hass.async_create_task(_async_kickstart_timer_fired())
 
-    config_entry.async_on_unload(_cancel_tol_tracker)
+        domain_data["opportunistic_kickstart_timer_handle"] = call_later(delay_sec, _on_kickstart_timer)
 
-    def _get_heating_flags() -> tuple[bool, bool, bool]:
-        hvac_off_on_target = bool(
-            config_entry.options.get(
-                CONF_HVAC_OFF_ON_TARGET,
-                config_entry.data.get(CONF_HVAC_OFF_ON_TARGET, DEFAULT_HVAC_OFF_ON_TARGET),
-            )
+    async def _async_apply_schedule_wrapper(event=None):
+        await async_apply_schedule_to_climate(
+            hass,
+            config_entry,
+            domain_data,
+            event=event,
+            schedule_window_fn=_schedule_window_debounce_timer,
+            schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
         )
-        opportunistic_heating = bool(
-            config_entry.options.get(
-                CONF_OPPORTUNISTIC_HEATING,
-                config_entry.data.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING),
-            )
-        )
-        is_heating_active = False
-        if heating_active_sensor:
-            in_grace = is_in_startup_grace(hass)
-            st = hass.states.get(heating_active_sensor)
-            if not st:
-                if in_grace:
-                    if domain_data.get("_last_burner_debug_missing") != heating_active_sensor:
-                        domain_data["_last_burner_debug_missing"] = heating_active_sensor
-                        _LOGGER.debug(
-                            "Smart Climate Scheduler [%s]: Heizungs-Sensor '%s' während Start-Karenzzeit noch nicht vorhanden",
-                            config_entry.title or config_entry.entry_id,
-                            heating_active_sensor,
-                        )
-                else:
-                    domain_data.pop("_last_burner_debug_missing", None)
-                    if domain_data.get("_last_burner_missing") != heating_active_sensor:
-                        domain_data["_last_burner_missing"] = heating_active_sensor
-                        _LOGGER.warning(
-                            "Smart Climate Scheduler [%s]: Konfigurierter Heizungs-Sensor '%s' existiert nicht in Home Assistant",
-                            config_entry.title or config_entry.entry_id,
-                            heating_active_sensor,
-                        )
-            elif st.state in ("unavailable", "unknown"):
-                if in_grace:
-                    if domain_data.get("_last_burner_debug_state") != st.state:
-                        domain_data["_last_burner_debug_state"] = st.state
-                        _LOGGER.debug(
-                            "Smart Climate Scheduler [%s]: Heizungs-Sensor '%s' während Start-Karenzzeit noch nicht verfügbar (Status: '%s')",
-                            config_entry.title or config_entry.entry_id,
-                            heating_active_sensor,
-                            st.state,
-                        )
-                else:
-                    domain_data.pop("_last_burner_debug_state", None)
-                    if domain_data.get("_last_burner_state") != st.state:
-                        domain_data["_last_burner_state"] = st.state
-                        _LOGGER.warning(
-                            "Smart Climate Scheduler [%s]: Heizungs-Sensor '%s' ist nicht verfügbar (Status: '%s')",
-                            config_entry.title or config_entry.entry_id,
-                            heating_active_sensor,
-                            st.state,
-                        )
-            else:
-                domain_data.pop("_last_burner_state", None)
-                domain_data.pop("_last_burner_missing", None)
-                domain_data.pop("_last_burner_debug_state", None)
-                domain_data.pop("_last_burner_debug_missing", None)
-                if st.state.lower() in ("on", "true", "active", "heat", "heating"):
-                    is_heating_active = True
-        return hvac_off_on_target, opportunistic_heating, is_heating_active
+        await _async_sync_preheat_state()
 
-    # Automatik: Preset und optionale Zweipunkt-Regelung anwenden
-    async def async_apply_schedule_to_climate(event=None):
-        entry_name = config_entry.title or config_entry.entry_id
-        if is_hass_starting(hass):
-            if not domain_data.get("_startup_apply_deferred_logged"):
-                domain_data["_startup_apply_deferred_logged"] = True
-                _LOGGER.debug(
-                    "Smart Climate Scheduler [%s]: Erste aktive Thermostat-Schaltung wartet auf Abschluss des Home-Assistant-Starts",
-                    entry_name,
-                )
-            return
-        domain_data.pop("_startup_apply_deferred_logged", None)
+    async_apply_schedule_to_climate_local = _async_apply_schedule_wrapper
+    # Alias lokal behalten für Listener/Timer innerhalb async_setup_entry
+    async def async_apply_schedule_to_climate_entry(event=None):
+        await async_apply_schedule_to_climate_local(event)
 
-        hvac_off_on_target, opportunistic_heating, is_heating_active = _get_heating_flags()
+    _apply_local_ref = async_apply_schedule_to_climate_entry
+    async def async_apply_schedule_inner(event=None):
+        await _apply_local_ref(event)
 
-        if not domain_data.get("automation_enabled", False):
-            if domain_data.get("tolerance_backup") is not None:
-                await async_restore_tolerance(hass, domain_data, reason="automation_disabled")
-            domain_data["tolerance_kickstart_done"] = False
-            domain_data["tolerance_kickstart_target"] = None
-            return
-
-        state_obj = hass.states.get(climate_entity)
-        if not state_obj or state_obj.state in ("unavailable", "unknown", "None", None):
-            cur_state = state_obj.state if state_obj else "nicht gefunden"
-            if is_in_startup_grace(hass):
-                if domain_data.get("_last_unavail_debug_state") != cur_state:
-                    domain_data["_last_unavail_debug_state"] = cur_state
-                    _LOGGER.debug(
-                        "Smart Climate Scheduler [%s]: Thermostat '%s' während Start-Karenzzeit noch nicht verfügbar (Status: '%s')",
-                        entry_name,
-                        climate_entity,
-                        cur_state,
-                    )
-            else:
-                domain_data.pop("_last_unavail_debug_state", None)
-                last_warn = domain_data.get("_last_unavail_warn_state")
-                if last_warn != cur_state:
-                    domain_data["_last_unavail_warn_state"] = cur_state
-                    _LOGGER.warning(
-                        "Smart Climate Scheduler [%s]: Thermostat '%s' ist nicht verfügbar (Status: '%s')",
-                        entry_name,
-                        climate_entity,
-                        cur_state,
-                    )
-            return
-        domain_data.pop("_last_unavail_warn_state", None)
-        domain_data.pop("_last_unavail_debug_state", None)
-
-        resolved_tol_entity, _ = resolve_tolerance_entity(hass, config_entry)
-        _ensure_tolerance_entity_tracked(resolved_tol_entity)
-        tol_entity_val = get_numeric_entity_value(hass, resolved_tol_entity)
-
-        current_preset = state_obj.attributes.get("preset_mode")
-        target_preset, _, _, _, _, _, _ = evaluate_state(hass, config_entry)
-        attrs = state_obj.attributes or {}
-        current_hvac_action = attrs.get("hvac_action")
-        current_hvac_mode = state_obj.state
-        kickstart_active = domain_data.get("opportunistic_kickstart", False)
-        window_or_door_open = is_window_or_door_open(state_obj)
-
-        real_measured_temp = attrs.get("current_temperature")
-        if real_measured_temp is None:
-            real_measured_temp = attrs.get("external_temp_ema")
-        try:
-            current_temp = float(real_measured_temp) if real_measured_temp is not None else None
-        except (ValueError, TypeError):
-            current_temp = None
-        target_temp = get_preset_temperature(state_obj, target_preset)
-
-        # Zyklus-Schutzmerker zurücksetzen bei Brenner-Aus, Fensteröffnung, Sollwerterhöhung oder Zielerreichung
-        prev_kick_target = domain_data.get("tolerance_kickstart_target")
-        if (
-            target_temp is not None
-            and prev_kick_target is not None
-            and target_temp > prev_kick_target
-        ):
-            domain_data["tolerance_kickstart_done"] = False
-
-        if not opportunistic_heating or not is_heating_active or window_or_door_open:
-            domain_data["tolerance_kickstart_done"] = False
-            if not opportunistic_heating or not is_heating_active:
-                domain_data["tolerance_kickstart_target"] = None
-        elif current_temp is not None and target_temp is not None and current_temp >= target_temp:
-            domain_data["tolerance_kickstart_done"] = False
-
-        # Aktive Toleranz-Absenkung: sofort wiederherstellen bei idle -> heating oder Sicherheits-Abbruch
-        # (bewusst vor dem is_setting_hvac-Debounce, damit hvac_action == 'heating' verzögerungsfrei restauriert)
-        if domain_data.get("tolerance_backup") is not None:
-            if not opportunistic_heating:
-                await async_restore_tolerance(hass, domain_data, reason="opportunistic_heating_disabled")
-                domain_data["tolerance_kickstart_done"] = False
-            elif not is_heating_active:
-                await async_restore_tolerance(hass, domain_data, reason="burner_inactive")
-                domain_data["tolerance_kickstart_done"] = False
-            elif window_or_door_open:
-                await async_restore_tolerance(hass, domain_data, reason="window_or_door_open")
-                domain_data["tolerance_kickstart_done"] = False
-            elif current_temp is not None and target_temp is not None and current_temp >= target_temp:
-                await async_restore_tolerance(hass, domain_data, reason="target_reached")
-                domain_data["tolerance_kickstart_done"] = False
-            elif current_hvac_action == "heating":
-                await async_restore_tolerance(hass, domain_data, reason="hvac_action_heating")
-                domain_data["tolerance_kickstart_done"] = True
-                domain_data["tolerance_kickstart_target"] = target_temp
-            elif current_hvac_mode == "off" and not hvac_off_on_target:
-                await async_restore_tolerance(hass, domain_data, reason="thermostat_off")
-
-        if domain_data.get("is_setting_preset", False) or domain_data.get("is_setting_hvac", False):
-            return
-
-        # Kickstart-Abbruch bei geöffnetem Fenster / geöffneter Tür (Better Thermostat Sperre)
-        if kickstart_active and window_or_door_open:
-            domain_data["opportunistic_kickstart"] = False
-            domain_data["is_setting_preset"] = True
-            _LOGGER.info(
-                "Automatik Zweipunkt [%s]: Fenster/Tür geöffnet während Kickstart -> Breche Kickstart sofort ab und stelle Soll-Preset '%s' wieder her",
-                climate_entity,
-                target_preset,
-            )
-            try:
-                await hass.services.async_call(
-                    "climate",
-                    "set_preset_mode",
-                    service_data={"preset_mode": target_preset},
-                    target={"entity_id": climate_entity},
-                    blocking=False,
-                )
-            except Exception as err:
-                _LOGGER.error(
-                    "Smart Climate Scheduler [%s]: Fehler beim Wiederherstellen von Preset '%s' nach Kickstart-Abbruch auf '%s': %s",
-                    entry_name,
-                    target_preset,
-                    climate_entity,
-                    err,
-                )
-            finally:
-                hass.loop.call_later(2, lambda: domain_data.update({"is_setting_preset": False}))
-
-        # Kickstart-Abschluss: Sobald das Thermostat hvac_action == "heating" meldet, sofort Soll-Preset wiederherstellen!
-        elif kickstart_active and current_hvac_action == "heating":
-            domain_data["opportunistic_kickstart"] = False
-            domain_data["is_setting_preset"] = True
-            _LOGGER.info(
-                "Automatik Zweipunkt [%s]: Kickstart erfolgreich (hvac_action ist nun 'heating') -> Stelle Soll-Preset '%s' wieder her",
-                climate_entity,
-                target_preset,
-            )
-            try:
-                await hass.services.async_call(
-                    "climate",
-                    "set_preset_mode",
-                    service_data={"preset_mode": target_preset},
-                    target={"entity_id": climate_entity},
-                    blocking=False,
-                )
-            except Exception as err:
-                _LOGGER.error(
-                    "Smart Climate Scheduler [%s]: Fehler beim Wiederherstellen von Preset '%s' auf '%s': %s",
-                    entry_name,
-                    target_preset,
-                    climate_entity,
-                    err,
-                )
-            finally:
-                hass.loop.call_later(2, lambda: domain_data.update({"is_setting_preset": False}))
-
-        elif not kickstart_active:
-            # 1. Preset regulär anwenden (solange kein Kickstart auf Ventilöffnung wartet)
-            if target_preset and str(current_preset).lower() != str(target_preset).lower():
-                domain_data["is_setting_preset"] = True
-                _LOGGER.info(
-                    "Automatik [%s]: Übertrage Soll-Preset '%s' (bisher: '%s', Modus: '%s')",
-                    climate_entity,
-                    target_preset,
-                    current_preset,
-                    state_obj.state,
-                )
-                try:
-                    await hass.services.async_call(
-                        "climate",
-                        "set_preset_mode",
-                        service_data={"preset_mode": target_preset},
-                        target={"entity_id": climate_entity},
-                        blocking=False,
-                    )
-                except Exception as err:
-                    _LOGGER.error(
-                        "Smart Climate Scheduler [%s]: Fehler beim Setzen von Preset '%s' auf '%s': %s",
-                        entry_name,
-                        target_preset,
-                        climate_entity,
-                        err,
-                    )
-                finally:
-                    hass.loop.call_later(2, lambda: domain_data.update({"is_setting_preset": False}))
-
-        fallback_tol = _safe_float(
-            config_entry.options.get(
-                CONF_FALLBACK_TOLERANCE,
-                config_entry.data.get(CONF_FALLBACK_TOLERANCE),
-            ),
-            DEFAULT_FALLBACK_TOLERANCE,
-        )
-        # Live-Toleranz: explizit/automatisch verknüpfte number-Entität hat Vorrang vor Climate-Attribut; 0.0 explizit zulassen!
-        if tol_entity_val is not None:
-            tolerance = max(0.0, tol_entity_val)
-        else:
-            tolerance = max(
-                0.0,
-                _safe_float(attrs.get("tolerance"), fallback_tol, allow_zero_or_negative=True),
-            )
-
-        async def _async_switch_to_heat(reason_text: str) -> None:
-            target_mode = get_target_hvac_mode(state_obj)
-            domain_data["is_setting_hvac"] = True
-            _LOGGER.info(
-                "Automatik Zweipunkt [%s]: %s -> Schalte Thermostat auf '%s'",
-                climate_entity,
-                reason_text,
-                target_mode,
-            )
-            try:
-                await hass.services.async_call(
-                    "climate",
-                    "set_hvac_mode",
-                    service_data={"hvac_mode": target_mode},
-                    target={"entity_id": climate_entity},
-                    blocking=False,
-                )
-            except Exception as err:
-                _LOGGER.error(
-                    "Smart Climate Scheduler [%s]: Fehler beim Einschalten ('%s') von '%s': %s",
-                    entry_name,
-                    target_mode,
-                    climate_entity,
-                    err,
-                )
-            finally:
-                hass.loop.call_later(2, lambda: domain_data.update({"is_setting_hvac": False}))
-
-        async def _async_run_temp_kickstart_fallback() -> None:
-            target_mode = get_target_hvac_mode(state_obj)
-            if not domain_data.get("opportunistic_kickstart"):
-                boosted_temp = round(target_temp + tolerance, 1)
-                domain_data["opportunistic_kickstart"] = True
-                domain_data["is_setting_hvac"] = True
-                _LOGGER.info(
-                    "Automatik Zweipunkt [%s]: Opportunistischer Kickstart aktiv (Brenner an, Ist %.1f °C < Soll %.1f °C, Status: %s/%s) -> Schalte '%s' & hebe Temperatur kurzfristig auf %.1f °C an",
-                    climate_entity,
-                    current_temp,
-                    target_temp,
-                    current_hvac_mode,
-                    current_hvac_action,
-                    target_mode,
-                    boosted_temp,
-                )
-                try:
-                    if current_hvac_mode == "off":
-                        await hass.services.async_call(
-                            "climate",
-                            "set_hvac_mode",
-                            service_data={"hvac_mode": target_mode},
-                            target={"entity_id": climate_entity},
-                            blocking=False,
-                        )
-                    await hass.services.async_call(
-                        "climate",
-                        "set_temperature",
-                        service_data={"temperature": boosted_temp},
-                        target={"entity_id": climate_entity},
-                        blocking=False,
-                    )
-                except Exception as err:
-                    _LOGGER.error(
-                        "Smart Climate Scheduler [%s]: Fehler beim Kickstart (Temperatur %.1f °C) auf '%s': %s",
-                        entry_name,
-                        boosted_temp,
-                        climate_entity,
-                        err,
-                    )
-                finally:
-                    hass.loop.call_later(2, lambda: domain_data.update({"is_setting_hvac": False}))
-
-        # 2. Zwei-Punkt-Regelung: Steuerung von off und heat anhand der Temperatur-Schwellen
-        if hvac_off_on_target:
-            if current_temp is not None and target_temp is not None:
-                # Fall 1: Ist >= Soll -> Thermostat ausschalten (NUR wenn hvac_action != "heating")
-                if current_temp >= target_temp:
-                    domain_data["two_point_target_reached"] = True
-                    domain_data["opportunistic_kickstart"] = False
-                    if current_hvac_mode != "off":
-                        if current_hvac_action == "heating":
-                            _LOGGER.debug(
-                                "Automatik Zweipunkt [%s]: Ist (%.1f °C) >= Soll (%.1f °C), aber hvac_action ist 'heating' -> Kein Ausschalten auf 'off'",
-                                climate_entity,
-                                current_temp,
-                                target_temp,
-                            )
-                        else:
-                            domain_data["is_setting_hvac"] = True
-                            _LOGGER.info(
-                                "Automatik Zweipunkt [%s]: Ist (%.1f °C) >= Soll (%.1f °C) & hvac_action != 'heating' -> Schalte Thermostat auf 'off'",
-                                climate_entity,
-                                current_temp,
-                                target_temp,
-                            )
-                            try:
-                                await hass.services.async_call(
-                                    "climate",
-                                    "set_hvac_mode",
-                                    service_data={"hvac_mode": "off"},
-                                    target={"entity_id": climate_entity},
-                                    blocking=False,
-                                )
-                            except Exception as err:
-                                _LOGGER.error(
-                                    "Smart Climate Scheduler [%s]: Fehler beim Ausschalten ('off') von '%s': %s",
-                                    entry_name,
-                                    climate_entity,
-                                    err,
-                                )
-                            finally:
-                                hass.loop.call_later(2, lambda: domain_data.update({"is_setting_hvac": False}))
-
-                # Fall 2: Ist < Soll - Toleranz ODER Opportunistisches Mitheizen -> Thermostat wieder einschalten (hvac_mode: heat)
-                elif current_temp < (target_temp - tolerance) or (opportunistic_heating and is_heating_active and current_temp < target_temp):
-                    if window_or_door_open:
-                        domain_data["opportunistic_kickstart"] = False
-                        _LOGGER.debug(
-                            "Automatik Zweipunkt [%s]: Fenster oder Tür geöffnet (window_open=%s, door_open=%s) -> Pausiere Einschalten auf 'heat' und opportunistisches Mitheizen",
-                            climate_entity,
-                            attrs.get("window_open"),
-                            attrs.get("door_open"),
-                        )
-                    else:
-                        domain_data["two_point_target_reached"] = False
-                        is_opp_deadband = (
-                            opportunistic_heating
-                            and is_heating_active
-                            and current_temp < target_temp
-                            and current_temp >= (target_temp - tolerance)
-                        )
-
-                        # Wenn eine Toleranz-Entität verfügbar ist -> saubere Toleranz-0-Steuerung statt Temperatur-Kickstart
-                        if resolved_tol_entity and tol_entity_val is not None:
-                            if current_hvac_mode == "off":
-                                await _async_switch_to_heat(
-                                    f"Ist ({current_temp:.1f} °C) < Schwelle ({target_temp:.1f} - {tolerance:.2f} = {target_temp - tolerance:.1f} °C) / Mitheizen"
-                                )
-                            if (
-                                opportunistic_heating
-                                and is_heating_active
-                                and not domain_data.get("tolerance_kickstart_done", False)
-                                and (current_hvac_mode == "off" or current_hvac_action == "idle")
-                            ):
-                                if tol_entity_val > 0:
-                                    tol_ok = await async_backup_and_zero_tolerance(
-                                        hass, domain_data, resolved_tol_entity
-                                    )
-                                    if tol_ok:
-                                        domain_data["tolerance_kickstart_target"] = target_temp
-                                    elif is_opp_deadband:
-                                        await _async_run_temp_kickstart_fallback()
-                        else:
-                            # Fallback ohne Toleranz-Entität: bisheriger Solltemperatur-Kickstart
-                            if is_opp_deadband and (current_hvac_mode == "off" or current_hvac_action == "idle"):
-                                await _async_run_temp_kickstart_fallback()
-                            elif current_hvac_mode == "off":
-                                await _async_switch_to_heat(
-                                    f"Ist ({current_temp:.1f} °C) < Schwelle ({target_temp:.1f} - {tolerance:.2f} = {target_temp - tolerance:.1f} °C)"
-                                )
-
-        # 3. Auch ohne Zweipunkt-Abschaltung: Toleranz-0-Mitheizen falls Thermostat im 'heat'/'idle' Totband hängt
-        elif (
-            opportunistic_heating
-            and is_heating_active
-            and not window_or_door_open
-            and current_temp is not None
-            and target_temp is not None
-            and current_temp < target_temp
-            and current_hvac_mode != "off"
-            and current_hvac_action == "idle"
-            and not domain_data.get("tolerance_kickstart_done", False)
-            and resolved_tol_entity
-            and tol_entity_val is not None
-            and tol_entity_val > 0
-        ):
-            tol_ok = await async_backup_and_zero_tolerance(hass, domain_data, resolved_tol_entity)
-            if tol_ok:
-                domain_data["tolerance_kickstart_target"] = target_temp
-
-    # Apply-Funktion für Switch und andere Module in domain_data registrieren
-    domain_data["async_apply_schedule"] = async_apply_schedule_to_climate
+    # Für nachfolgende Listener im Setup-Block
+    async_apply_schedule_cb = async_apply_schedule_inner
+    del async_apply_schedule_cb
 
     # 3. Gezieltes, punktgenaues Schalten via async_track_point_in_time (kein minütliches Polling)
     _unsub_timer = None
@@ -1054,8 +1572,9 @@ async def async_setup_entry(
                 fired_dt.isoformat(),
             )
             invalidate_eval_cache(domain_data)
-            await async_apply_schedule_to_climate()
-            _async_update_all_entities()
+            await _async_apply_schedule_wrapper()
+            await async_check_heating_session()
+            _async_update_all_entities(invalidate_cache=False)
             _reschedule_target_timer()
 
         _unsub_timer = async_track_point_in_time(hass, _async_target_time_reached, target_dt)
@@ -1087,35 +1606,27 @@ async def async_setup_entry(
 
     # Listener für Climate- und Sensor-Änderungen (mit Re-Scheduling bei Temperaturänderungen)
     async def async_climate_changed(event):
+        invalidate_eval_cache(domain_data)
         if event and hasattr(event, "data") and event.data.get("entity_id") == outside_weather:
             await async_refresh_forecast(event)
+        await _async_apply_schedule_wrapper(event)
         await async_check_heating_session(event)
-        await async_apply_schedule_to_climate(event)
         evaluate_and_update_anomaly(hass, config_entry, domain_data)
-        _async_update_all_entities()
+        _async_update_all_entities(invalidate_cache=False)
         _reschedule_target_timer()
 
-    tracked_entities = [climate_entity]
-    if heating_active_sensor:
+    tracked_entities: list[str] = list(climate_entities)
+    if room_temp_sensor and room_temp_sensor not in tracked_entities:
+        tracked_entities.append(room_temp_sensor)
+    for ws_id in window_sensors:
+        if ws_id and ws_id not in tracked_entities:
+            tracked_entities.append(ws_id)
+    if heating_active_sensor and heating_active_sensor not in tracked_entities:
         tracked_entities.append(heating_active_sensor)
-    if outside_sensor:
+    if outside_sensor and outside_sensor not in tracked_entities:
         tracked_entities.append(outside_sensor)
-    if outside_weather:
+    if outside_weather and outside_weather not in tracked_entities:
         tracked_entities.append(outside_weather)
-    resolved_auto_switch = resolve_entry_entity_id(
-        hass,
-        config_entry,
-        "switch",
-        "automatic",
-        runtime_key="automatic_switch",
-    )
-    tracked_entities.append(resolved_auto_switch)
-
-    _tol_tracker["cb"] = async_climate_changed
-    initial_tol_entity, _ = resolve_tolerance_entity(hass, config_entry)
-    if initial_tol_entity and initial_tol_entity not in tracked_entities:
-        tracked_entities.append(initial_tol_entity)
-        _tol_tracker["entity"] = initial_tol_entity
 
     config_entry.async_on_unload(
         async_track_state_change_event(hass, tracked_entities, async_climate_changed)
@@ -1123,8 +1634,8 @@ async def async_setup_entry(
 
     async def _async_schedule_changed(event):
         invalidate_eval_cache(domain_data)
-        await async_apply_schedule_to_climate(event)
-        _async_update_all_entities()
+        await _async_apply_schedule_wrapper(event)
+        _async_update_all_entities(invalidate_cache=False)
         _reschedule_target_timer()
 
     if schedule_entity:
@@ -1136,44 +1647,28 @@ async def async_setup_entry(
         async_track_state_change_event(hass, [main_sensor.entity_id], _async_schedule_changed)
     )
 
+    domain_data["async_apply_schedule"] = _async_apply_schedule_wrapper
+    domain_data["check_heating_session"] = async_check_heating_session
     domain_data["reschedule_target_timer"] = _reschedule_target_timer
     domain_data["update_all_entities"] = _async_update_all_entities
-
-    # Neustart-Schutz: Falls noch eine abgesenkte Toleranz im Speicher liegt und kein aktiver Mitheizbedarf besteht, wiederherstellen
-    async def _async_startup_tolerance_recovery():
-        if domain_data.get("tolerance_backup") is None:
-            return
-        _, opp_on, burner_on = _get_heating_flags()
-        cl_st = hass.states.get(climate_entity) if climate_entity else None
-        win_open = is_window_or_door_open(cl_st)
-        if not domain_data.get("automation_enabled", False):
-            await async_restore_tolerance(hass, domain_data, reason="startup_recovery_automation_off")
-        elif not opp_on:
-            await async_restore_tolerance(hass, domain_data, reason="startup_recovery_opportunistic_off")
-        elif not burner_on:
-            await async_restore_tolerance(hass, domain_data, reason="startup_recovery_burner_off")
-        elif win_open:
-            await async_restore_tolerance(hass, domain_data, reason="startup_recovery_window_open")
-        elif cl_st and cl_st.attributes.get("hvac_action") == "heating":
-            await async_restore_tolerance(hass, domain_data, reason="startup_recovery_heating")
 
     # Sofort-Abgleich unmittelbar nach vollständigem Home-Assistant-Start (EVENT_HOMEASSISTANT_STARTED)
     async def _async_on_ha_started():
         invalidate_eval_cache(domain_data)
         if outside_weather:
             await async_refresh_forecast()
-        await _async_startup_tolerance_recovery()
-        await async_apply_schedule_to_climate()
+        await _async_apply_schedule_wrapper()
+        await async_check_heating_session()
         evaluate_and_update_anomaly(hass, config_entry, domain_data)
-        _async_update_all_entities()
+        _async_update_all_entities(invalidate_cache=False)
         _reschedule_target_timer()
 
     # Nach Ablauf der 90s-Start-Karenzzeit ggf. noch ausstehende Warnungen / Schaltvorgänge prüfen
     async def _async_post_startup_check():
         invalidate_eval_cache(domain_data)
-        await async_apply_schedule_to_climate()
+        await _async_apply_schedule_wrapper()
         evaluate_and_update_anomaly(hass, config_entry, domain_data)
-        _async_update_all_entities()
+        _async_update_all_entities(invalidate_cache=False)
         _reschedule_target_timer()
 
     if is_hass_starting(hass):
@@ -1184,7 +1679,6 @@ async def async_setup_entry(
             on_started_callback=_async_on_ha_started,
         )
     else:
-        await _async_startup_tolerance_recovery()
         register_startup_grace_callback(hass, config_entry.entry_id, _async_post_startup_check)
 
     config_entry.async_on_unload(
@@ -1220,18 +1714,6 @@ async def async_setup_entry(
 
     # Initialen Ziel-Timer scharfschalten
     _reschedule_target_timer()
-
-
-SCHEDULE_PRESET_OPTIONS = [
-    "none",
-    "home",
-    "away",
-    "comfort",
-    "eco",
-    "sleep",
-    "boost",
-    "activity",
-]
 
 
 class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
@@ -1270,35 +1752,32 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
 
     @property
     def options(self) -> list[str]:
-        """Gibt alle zulässigen Zustandsoptionen für die ENUM-Geräteklasse zurück."""
-        opts = list(SCHEDULE_PRESET_OPTIONS)
-        hass_obj = getattr(self, "hass", None)
-        climate_entity = (
-            self.config_entry.options.get(CONF_CLIMATE_ENTITY)
-            or self.config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-        ).strip()
-        if climate_entity and hass_obj:
-            state_obj = hass_obj.states.get(climate_entity)
-            if state_obj and "preset_modes" in state_obj.attributes:
-                for pm in state_obj.attributes.get("preset_modes") or []:
-                    pm_str = str(pm).strip().lower()
-                    if pm_str and pm_str not in opts:
-                        opts.append(pm_str)
+        """Gibt ausschließlich 'none' sowie die tatsächlich konfigurierten Raum-Presets als ENUM-Optionen zurück."""
+        opts: list[str] = ["none"]
+        for cp in get_custom_presets(self.config_entry):
+            cid = str(cp.get("id", "")).strip().lower()
+            if cid and cid not in opts:
+                opts.append(cid)
         cur_val = self.native_value
-        if cur_val and str(cur_val).strip().lower() not in opts:
-            opts.append(str(cur_val).strip().lower())
+        if cur_val:
+            cur_clean = str(cur_val).strip().lower()
+            if cur_clean and cur_clean not in opts:
+                opts.append(cur_clean)
         return opts
 
     @property
     def native_value(self) -> str:
         hass_obj = getattr(self, "hass", None)
-        climate_entity = (
-            self.config_entry.options.get(CONF_CLIMATE_ENTITY)
-            or self.config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-        ).strip()
-        climate_state = hass_obj.states.get(climate_entity) if climate_entity and hass_obj else None
+        climate_entities = get_climate_entities(self.config_entry)
+        any_available = False
+        if climate_entities and hass_obj:
+            for cl_id in climate_entities:
+                cl_st = hass_obj.states.get(cl_id)
+                if cl_st and cl_st.state not in ("unavailable", "unknown"):
+                    any_available = True
+                    break
 
-        if not climate_state or climate_state.state in ("unavailable", "unknown"):
+        if not any_available:
             if self._last_known_state:
                 return str(self._last_known_state).strip().lower()
 

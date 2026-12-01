@@ -1,7 +1,8 @@
-"""Binary-Sensor Plattform für Smart Climate Scheduler (Version 2.3.2)."""
+"""Binary-Sensor Plattform für Smart Climate Scheduler (Version 4.0.0)."""
 from __future__ import annotations
 
 import logging
+import time as time_mod
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -218,7 +219,7 @@ class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
         """Ordnet die Entität dem Device des Config Entrys zu."""
         return get_device_info(self.config_entry)
 
-    def _evaluate_snapshot(self) -> dict:
+    def _evaluate_snapshot(self, *, allow_recent_cached: bool = False) -> dict:
         hass_obj = getattr(self, "hass", None)
         if not hass_obj:
             return {"active": False, "primary_type": None, "anomalies": []}
@@ -227,18 +228,26 @@ class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
             if isinstance(getattr(hass_obj, "data", None), dict)
             else None
         )
-        return evaluate_and_update_anomaly(hass_obj, self.config_entry, domain_data)
+        now_mono = time_mod.monotonic()
+        if allow_recent_cached and isinstance(domain_data, dict):
+            last_mono = getattr(self, "_last_eval_mono", None)
+            snap = domain_data.get("anomaly_state", {}).get("snapshot")
+            if last_mono is not None and (now_mono - last_mono) < 0.25 and isinstance(snap, dict):
+                return snap
+        snap = evaluate_and_update_anomaly(hass_obj, self.config_entry, domain_data)
+        self._last_eval_mono = now_mono
+        return snap
 
     @property
     def is_on(self) -> bool:
         """Gibt True zurück, sobald eine Heiz- oder Hardware-Anomalie erkannt wurde."""
-        snap = self._evaluate_snapshot()
+        snap = self._evaluate_snapshot(allow_recent_cached=False)
         return bool(snap.get("active", False))
 
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt Detail-Informationen zur erkannten Anomalie inklusive Brenner-Kontext zurück."""
-        snap = self._evaluate_snapshot()
+        snap = self._evaluate_snapshot(allow_recent_cached=True)
         return {
             "primary_type": snap.get("primary_type"),
             "anomalies": snap.get("anomalies", []),
@@ -254,3 +263,4 @@ class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
             "thermostat_heating": snap.get("thermostat_heating", False),
             "window_open": snap.get("window_open", False),
         }
+

@@ -2,39 +2,66 @@
   "config": {
     "step": {
       "user": {
-        "title": "Smart Climate Scheduler 2.0 - Configuración inicial",
-        "description": "Configure el termostato, la fuente de temperatura exterior (el sensor tiene prioridad sobre el clima), la entidad de quemador/calefacción activa, el aprendizaje y las tasas por defecto.",
+        "title": "Habitación y Dispositivos (1/4)",
+        "description": "Defina el nombre de la habitación, los termostatos, el sensor ambiente opcional, la entidad de caldera y el modo predeterminado.",
         "data": {
           "name": "Nombre de la habitación",
-          "climate_entity": "Termostato / Entidad Climate",
+          "climate_entities": "Termostatos / Entidades Climate (Grupo)",
+          "room_temp_sensor": "Sensor de temperatura ambiente (Opcional - solo para térmica e histéresis SCS)",
+          "heating_active_sensor": "Entidad de calefacción / quemador activo",
+          "default_preset": "Modo predeterminado para franjas vacías"
+        }
+      },
+      "windows": {
+        "title": "Ventanas y Puertas (2/4)",
+        "description": "Sensores de ventana/puerta opcionales y retardos para pausar y reanudar la calefacción.",
+        "data": {
+          "window_sensors": "Sensores de ventana / puerta (Opcional)",
+          "window_pause_enabled": "Pausar calefacción (HVAC Off) al abrir ventana",
+          "window_open_delay_minutes": "Retardo de ventana abierta antes de pausar (minutos)",
+          "window_close_delay_minutes": "Retardo de ventana cerrada antes de reanudar (minutos)"
+        }
+      },
+      "thermal": {
+        "title": "Térmica, Clima y Control (3/4)",
+        "description": "Configure temperatura exterior/clima, precalentamiento, enfriamiento, autoaprendizaje e histéresis.",
+        "data": {
           "outside_temp_sensor": "Sensor de temperatura exterior (prioridad sobre clima)",
           "outside_weather_entity": "Entidad meteorológica",
-          "heating_active_sensor": "Entidad de calefacción / quemador activo",
-          "enable_self_learning": "Habilitar autoaprendizaje",
-          "fallback_heating_rate": "Tasa de calentamiento por defecto (K/h)",
-          "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
-          "zone_home_entity": "Zona de presencia en casa",
-          "zone_away_near_entity": "Zona cercana / aproximación (Opcional)",
-          "near_distance": "Umbral de distancia zona cercana (km)",
-          "default_preset": "Modo predeterminado para franjas vacías",
-          "away_near_preset": "Modo en zona cercana (Away Near)",
-          "away_preset": "Modo en ausencia (Away)",
+          "use_weather_forecast_for_preheat": "Usar pronóstico del tiempo para precalentamiento (promedio horario)",
           "preheat_enabled": "Activar precalentamiento predictivo",
           "max_minutes_preheat": "Tiempo máx. de precalentamiento (minutos)",
           "cooldown_enabled": "Activar enfriamiento anticipado",
           "max_minutes_cooldown": "Tiempo máx. de enfriamiento (minutos)",
+          "enable_self_learning": "Habilitar autoaprendizaje",
+          "fallback_heating_rate": "Tasa de calentamiento por defecto (K/h)",
+          "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
           "hvac_off_on_target": "Activar control por histéresis (Apagar cuando actual >= consigna)",
-          "fallback_tolerance": "Tolerancia de reactivación por defecto (K)",
+          "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
-          "tolerance_entity": "Entidad de tolerancia (Opcional - Detección automática por dispositivo si está vacío)",
-          "use_weather_forecast_for_preheat": "Usar pronóstico del tiempo para precalentamiento (promedio horario)",
+          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
+        }
+      },
+      "presence": {
+        "title": "Presencia y Diagnóstico (4/4)",
+        "description": "Configure zonas de presencia, modos de ausencia y el supervisor de anomalías.",
+        "data": {
+          "zone_home_entity": "Zona de presencia en casa",
+          "zone_away_near_entity": "Zona cercana / aproximación (Opcional)",
+          "near_distance": "Umbral de distancia zona cercana (km)",
+          "away_near_preset": "Modo en zona cercana (Away Near)",
+          "away_preset": "Modo en ausencia (Away)",
+          "preheat_ignores_away": "Precalentar en ausencia",
           "anomaly_detection_enabled": "Activar supervisor de anomalías y hardware (sin calentamiento, termostato desconectado, sensor congelado)",
-          "anomaly_no_heat_minutes": "Umbral sin calentamiento con quemador activo (minutos, 0 = desactivado)"
+          "anomaly_no_heat_minutes": "Umbral sin calentamiento con quemador activo (minutos, 0 = desactivado)",
+          "enable_debug_sensor": "Activar sensor de diagnóstico / depuración"
         }
       }
     },
     "error": {
-      "name_required": "El nombre de la habitación es obligatorio."
+      "name_required": "El nombre de la habitación es obligatorio.",
+      "climate_required": "Debe seleccionar al menos un termostato (entidad climate).",
+      "climate_self_reference": "No se puede seleccionar el propio termostato virtual de Smart Climate Scheduler como termostato físico."
     }
   },
   "options": {
@@ -47,33 +74,65 @@
         }
       },
       "settings": {
-        "title": "Ajustes generales y parámetros térmicos",
-        "description": "Ajuste la fuente de temperatura exterior, el aprendizaje y las tasas de calentamiento y enfriamiento:",
+        "title": "Ajustes",
+        "description": "Seleccione una categoría de ajustes:",
+        "data": {
+          "settings_section": "Categoría"
+        }
+      },
+      "settings_devices": {
+        "title": "Dispositivos y Sensores",
+        "description": "Termostatos, sensor de temperatura ambiente opcional, entidad de quemador y modo predeterminado.",
+        "data": {
+          "climate_entities": "Termostatos / Entidades Climate (Grupo)",
+          "room_temp_sensor": "Sensor de temperatura ambiente (Opcional - solo para térmica e histéresis SCS)",
+          "heating_active_sensor": "Entidad de calefacción / quemador activo",
+          "default_preset": "Modo predeterminado para franjas vacías"
+        }
+      },
+      "settings_windows": {
+        "title": "Ventanas y Puertas",
+        "description": "Sensores de ventana/puerta, pausa de calefacción y retardos de apertura y cierre.",
+        "data": {
+          "window_sensors": "Sensores de ventana / puerta (Opcional)",
+          "window_pause_enabled": "Pausar calefacción (HVAC Off) al abrir ventana",
+          "window_open_delay_minutes": "Retardo de ventana abierta antes de pausar (minutos)",
+          "window_close_delay_minutes": "Retardo de ventana cerrada antes de reanudar (minutos)"
+        }
+      },
+      "settings_thermal": {
+        "title": "Térmica, Clima y Control",
+        "description": "Temperatura exterior/clima, precalentamiento, enfriamiento, autoaprendizaje e histéresis.",
         "data": {
           "outside_temp_sensor": "Sensor de temperatura exterior (prioridad sobre clima)",
           "outside_weather_entity": "Entidad meteorológica para temperatura exterior",
-          "heating_active_sensor": "Entidad de calefacción / quemador activo",
-          "enable_self_learning": "Habilitar autoaprendizaje",
-          "fallback_heating_rate": "Tasa de calentamiento por defecto (K/h)",
-          "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
-          "zone_home_entity": "Zona de presencia en casa",
-          "zone_away_near_entity": "Zona cercana / aproximación (Opcional)",
-          "near_distance": "Umbral de distancia zona cercana (km)",
-          "default_preset": "Modo predeterminado para franjas vacías",
-          "away_near_preset": "Modo en zona cercana (Away Near)",
-          "away_preset": "Modo en ausencia (Away)",
+          "use_weather_forecast_for_preheat": "Usar pronóstico del tiempo para precalentamiento (promedio horario)",
           "preheat_enabled": "Activar precalentamiento predictivo",
           "max_minutes_preheat": "Tiempo máx. de precalentamiento (minutos)",
           "cooldown_enabled": "Activar enfriamiento anticipado",
           "max_minutes_cooldown": "Tiempo máx. de enfriamiento (minutos)",
+          "enable_self_learning": "Habilitar autoaprendizaje",
+          "fallback_heating_rate": "Tasa de calentamiento por defecto (K/h)",
+          "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
           "hvac_off_on_target": "Activar control por histéresis (Apagar cuando actual >= consigna)",
-          "fallback_tolerance": "Tolerancia de reactivación por defecto (K)",
+          "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
-          "tolerance_entity": "Entidad de tolerancia (Opcional - Detección automática por dispositivo si está vacío)",
-          "use_weather_forecast_for_preheat": "Usar pronóstico del tiempo para precalentamiento (promedio horario)",
-          "preheat_ignores_away": "Precalentar antes de la llegada en ausencia (Anula ausente y cercano)",
+          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
+        }
+      },
+      "settings_presence": {
+        "title": "Presencia y Diagnóstico",
+        "description": "Zonas de presencia, modos de ausencia, precalentamiento en ausencia y supervisor de anomalías.",
+        "data": {
+          "zone_home_entity": "Zona de presencia en casa",
+          "zone_away_near_entity": "Zona cercana / aproximación (Opcional)",
+          "near_distance": "Umbral de distancia zona cercana (km)",
+          "away_near_preset": "Modo en zona cercana (Away Near)",
+          "away_preset": "Modo en ausencia (Away)",
+          "preheat_ignores_away": "Precalentar en ausencia",
           "anomaly_detection_enabled": "Activar supervisor de anomalías y hardware (sin calentamiento, termostato desconectado, sensor congelado)",
-          "anomaly_no_heat_minutes": "Umbral sin calentamiento con quemador activo (minutos, 0 = desactivado)"
+          "anomaly_no_heat_minutes": "Umbral sin calentamiento con quemador activo (minutos, 0 = desactivado)",
+          "enable_debug_sensor": "Activar sensor de diagnóstico / depuración"
         }
       },
       "schedule_menu": {
@@ -157,12 +216,49 @@
           "preheat": "Precalentar antes del inicio de la franja",
           "cooldown": "Enfriar antes del fin de la franja"
         }
+      },
+      "custom_presets": {
+        "title": "Gestionar presets personalizados ({presets_count})",
+        "description": "Presets de habitación configurados con temperaturas objetivo propias:{presets_list}",
+        "data": {
+          "preset_action": "Seleccionar acción"
+        }
+      },
+      "add_custom_preset": {
+        "title": "Añadir preset personalizado",
+        "description": "Defina nombre, temperatura objetivo y color:",
+        "data": {
+          "name": "Nombre del preset",
+          "temperature": "Temperatura objetivo (°C)",
+          "color": "Color"
+        }
+      },
+      "select_custom_preset": {
+        "title": "Seleccionar preset personalizado",
+        "description": "Elija el preset a editar o eliminar:",
+        "data": {
+          "selected_preset": "Seleccionar preset"
+        }
+      },
+      "edit_custom_preset": {
+        "title": "Editar preset personalizado",
+        "description": "Edite o elimine el preset personalizado seleccionado:",
+        "data": {
+          "action": "Seleccionar acción",
+          "name": "Nombre del preset",
+          "temperature": "Temperatura objetivo (°C)",
+          "color": "Color"
+        }
       }
     },
     "error": {
       "invalid_time_range": "La hora de fin debe ser posterior a la hora de inicio.",
       "profile_name_empty": "El nombre del perfil no puede estar vacío.",
-      "profile_name_exists": "Ya existe un perfil con este nombre."
+      "profile_name_exists": "Ya existe un perfil con este nombre.",
+      "climate_required": "Debe seleccionar al menos un termostato (entidad climate).",
+      "preset_name_empty": "El nombre del preset no puede estar vacío.",
+      "cannot_delete_last_preset": "Debe permanecer al menos un preset personalizado.",
+      "climate_self_reference": "No se puede seleccionar el propio termostato virtual de Smart Climate Scheduler como termostato físico."
     }
   },
   "selector": {
@@ -192,8 +288,28 @@
     "init_action": {
       "options": {
         "schedules": "📅 Gestionar horarios y perfiles",
+        "custom_presets": "🌡️ Gestionar presets propios",
         "settings": "⚙️ Ajustes (Sensores, Aprendizaje y Tasas)",
         "save": "💾 Guardar y salir"
+      }
+    },
+    "custom_preset_action": {
+      "options": {
+        "add": "➕ Añadir preset personalizado",
+        "edit": "✏️ Editar o eliminar preset",
+        "back": "← Volver al menú principal"
+      }
+    },
+    "preset_color": {
+      "options": {
+        "amber": "Ámbar (#f59e0b)",
+        "emerald": "Esmeralda (#10b981)",
+        "indigo": "Índigo (#6366f1)",
+        "red": "Rojo (#ef4444)",
+        "sky": "Azul cielo (#0ea5e9)",
+        "pink": "Rosa (#ec4899)",
+        "violet": "Violeta (#8b5cf6)",
+        "slate": "Pizarra (#64748b)"
       }
     },
     "schedule_action": {
@@ -219,6 +335,16 @@
         "copy": "📋 Copiar franjas a otros días",
         "clear": "🗑 Borrar todas las franjas del día",
         "back": "◀️ Volver a la selección de día"
+      }
+    },
+    "settings_section": {
+      "options": {
+        "devices": "🌡️ Dispositivos y Sensores (Termostatos, Sensor, Caldera)",
+        "windows": "🪟 Ventanas y Puertas (Contactos y Retardos)",
+        "thermal": "🔥 Térmica, Clima y Control (Precalentamiento, Histéresis)",
+        "presence": "🏠 Presencia y Diagnóstico (Zonas, Ausencia, Anomalías)",
+        "save": "💾 Guardar y Salir",
+        "back": "← Volver al menú principal"
       }
     }
   },
@@ -255,7 +381,7 @@
     },
     "remove_override": {
       "name": "Eliminar anulación temporal",
-      "description": "Elimina una anulación temporal activa por su identificador.",
+      "description": "Cancela un override temporal específico, o todos los overrides de la habitación seleccionada si el ID se deja vacío.",
       "fields": {
         "device_id": {
           "name": "Dispositivo",
@@ -263,7 +389,7 @@
         },
         "override_id": {
           "name": "ID de anulación",
-          "description": "Identificador único de la anulación a eliminar."
+          "description": "ID del override a eliminar (p. ej. invitados o fiesta). Déjelo vacío para eliminar todos los overrides de la habitación seleccionada."
         }
       }
     },
@@ -552,9 +678,6 @@
       }
     },
     "switch": {
-      "automatic": {
-        "name": "Automático"
-      },
       "self_learning": {
         "name": "Aprendizaje adaptativo"
       },

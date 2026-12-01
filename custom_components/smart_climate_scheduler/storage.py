@@ -1,25 +1,34 @@
-"""Persistenter Speicher für gelernte Aufheizraten und Scheduler-Zustände (Version 2.0)."""
+"""Persistenter Speicher für gelernte Aufheizraten und Scheduler-Zustände (Version 4.0.0)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
+from datetime import datetime
 from typing import Any
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
 )
-from .helpers import calculate_overall_average, normalize_matrix
+from .helpers import (
+    calculate_overall_average,
+    normalize_kickstart_trv_profiles,
+    normalize_matrix,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 2
+ACTIVE_SESSION_MAX_AGE_SECONDS = 43200  # 12 Stunden (entspricht max. Vorheizfenster)
 
 
-def _clean_rate(val: any, default: float = DEFAULT_FALLBACK_HEATING_RATE) -> float:
+def _clean_rate(val: Any, default: float = DEFAULT_FALLBACK_HEATING_RATE) -> float:
     """Bereinigt Raten von NaN, None und ungültigen Werten."""
     if val is None or val == "":
         return default
@@ -32,23 +41,151 @@ def _clean_rate(val: any, default: float = DEFAULT_FALLBACK_HEATING_RATE) -> flo
         return default
 
 
-def _clean_tolerance_backup(raw: Any) -> dict | None:
-    """Validiert ein gespeichertes Toleranz-Backup (nur positive Originalwerte > 0)."""
+def _parse_session_dt(val: Any) -> datetime | None:
+    """Parst ein datetime oder ISO-String sicher mit lokaler Zeitzone."""
+    dt_obj: datetime | None = None
+    if isinstance(val, datetime):
+        dt_obj = val
+    elif isinstance(val, str) and val.strip():
+        raw_str = val.strip()
+        parse_dt = getattr(dt_util, "parse_datetime", None)
+        if callable(parse_dt):
+            parsed = parse_dt(raw_str)
+            if isinstance(parsed, datetime):
+                dt_obj = parsed
+        if dt_obj is None:
+            try:
+                dt_obj = datetime.fromisoformat(raw_str)
+            except ValueError:
+                return None
+    else:
+        return None
+
+    now_ref = dt_util.now()
+    if getattr(now_ref, "tzinfo", None) is not None and getattr(dt_obj, "tzinfo", None) is None:
+        dt_obj = dt_obj.replace(tzinfo=now_ref.tzinfo)
+    return dt_obj
+
+
+def _clean_finite_float(val: Any, default: float | None = None) -> float | None:
+    if val is None or val == "":
+        return default
+    try:
+        f = float(val)
+        if math.isnan(f) or math.isinf(f):
+            return default
+        return f
+    except (ValueError, TypeError):
+        return default
+
+
+def serialize_active_session(session: Any) -> dict[str, Any] | None:
+    """Serialisiert eine aktive Vorheiz-Session in ein JSON-speicherbares Dict."""
+    if not isinstance(session, dict):
+        return None
+    start_dt = _parse_session_dt(session.get("start_time"))
+    start_temp = _clean_finite_float(session.get("start_temp"))
+    if start_dt is None or start_temp is None:
+        return None
+
+    last_step_dt = _parse_session_dt(session.get("last_step_time")) or start_dt
+    last_step_temp = _clean_finite_float(session.get("last_step_temp"), start_temp)
+    outside_start = _clean_finite_float(session.get("outside_start"), None)
+    outside_sum = _clean_finite_float(session.get("outside_sum"), 0.0) or 0.0
+    try:
+        outside_count = max(0, int(session.get("outside_count", 0) or 0))
+    except (ValueError, TypeError):
+        outside_count = 0
+    live_rate = _clean_finite_float(session.get("live_rate"), 0.0) or 0.0
+    burner_off_dt = _parse_session_dt(session.get("burner_off_since"))
+
+    return {
+        "start_time": start_dt.isoformat(),
+        "start_temp": round(float(start_temp), 2),
+        "last_step_time": last_step_dt.isoformat(),
+        "last_step_temp": round(float(last_step_temp), 2),
+        "outside_start": round(float(outside_start), 2) if outside_start is not None else None,
+        "outside_sum": round(float(outside_sum), 3),
+        "outside_count": outside_count,
+        "live_rate": round(float(live_rate), 3),
+        "burner_off_since": burner_off_dt.isoformat() if burner_off_dt is not None else None,
+    }
+
+
+def deserialize_active_session(
+    raw: Any,
+    *,
+    now_dt: datetime | None = None,
+    max_age_seconds: int = ACTIVE_SESSION_MAX_AGE_SECONDS,
+) -> dict[str, Any] | None:
+    """Stellt eine gespeicherte aktive Vorheiz-Session inkl. datetime-Objekten wieder her."""
     if not isinstance(raw, dict):
         return None
-    entity_id = raw.get("entity_id")
-    if not isinstance(entity_id, str) or not entity_id.strip():
+    start_dt = _parse_session_dt(raw.get("start_time"))
+    start_temp = _clean_finite_float(raw.get("start_temp"))
+    if start_dt is None or start_temp is None:
+        return None
+
+    ref_now = now_dt or dt_util.now()
+    if getattr(ref_now, "tzinfo", None) is not None and getattr(start_dt, "tzinfo", None) is None:
+        start_dt = start_dt.replace(tzinfo=ref_now.tzinfo)
+
+    age_sec = (ref_now - start_dt).total_seconds()
+    if max_age_seconds > 0 and (age_sec > max_age_seconds or age_sec < -300):
+        return None
+
+    last_step_dt = _parse_session_dt(raw.get("last_step_time")) or start_dt
+    last_step_temp = _clean_finite_float(raw.get("last_step_temp"), start_temp)
+    outside_start = _clean_finite_float(raw.get("outside_start"), None)
+    outside_sum = _clean_finite_float(raw.get("outside_sum"), 0.0) or 0.0
+    try:
+        outside_count = max(0, int(raw.get("outside_count", 0) or 0))
+    except (ValueError, TypeError):
+        outside_count = 0
+    live_rate = _clean_finite_float(raw.get("live_rate"), 0.0) or 0.0
+    burner_off_dt = _parse_session_dt(raw.get("burner_off_since"))
+
+    return {
+        "start_time": start_dt,
+        "start_temp": float(start_temp),
+        "last_step_time": last_step_dt,
+        "last_step_temp": float(last_step_temp),
+        "outside_start": outside_start,
+        "outside_sum": float(outside_sum),
+        "outside_count": outside_count,
+        "live_rate": round(float(live_rate), 3),
+        "burner_off_since": burner_off_dt,
+        "_restored_from_storage": True,
+    }
+
+
+def serialize_preheat_state(raw: Any) -> dict[str, Any] | None:
+    """Normalisiert den persistierten Preheat-Latch-Zustand für JSON-Speicherung."""
+    if not isinstance(raw, dict):
+        return None
+    if not raw.get("preheat_latched"):
+        return None
+    slot_key = str(raw.get("locked_slot_key") or "").strip()
+    if not slot_key:
         return None
     try:
-        orig_val = float(raw.get("original_value"))
-        if math.isnan(orig_val) or math.isinf(orig_val) or orig_val <= 0:
-            return None
-        return {
-            "entity_id": entity_id.strip(),
-            "original_value": round(orig_val, 3),
-        }
+        dur_raw = raw.get("locked_preheat_duration")
+        locked_dur = int(round(float(dur_raw))) if dur_raw is not None else None
     except (ValueError, TypeError):
+        locked_dur = None
+    if locked_dur is None or locked_dur <= 0:
         return None
+    return {
+        "locked_slot_key": slot_key,
+        "locked_preheat_duration": locked_dur,
+        "preheat_latched": True,
+        "preheat_target_reached": bool(raw.get("preheat_target_reached", False)),
+    }
+
+
+def deserialize_preheat_state(raw: Any) -> dict[str, Any] | None:
+    """Lädt einen gespeicherten Preheat-Latch-Zustand sicher zurück."""
+    return serialize_preheat_state(raw)
 
 
 class ClimateSchedulerStorage:
@@ -59,9 +196,10 @@ class ClimateSchedulerStorage:
         self.entry_id = entry_id
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_v2.storage")
         self._cached_data: dict | None = None
+        self._save_lock = asyncio.Lock()
 
-    async def async_get_data(self) -> dict:
-        """Lädt die gespeicherten Daten (inkl. automatischer Normalisierung der Matrizen)."""
+    async def _async_get_data_unlocked(self) -> dict:
+        """Lädt die gespeicherten Daten ohne Lock (für interne Aufrufer innerhalb von _save_lock)."""
         if self._cached_data is not None:
             return self._cached_data
 
@@ -75,7 +213,9 @@ class ClimateSchedulerStorage:
                 "cooling_averages": {},
                 "cooling_average": DEFAULT_FALLBACK_COOLING_RATE,
                 "overrides": {},
-                "tolerance_backup": None,
+                "kickstart_trv_profiles": {},
+                "active_session": None,
+                "preheat_state": None,
             }
             await self._store.async_save(data)
         else:
@@ -96,33 +236,48 @@ class ClimateSchedulerStorage:
             data["automation_enabled"] = bool(data.get("automation_enabled", False))
             raw_ov = data.get("overrides")
             data["overrides"] = dict(raw_ov) if isinstance(raw_ov, dict) else {}
-            data["tolerance_backup"] = _clean_tolerance_backup(data.get("tolerance_backup"))
+            data["kickstart_trv_profiles"] = normalize_kickstart_trv_profiles(
+                data.get("kickstart_trv_profiles")
+            )
+            data["active_session"] = serialize_active_session(data.get("active_session"))
+            data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
 
         self._cached_data = data
         return data
 
-    async def async_save_data(self, patch: dict) -> None:
-        """Speichert Daten partiell ab und verhindert Überschreib-Konflikte im RAM."""
-        current = await self.async_get_data()
-        
-        # Sanitize patch before saving to ensure strict JSON validity
-        cleaned_patch = {}
-        for k, v in patch.items():
-            if k == "average":
-                cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_HEATING_RATE)
-            elif k == "cooling_average":
-                cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_COOLING_RATE)
-            elif k == "averages" and isinstance(v, dict):
-                cleaned_patch[k] = normalize_matrix(v)
-            elif k == "cooling_averages" and isinstance(v, dict):
-                cleaned_patch[k] = normalize_matrix(v)
-            elif k == "overrides" and isinstance(v, dict):
-                cleaned_patch[k] = dict(v)
-            elif k == "tolerance_backup":
-                cleaned_patch[k] = _clean_tolerance_backup(v)
-            else:
-                cleaned_patch[k] = v
+    async def async_get_data(self) -> dict:
+        """Lädt die gespeicherten Daten (inkl. automatischer Normalisierung der Matrizen)."""
+        if self._cached_data is not None:
+            return self._cached_data
+        async with self._save_lock:
+            return await self._async_get_data_unlocked()
 
-        current.update(cleaned_patch)
-        self._cached_data = current
-        await self._store.async_save(current)
+    async def async_save_data(self, patch: dict) -> None:
+        """Speichert Daten partiell ab und verhindert parallele Überschreib-Konflikte."""
+        async with self._save_lock:
+            current = await self._async_get_data_unlocked()
+
+            cleaned_patch = {}
+            for k, v in patch.items():
+                if k == "average":
+                    cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_HEATING_RATE)
+                elif k == "cooling_average":
+                    cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_COOLING_RATE)
+                elif k == "averages" and isinstance(v, dict):
+                    cleaned_patch[k] = normalize_matrix(v)
+                elif k == "cooling_averages" and isinstance(v, dict):
+                    cleaned_patch[k] = normalize_matrix(v)
+                elif k == "overrides" and isinstance(v, dict):
+                    cleaned_patch[k] = dict(v)
+                elif k == "kickstart_trv_profiles":
+                    cleaned_patch[k] = normalize_kickstart_trv_profiles(v)
+                elif k == "active_session":
+                    cleaned_patch[k] = serialize_active_session(v)
+                elif k == "preheat_state":
+                    cleaned_patch[k] = serialize_preheat_state(v)
+                else:
+                    cleaned_patch[k] = v
+
+            current.update(cleaned_patch)
+            self._cached_data = current
+            await self._store.async_save(current)

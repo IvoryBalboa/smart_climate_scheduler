@@ -1,4 +1,4 @@
-"""Smart Climate Scheduler Integration (Version 2.0)."""
+"""Smart Climate Scheduler Integration (Version 4.0.0)."""
 from __future__ import annotations
 
 import logging
@@ -16,9 +16,12 @@ from .helpers import (
     async_write_ha_state_if_enabled,
     calculate_overall_average,
     clear_startup_grace_state,
+    get_climate_entities,
     get_profiles_and_active,
+    normalize_kickstart_trv_profiles,
     normalize_matrix,
     parse_time,
+    reset_opportunistic_kickstart,
     safe_float as _safe_float,
 )
 from .evaluation import invalidate_eval_cache
@@ -32,13 +35,18 @@ from .const import (
     DEFAULT_FALLBACK_HEATING_RATE,
     DOMAIN,
 )
-from .storage import ClimateSchedulerStorage
+from .storage import (
+    ClimateSchedulerStorage,
+    deserialize_active_session,
+    deserialize_preheat_state,
+)
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.SWITCH,
     Platform.BINARY_SENSOR,
     Platform.SELECT,
+    Platform.CLIMATE,
 ]
 
 _LOGGER = logging.getLogger(__name__)
@@ -131,24 +139,55 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if overrides_pruned:
         await storage.async_save_data({"overrides": active_overrides})
 
-    raw_tol_backup = stored_data.get("tolerance_backup")
-    tolerance_backup = dict(raw_tol_backup) if isinstance(raw_tol_backup, dict) else None
+    raw_climate_mode = str(stored_data.get("climate_mode") or "").strip().lower()
+    if automation_enabled:
+        climate_mode = "auto"
+    elif raw_climate_mode in ("heat", "off"):
+        climate_mode = raw_climate_mode
+    else:
+        climate_mode = "off"
+
+    manual_temperature = None
+    if stored_data.get("manual_temperature") is not None:
+        parsed_manual = _safe_float(stored_data.get("manual_temperature"), None, allow_zero_or_negative=True)
+        if parsed_manual is not None:
+            manual_temperature = round(parsed_manual, 1)
+
+    restored_session = deserialize_active_session(stored_data.get("active_session"), now_dt=now_dt)
+    if stored_data.get("active_session") is not None and restored_session is None:
+        await storage.async_save_data({"active_session": None})
+
+    restored_preheat = deserialize_preheat_state(stored_data.get("preheat_state"))
+    if stored_data.get("preheat_state") is not None and restored_preheat is None:
+        await storage.async_save_data({"preheat_state": None})
 
     hass.data[DOMAIN][entry.entry_id] = {
         "data": entry.data,
         "automation_enabled": automation_enabled,
+        "climate_mode": climate_mode,
+        "manual_temperature": manual_temperature,
         "overrides": active_overrides,
         "averages": norm_averages,
         "average": overall_avg,
         "cooling_averages": norm_cooling,
         "cooling_average": overall_cooling_avg,
         "storage": storage,
-        "active_session": None,
+        "active_session": restored_session,
         "active_cooling_session": None,
         "last_heating_off_time": None,
-        "tolerance_backup": tolerance_backup,
-        "tolerance_kickstart_done": False,
-        "tolerance_kickstart_target": None,
+        "locked_slot_key": restored_preheat.get("locked_slot_key") if restored_preheat else None,
+        "locked_preheat_duration": restored_preheat.get("locked_preheat_duration") if restored_preheat else None,
+        "preheat_latched": bool(restored_preheat.get("preheat_latched", False)) if restored_preheat else False,
+        "preheat_target_reached": bool(restored_preheat.get("preheat_target_reached", False)) if restored_preheat else False,
+        "_saved_preheat_state": restored_preheat,
+        "opportunistic_kickstart": False,
+        "opportunistic_kickstart_done": False,
+        "opportunistic_kickstart_target": None,
+        "opportunistic_kickstart_devices": {},
+        "opportunistic_kickstart_timer_handle": None,
+        "kickstart_trv_profiles": normalize_kickstart_trv_profiles(
+            stored_data.get("kickstart_trv_profiles")
+        ),
         "anomaly_state": {},
     }
 
@@ -252,20 +291,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             resolved.add(sensor.config_entry.entry_id)
 
                 for eid, store in hass.data[DOMAIN].items():
+                    if not isinstance(store, dict) or str(eid).startswith("_"):
+                        continue
                     entry_obj = hass.config_entries.async_get_entry(eid)
                     if entry_obj:
-                        c_entity = entry_obj.options.get(CONF_CLIMATE_ENTITY) or entry_obj.data.get(CONF_CLIMATE_ENTITY)
-                        if c_entity == ent_id:
+                        c_entities = get_climate_entities(entry_obj)
+                        if ent_id in c_entities:
                             resolved.add(eid)
                     store_data = store.get("data", {})
-                    if store_data.get(CONF_CLIMATE_ENTITY) == ent_id:
+                    if store_data.get(CONF_CLIMATE_ENTITY) == ent_id or ent_id in (store_data.get("climate_entities") or []):
                         resolved.add(eid)
 
         if resolved:
             return list(resolved)
 
-        if len(hass.data[DOMAIN]) == 1:
-            return list(hass.data[DOMAIN].keys())
+        room_entry_ids = [
+            eid for eid, store in hass.data[DOMAIN].items()
+            if isinstance(store, dict) and not str(eid).startswith("_")
+        ]
+        if len(room_entry_ids) == 1:
+            return room_entry_ids
         return []
 
     async def handle_set_override(call: ServiceCall) -> None:
@@ -349,24 +394,43 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await _async_update_sensors(hass, target_entry_id)
 
     async def handle_remove_override(call: ServiceCall) -> None:
-        """Service zum Löschen eines Overrides."""
-        override_id = call.data.get("override_id")
+        """Service zum Löschen eines einzelnen oder aller Overrides für ausgewählte Räume."""
+        raw_override_id = call.data.get("override_id")
+        override_id = str(raw_override_id).strip() if raw_override_id is not None else ""
         entry_ids = _resolve_entry_ids(call)
-        target_stores = [hass.data[DOMAIN][eid] for eid in entry_ids if eid in hass.data[DOMAIN]] if entry_ids else list(hass.data[DOMAIN].values())
+        has_explicit_target = any(
+            call.data.get(k)
+            for k in ("entry_id", "config_entry_id", "config_entry", "device_id", "area_id", "entity_id")
+        )
+        if entry_ids:
+            target_entry_ids = [
+                eid
+                for eid in entry_ids
+                if isinstance(hass.data[DOMAIN].get(eid), dict) and not str(eid).startswith("_")
+            ]
+        elif not has_explicit_target:
+            target_entry_ids = [
+                eid
+                for eid, st in hass.data[DOMAIN].items()
+                if isinstance(st, dict) and not str(eid).startswith("_")
+            ]
+        else:
+            _LOGGER.warning("remove_override: Ziel-Raum konnte nicht aufgelöst werden (%s).", dict(call.data))
+            return
 
-        for store in target_stores:
+        for eid in target_entry_ids:
+            store = hass.data[DOMAIN][eid]
             if override_id:
                 if override_id in store.get("overrides", {}):
                     store["overrides"].pop(override_id)
-                    _LOGGER.info("Override '%s' entfernt.", override_id)
+                    _LOGGER.info("Override '%s' entfernt (Raum: %s).", override_id, eid)
             else:
+                removed_count = len(store.get("overrides", {}))
                 store.setdefault("overrides", {}).clear()
-                _LOGGER.info("Alle Overrides entfernt.")
+                _LOGGER.info("Alle Overrides (%d) entfernt (Raum: %s).", removed_count, eid)
             storage = store.get("storage")
             if storage and hasattr(storage, "async_save_data"):
                 await storage.async_save_data({"overrides": store.get("overrides", {})})
-
-        for eid in (entry_ids or list(hass.data[DOMAIN].keys())):
             await _async_update_sensors(hass, eid)
 
     async def handle_reset_heating_rates(call: ServiceCall) -> None:
@@ -398,9 +462,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await storage.async_save_data({
                     "averages": {},
                     "average": f_rate,
+                    "active_session": None,
                 })
 
             _LOGGER.info("Aufheizraten für Smart Climate Scheduler (%s) erfolgreich zurückgesetzt.", eid)
+            await _async_update_sensors(hass, eid)
+
+    async def handle_reset_kickstart_learning(call: ServiceCall) -> None:
+        """Service zum Zurücksetzen der gelernten TRV-Kickstarter-Offsets."""
+        entry_ids = _resolve_entry_ids(call)
+
+        for eid in entry_ids:
+            store = hass.data[DOMAIN].get(eid)
+            if not store:
+                continue
+
+            store["kickstart_trv_profiles"] = {}
+            reset_opportunistic_kickstart(store, reset_done=True, clear_target=True)
+
+            storage = store.get("storage")
+            if storage and hasattr(storage, "async_save_data"):
+                await storage.async_save_data({"kickstart_trv_profiles": {}})
+
+            _LOGGER.info("Gelernte TRV-Kickstarter-Offsets (%s) erfolgreich zurückgesetzt.", eid)
             await _async_update_sensors(hass, eid)
 
     async def handle_set_manual_heating_rate(call: ServiceCall) -> None:
@@ -549,6 +633,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_register(DOMAIN, "set_schedule_profile", handle_set_schedule_profile)
     if not hass.services.has_service(DOMAIN, "reset_heating_rates"):
         hass.services.async_register(DOMAIN, "reset_heating_rates", handle_reset_heating_rates)
+    if not hass.services.has_service(DOMAIN, "reset_kickstart_learning"):
+        hass.services.async_register(DOMAIN, "reset_kickstart_learning", handle_reset_kickstart_learning)
     if not hass.services.has_service(DOMAIN, "set_manual_heating_rate"):
         hass.services.async_register(DOMAIN, "set_manual_heating_rate", handle_set_manual_heating_rate)
     if not hass.services.has_service(DOMAIN, "set_matrix_heating_rate"):
@@ -577,6 +663,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        sensors_list = hass.data.get(f"{DOMAIN}_sensors")
+        if isinstance(sensors_list, list):
+            sensors_list[:] = [
+                ent
+                for ent in sensors_list
+                if not (
+                    getattr(ent, "config_entry", None)
+                    and ent.config_entry.entry_id == entry.entry_id
+                )
+            ]
         hass.data[DOMAIN].pop(entry.entry_id, None)
         if not hass.data[DOMAIN]:
             clear_startup_grace_state(hass)
@@ -584,6 +680,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.services.async_remove(DOMAIN, "remove_override")
             hass.services.async_remove(DOMAIN, "set_schedule_profile")
             hass.services.async_remove(DOMAIN, "reset_heating_rates")
+            hass.services.async_remove(DOMAIN, "reset_kickstart_learning")
             hass.services.async_remove(DOMAIN, "set_manual_heating_rate")
             hass.services.async_remove(DOMAIN, "set_matrix_heating_rate")
             hass.services.async_remove(DOMAIN, "delete_matrix_heating_rate")

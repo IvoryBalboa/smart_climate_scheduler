@@ -53,7 +53,7 @@ set_override:
 
 remove_override:
   name: Remove Override
-  description: Prematurely cancels an active temporary slot override.
+  description: Cancels a specific temporary slot override, or all overrides for the selected room when Override ID is left empty.
   fields:
     device_id:
       name: Device
@@ -64,8 +64,8 @@ remove_override:
           integration: smart_climate_scheduler
     override_id:
       name: Override ID
-      description: The ID of the override to remove (e.g. guests or party).
-      required: true
+      description: ID of the override to remove (e.g. guests or party). Leave empty to remove all overrides for the selected room.
+      required: false
       selector:
         text: {}
 
@@ -90,6 +90,18 @@ set_schedule_profile:
 reset_heating_rates:
   name: Reset Heating Rates
   description: Deletes all learned heating rates (matrix & overall average) and resets to default values.
+  fields:
+    device_id:
+      name: Device
+      description: Smart Climate Scheduler room
+      required: true
+      selector:
+        device:
+          integration: smart_climate_scheduler
+
+reset_kickstart_learning:
+  name: Reset TRV Kickstarter Learning
+  description: Resets learned per-TRV kickstarter opening and holding offsets for the selected room.
   fields:
     device_id:
       name: Device
