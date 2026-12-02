@@ -6,6 +6,7 @@ import logging
 import math
 import re
 import time as time_mod
+from collections.abc import Mapping
 from datetime import datetime, time, timedelta
 from typing import Any, Callable
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
@@ -561,7 +562,7 @@ def get_own_climate_entity_ids(
             ent_reg = er.async_get(hass)
             if ent_reg and hasattr(ent_reg, "entities"):
                 entities_attr = getattr(ent_reg, "entities", {})
-                entries_iter = entities_attr.values() if isinstance(entities_attr, dict) else []
+                entries_iter = entities_attr.values() if isinstance(entities_attr, Mapping) else []
                 for reg_entry in entries_iter:
                     if (
                         getattr(reg_entry, "platform", None) == DOMAIN
@@ -2242,7 +2243,7 @@ def resolve_external_temp_number_targets(
             pass
         try:
             entities_map = getattr(ent_reg, "entities", None)
-            if isinstance(entities_map, dict):
+            if isinstance(entities_map, Mapping):
                 return [
                     entry
                     for entry in entities_map.values()
@@ -2278,6 +2279,69 @@ def resolve_external_temp_number_targets(
             }
         )
 
+    def _find_prefix_fallback(cl_id: str) -> str | None:
+        cl_obj = cl_id.split(".", 1)[1].strip().lower() if "." in cl_id else str(cl_id).strip().lower()
+        if not cl_obj:
+            return None
+        prefix = f"{cl_obj}_"
+        best_fb: tuple[int, str] | None = None
+        seen_cands: set[str] = set()
+
+        def _consider(reg_or_stub: Any) -> None:
+            nonlocal best_fb
+            cand_id = str(getattr(reg_or_stub, "entity_id", "") or "").strip()
+            if not cand_id or cand_id in seen_cands:
+                return
+            seen_cands.add(cand_id)
+            if not cand_id.lower().startswith("number."):
+                return
+            cand_obj = cand_id.split(".", 1)[1].lower()
+            if not cand_obj.startswith(prefix):
+                return
+            remainder = cand_obj[len(prefix):]
+            if not re.match(r"^(external|externe|ext|remote)", remainder, re.IGNORECASE):
+                return
+            score = _score_external_temp_number_candidate(hass, reg_or_stub)
+            if score is None:
+                return
+            if best_fb is None or score > best_fb[0]:
+                best_fb = (score, cand_id)
+
+        if ent_reg is not None:
+            try:
+                entities_map = getattr(ent_reg, "entities", None)
+                if isinstance(entities_map, Mapping):
+                    for reg_entry in entities_map.values():
+                        _consider(reg_entry)
+            except Exception:
+                pass
+
+        states_mgr = getattr(hass, "states", None) if hass else None
+        if states_mgr is not None and hasattr(states_mgr, "async_all"):
+            try:
+                from types import SimpleNamespace
+
+                all_nums = states_mgr.async_all("number")
+                if isinstance(all_nums, (list, tuple, set)):
+                    for st_obj in all_nums:
+                        st_eid = str(getattr(st_obj, "entity_id", "") or "").strip()
+                        if not st_eid or st_eid in seen_cands:
+                            continue
+                        _consider(
+                            SimpleNamespace(
+                                entity_id=st_eid,
+                                domain="number",
+                                disabled_by=None,
+                                translation_key="",
+                                original_name="",
+                                name=None,
+                            )
+                        )
+            except Exception:
+                pass
+
+        return best_fb[1] if best_fb is not None else None
+
     for cl_id in climates:
         cl_dev = _get_device_id(cl_id)
         dev_manuals = manual_by_device.get(cl_dev, []) if cl_dev else []
@@ -2309,6 +2373,10 @@ def resolve_external_temp_number_targets(
                     best_candidate = (score, cand_id)
         if best_candidate is not None:
             _add_target(best_candidate[1], cl_id, cl_id, "auto")
+        else:
+            fb_id = _find_prefix_fallback(cl_id)
+            if fb_id:
+                _add_target(fb_id, cl_id, cl_id, "auto")
 
     # Weitere manuell angegebene Entitäten (z. B. anderer Gerätetreiber oder Mehr-TRV ohne Device-Link)
     dev_to_climate: dict[str, str] = {}

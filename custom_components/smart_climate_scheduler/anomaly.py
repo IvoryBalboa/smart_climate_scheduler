@@ -175,9 +175,24 @@ def evaluate_and_update_anomaly(
     else:
         tracker["unavailable_since"] = None
 
-    # 2. Sensorwerte & Heiz-/Brennerstatus über verfügbare Thermostate + externen Raumsensor prüfen
+    # 2. Raum-/Brenner-/Fensterstatus unabhängig von Thermostat-Verfügbarkeit prüfen
+    raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
+    eff_win_open = get_effective_window_open(domain_data, hass, config_entry)
+    window_open = bool(eff_win_open or raw_win_open)
+
     if available_states or not is_all_unavailable:
         _, thermostat_heating, _ = get_group_hvac_heating(hass, climate_entities)
+
+    if burner_configured and states_mgr:
+        b_state = states_mgr.get(heating_active_sensor)
+        b_state_str = str(getattr(b_state, "state", "") or "").strip().lower() if b_state else ""
+        burner_active = b_state_str in BURNER_ACTIVE_STATES
+    else:
+        # Ohne separaten Brenner-Sensor folgt der Brenner-Status dem heizenden Ventil
+        burner_active = thermostat_heating
+
+    # 3. Sensorwerte & Heizüberwachung über verfügbare Thermostate + externen Raumsensor prüfen
+    if available_states or not is_all_unavailable:
         curr_temp, _, temp_last_updated = get_room_temp_with_timestamp(hass, config_entry, climate_entities)
 
         valid_targets: list[float] = []
@@ -186,18 +201,6 @@ def evaluate_and_update_anomaly(
             if t_val is not None:
                 valid_targets.append(t_val)
         target_temp = max(valid_targets) if valid_targets else None
-
-        raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
-        eff_win_open = get_effective_window_open(domain_data, hass, config_entry)
-        window_open = bool(eff_win_open or raw_win_open)
-
-        if burner_configured and states_mgr:
-            b_state = states_mgr.get(heating_active_sensor)
-            b_state_str = str(getattr(b_state, "state", "") or "").strip().lower() if b_state else ""
-            burner_active = b_state_str in BURNER_ACTIVE_STATES
-        else:
-            # Ohne separaten Brenner-Sensor folgt der Brenner-Status dem heizenden Ventil
-            burner_active = thermostat_heating
 
         # 2a. Eingefrorener Temperatursensor (beachtet externen Raumsensor vor Thermostat-Mittelwert)
         if curr_temp is not None:

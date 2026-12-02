@@ -712,7 +712,6 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             "tolerance": tolerance,
         },
         "settings": {
-            "climate_entity": climate_entity,
             "climate_entities": climate_entities,
             "room_temp_sensor": room_temp_sensor,
             "window_sensors": window_sensors,
@@ -738,11 +737,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             "anomaly_no_heat_minutes": int(options.get("anomaly_no_heat_minutes", data.get("anomaly_no_heat_minutes", 45)) or 0),
         },
         "evaluation": {
-            "calculated_preheat_duration": preheat.get("duration_minutes", 0) if preheat else 0,
-            "calculated_cooldown_duration": cooldown.get("duration_minutes", 0) if cooldown else 0,
-            "is_preheating_active": is_preheat_needed,
             "is_preheat_holding": is_preheat_holding,
-            "is_cooldown_active": is_cooling_down,
             "slot_preheat_allowed": next_slot_preheat,
             "slot_cooldown_allowed": active_slot_cooldown,
             "effective_preheat_enabled": effective_preheat_enabled,
@@ -750,8 +745,6 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             "window_or_door_open": bool(eff_win_open or raw_win_open),
             "window_raw_open": bool(raw_win_open),
             "window_effective_open": bool(eff_win_open),
-            "selected_next_action": next_action,
-            "final_state": preset,
         },
     }
 
