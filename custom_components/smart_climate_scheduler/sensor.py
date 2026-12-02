@@ -1,6 +1,7 @@
 """Sensor-Plattform für Smart Climate Scheduler (v4.0.0)."""
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import math
@@ -97,9 +98,21 @@ from .const import (
     KICKSTART_ESCALATION_SECONDS,
     KICKSTART_HOLD_OBSERVE_SECONDS,
     KICKSTART_MAX_BOOST,
+    KICKSTART_SETTLE_SECONDS,
     KICKSTART_STEP_INCREMENT,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
+)
+from .trv_dispatch import (
+    async_dispatch_trv_hvac_mode,
+    async_dispatch_trv_temperature,
+    clear_trv_retry_timer,
+    confirm_trv_mode_synced,
+    confirm_trv_temp_synced,
+    get_next_trv_retry_at,
+    is_trv_in_error_or_backoff,
+    mark_trv_availability,
+    reset_trv_dispatch_state,
 )
 from .storage import (
     ClimateSchedulerStorage,
@@ -177,6 +190,7 @@ async def async_apply_schedule_to_climate(
     *,
     schedule_window_fn: Any = None,
     schedule_kickstart_fn: Any = None,
+    schedule_retry_fn: Any = None,
 ) -> None:
     """Universelle Direkttemperatur-Steuerung, Gruppensteuerung, Fenster-Entprellung, Zweipunkt-Regelung & Kickstarter."""
     if not hass or not config_entry:
@@ -228,7 +242,9 @@ async def async_apply_schedule_to_climate(
         st_obj = hass.states.get(cl_id)
         if not st_obj or st_obj.state in ("unavailable", "unknown", "None", None):
             unavailable_now[cl_id] = str(st_obj.state) if st_obj else "nicht gefunden"
+            mark_trv_availability(domain_data, cl_id, available=False)
         else:
+            mark_trv_availability(domain_data, cl_id, available=True)
             available_devices.append((cl_id, st_obj))
 
     prev_warn_map = domain_data.setdefault("_last_unavail_warn_map", {})
@@ -263,6 +279,7 @@ async def async_apply_schedule_to_climate(
                 )
 
     if not available_devices:
+        clear_trv_retry_timer(domain_data)
         return
 
     raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
@@ -279,6 +296,7 @@ async def async_apply_schedule_to_climate(
     window_or_door_open = effective_win_open
     if win_debounce.get("transition") is not None:
         invalidate_eval_cache(domain_data)
+        reset_trv_dispatch_state(domain_data)
 
     state_snap = compute_room_desired_heating_state(
         hass, config_entry, domain_data, eval_fn=evaluate_state
@@ -309,6 +327,7 @@ async def async_apply_schedule_to_climate(
         } if isinstance(dev_states_pre, dict) else set()
         reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=False)
 
+        now_m_win = time_mod.monotonic()
         w_state = domain_data.setdefault("window_state", {})
         saved_modes = w_state.setdefault("saved_hvac_modes", {})
         for cl_id, st_obj in available_devices:
@@ -323,47 +342,41 @@ async def async_apply_schedule_to_climate(
                     except (ValueError, TypeError):
                         pass
                 if needs_restore:
-                    try:
-                        await hass.services.async_call(
-                            "climate",
-                            "set_temperature",
-                            service_data={"temperature": base_target_temp},
-                            target={"entity_id": cl_id},
-                            blocking=False,
-                        )
-                    except Exception as err:
-                        _LOGGER.error(
-                            "Smart Climate Scheduler [%s]: Fehler beim Zurücksetzen der Kickstart-Temperatur auf '%s': %s",
-                            entry_name,
-                            cl_id,
-                            err,
-                        )
+                    await async_dispatch_trv_temperature(
+                        hass,
+                        entry_name,
+                        domain_data,
+                        cl_id,
+                        base_target_temp,
+                        cur_set=cur_set,
+                        target_preset=target_preset,
+                        log_context="Fenster-Pause: Kickstart zurücksetzen",
+                        now_mono=now_m_win,
+                        logger=_LOGGER,
+                    )
+                else:
+                    confirm_trv_temp_synced(domain_data, cl_id, base_target_temp)
             cur_mode = str(st_obj.state or "").strip().lower()
             if cur_mode != "off":
                 if cl_id not in saved_modes:
                     saved_modes[cl_id] = cur_mode
-                _LOGGER.info(
-                    "Automatik Fenster-Pause [%s]: Fenster offen (nach %d Min Verzögerung) -> Schalte '%s' auf 'off' (vorher '%s')",
+                await async_dispatch_trv_hvac_mode(
+                    hass,
                     entry_name,
-                    open_delay_min,
+                    domain_data,
                     cl_id,
-                    cur_mode,
+                    "off",
+                    reason_text=f"Fenster offen (nach {open_delay_min} Min Verzögerung, vorher '{cur_mode}')",
+                    now_mono=now_m_win,
+                    logger=_LOGGER,
                 )
-                try:
-                    await hass.services.async_call(
-                        "climate",
-                        "set_hvac_mode",
-                        service_data={"hvac_mode": "off"},
-                        target={"entity_id": cl_id},
-                        blocking=False,
-                    )
-                except Exception as err:
-                    _LOGGER.error(
-                        "Smart Climate Scheduler [%s]: Fehler beim Fenster-Pause-Ausschalten ('off') von '%s': %s",
-                        entry_name,
-                        cl_id,
-                        err,
-                    )
+            else:
+                confirm_trv_mode_synced(domain_data, cl_id, "off")
+        next_trv_retry = get_next_trv_retry_at(domain_data, now_m_win)
+        if next_trv_retry is not None and callable(schedule_retry_fn):
+            schedule_retry_fn(max(1.0, next_trv_retry - now_m_win))
+        else:
+            clear_trv_retry_timer(domain_data)
         return
 
     ev_data = getattr(event, "data", None) if event is not None else None
@@ -418,6 +431,8 @@ async def async_apply_schedule_to_climate(
             "fallback_occurred": False,
             "had_heating": False,
             "next_escalate_at": None,
+            "settle_until": None,
+            "hold_settle_until": None,
         }
 
     def _ensure_valve_state(cid: str) -> dict[str, Any]:
@@ -434,8 +449,14 @@ async def async_apply_schedule_to_climate(
         clamped_off = min(max_boost, max(0.0, round(float(offset_val), 1)))
         return round(min(MAX_TARGET_TEMP, base_target_temp + clamped_off), 1)
 
+    def _peek_trv_profile(cid: str) -> dict[str, Any]:
+        existing = trv_profiles.get(cid)
+        if isinstance(existing, dict):
+            return existing
+        return {"open_offset": 0.0, "hold_offset": 0.0, "stable_cycles": 0, "last_updated": None}
+
     def _compute_start_offset(cid: str, v_st: dict[str, Any]) -> float:
-        prof = get_trv_kickstart_profile(domain_data, cid)
+        prof = _peek_trv_profile(cid)
         learned_open = round(float(prof.get("open_offset", 0.0) or 0.0), 1)
         learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
         stable_cycles = int(prof.get("stable_cycles", 0) or 0)
@@ -460,8 +481,8 @@ async def async_apply_schedule_to_climate(
         for cid, v_st in list(dev_states.items()):
             if not isinstance(v_st, dict) or not v_st.get("had_heating"):
                 continue
-            prof = get_trv_kickstart_profile(domain_data, cid)
             if v_st.get("downward_probing") == "hold" and not v_st.get("fallback_occurred"):
+                prof = get_trv_kickstart_profile(domain_data, cid)
                 confirmed_hold = round(
                     max(0.0, min(max_boost, float(v_st.get("probe_target_offset", 0.0) or 0.0))), 1
                 )
@@ -470,7 +491,9 @@ async def async_apply_schedule_to_climate(
                 prof["last_updated"] = now_iso
                 profiles_dirty = True
             elif not v_st.get("downward_probing") and not v_st.get("fallback_occurred"):
-                if float(prof.get("open_offset", 0.0) or 0.0) > 0.0 or float(prof.get("hold_offset", 0.0) or 0.0) > 0.0:
+                peek_prof = _peek_trv_profile(cid)
+                if float(peek_prof.get("open_offset", 0.0) or 0.0) > 0.0 or float(peek_prof.get("hold_offset", 0.0) or 0.0) > 0.0:
+                    prof = get_trv_kickstart_profile(domain_data, cid)
                     prof["stable_cycles"] = int(prof.get("stable_cycles", 0) or 0) + 1
                     prof["last_updated"] = now_iso
                     profiles_dirty = True
@@ -515,6 +538,8 @@ async def async_apply_schedule_to_climate(
             if isinstance(v_state, dict):
                 v_state["done"] = False
                 v_state["fallback_locked"] = False
+                v_state["settle_until"] = None
+                v_state["hold_settle_until"] = None
                 if v_state.get("active"):
                     v_state["step"] = 0
                     v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
@@ -541,8 +566,9 @@ async def async_apply_schedule_to_climate(
         now_iso = dt_util.now().isoformat()
         for cl_id, st_obj in available_devices:
             v_state = _ensure_valve_state(cl_id)
-            prof = get_trv_kickstart_profile(domain_data, cl_id)
+            prof = _peek_trv_profile(cl_id)
             cur_act = str((st_obj.attributes or {}).get("hvac_action") or "").strip().lower()
+            trv_blocked, _ = is_trv_in_error_or_backoff(domain_data, cl_id, now_mono)
 
             if v_state.get("active"):
                 if cur_act == "heating":
@@ -557,10 +583,13 @@ async def async_apply_schedule_to_climate(
                     v_state["active"] = False
                     v_state["done"] = True
                     v_state["step"] = 0
+                    v_state["settle_until"] = None
+                    v_state["hold_settle_until"] = None
                     domain_data["opportunistic_kickstart_target"] = base_target_temp
 
                     if raw_start is not None:
                         if v_state.get("downward_probing") == "open":
+                            prof = get_trv_kickstart_profile(domain_data, cl_id)
                             if int(v_state.get("step", 0)) == 0:
                                 prof["open_offset"] = opened_off
                             else:
@@ -570,12 +599,14 @@ async def async_apply_schedule_to_climate(
                             profiles_dirty = True
                             v_state["downward_probing"] = None
                         elif float(prof.get("open_offset", 0.0) or 0.0) != opened_off:
+                            prof = get_trv_kickstart_profile(domain_data, cl_id)
                             prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), opened_off) if v_state.get("fallback_locked") else opened_off
                             prof["last_updated"] = now_iso
                             profiles_dirty = True
 
                     learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
                     if v_state.get("fallback_locked"):
+                        prof = get_trv_kickstart_profile(domain_data, cl_id)
                         new_hold = max(learned_hold, opened_off)
                         prof["hold_offset"] = new_hold
                         prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), new_hold)
@@ -612,7 +643,7 @@ async def async_apply_schedule_to_climate(
                         v_state["hold_offset"] = 0.0
                         v_state["current_offset"] = 0.0
                         v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
-                else:
+                elif not trv_blocked:
                     next_esc = v_state.get("next_escalate_at")
                     if next_esc is not None and now_mono >= float(next_esc):
                         cur_step = int(v_state.get("step", 0))
@@ -642,39 +673,54 @@ async def async_apply_schedule_to_climate(
                             v_state["next_escalate_at"] = None
 
             elif v_state.get("phase") == "probing_hold":
-                if cur_act in ("idle", "off") and (current_temp is None or current_temp < base_target_temp):
-                    prior_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
-                    if v_state.get("downward_probing") == "hold" and prior_hold > 0.0:
-                        fallback_candidate = prior_hold
-                    else:
-                        fallback_candidate = float(
-                            v_state.get("last_working_offset")
-                            or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT)
+                if (
+                    not trv_blocked
+                    and cur_act in ("idle", "off")
+                    and (current_temp is None or current_temp < base_target_temp)
+                ):
+                    cur_set_probe = (st_obj.attributes or {}).get("temperature")
+                    expected_probe_t = _boost_temp(float(v_state.get("probe_target_offset", 0.0) or 0.0))
+                    probe_set_matches = True
+                    if cur_set_probe is not None:
+                        try:
+                            probe_set_matches = abs(float(cur_set_probe) - expected_probe_t) < 0.05
+                        except (ValueError, TypeError):
+                            probe_set_matches = False
+                    if probe_set_matches:
+                        prior_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+                        if v_state.get("downward_probing") == "hold" and prior_hold > 0.0:
+                            fallback_candidate = prior_hold
+                        else:
+                            fallback_candidate = float(
+                                v_state.get("last_working_offset")
+                                or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT)
+                            )
+                        restored_off = round(
+                            max(KICKSTART_STEP_INCREMENT, min(max_boost, fallback_candidate)),
+                            1,
                         )
-                    restored_off = round(
-                        max(KICKSTART_STEP_INCREMENT, min(max_boost, fallback_candidate)),
-                        1,
-                    )
-                    prof["hold_offset"] = restored_off
-                    prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), restored_off)
-                    prof["stable_cycles"] = 0
-                    prof["last_updated"] = now_iso
-                    profiles_dirty = True
-                    v_state["phase"] = "holding"
-                    v_state["hold_offset"] = restored_off
-                    v_state["current_offset"] = restored_off
-                    v_state["fallback_locked"] = True
-                    v_state["fallback_occurred"] = True
-                    v_state["downward_probing"] = None
-                    v_state["next_escalate_at"] = None
-                    _LOGGER.info(
-                        "Kickstart-Lerner [%s]: Rückfall auf '%s' bei +%.1f K erkannt -> Halte-Offset +%.1f K (%.1f °C) gelernt",
-                        cl_id,
-                        cur_act,
-                        float(v_state.get("probe_target_offset", 0.0) or 0.0),
-                        restored_off,
-                        _boost_temp(restored_off),
-                    )
+                        prof = get_trv_kickstart_profile(domain_data, cl_id)
+                        prof["hold_offset"] = restored_off
+                        prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), restored_off)
+                        prof["stable_cycles"] = 0
+                        prof["last_updated"] = now_iso
+                        profiles_dirty = True
+                        v_state["phase"] = "holding"
+                        v_state["hold_offset"] = restored_off
+                        v_state["current_offset"] = restored_off
+                        v_state["fallback_locked"] = True
+                        v_state["fallback_occurred"] = True
+                        v_state["downward_probing"] = None
+                        v_state["next_escalate_at"] = None
+                        v_state["hold_settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                        _LOGGER.info(
+                            "Kickstart-Lerner [%s]: Rückfall auf '%s' bei +%.1f K erkannt -> Halte-Offset +%.1f K (%.1f °C) gelernt",
+                            cl_id,
+                            cur_act,
+                            float(v_state.get("probe_target_offset", 0.0) or 0.0),
+                            restored_off,
+                            _boost_temp(restored_off),
+                        )
                 elif cur_act == "heating":
                     v_state["had_heating"] = True
                     v_state["last_working_offset"] = round(float(v_state.get("probe_target_offset", 0.0) or 0.0), 1)
@@ -682,6 +728,7 @@ async def async_apply_schedule_to_climate(
                     if next_obs is not None and now_mono >= float(next_obs):
                         confirmed_hold = round(float(v_state.get("probe_target_offset", 0.0) or 0.0), 1)
                         if v_state.get("downward_probing") == "hold" or float(prof.get("hold_offset", 0.0) or 0.0) != confirmed_hold:
+                            prof = get_trv_kickstart_profile(domain_data, cl_id)
                             prof["hold_offset"] = confirmed_hold
                             if v_state.get("downward_probing") == "hold":
                                 prof["stable_cycles"] = 0
@@ -692,13 +739,16 @@ async def async_apply_schedule_to_climate(
                         v_state["current_offset"] = confirmed_hold
                         v_state["downward_probing"] = None
                         v_state["next_escalate_at"] = None
+                        v_state["hold_settle_until"] = None
 
             elif v_state.get("phase") == "holding":
                 if cur_act == "heating":
                     v_state["had_heating"] = True
                     v_state["last_working_offset"] = round(float(v_state.get("hold_offset", 0.0) or 0.0), 1)
+                    v_state["hold_settle_until"] = None
                 elif (
-                    cur_act in ("idle", "off")
+                    not trv_blocked
+                    and cur_act in ("idle", "off")
                     and (current_temp is None or current_temp < base_target_temp)
                 ):
                     cur_set = (st_obj.attributes or {}).get("temperature")
@@ -710,22 +760,33 @@ async def async_apply_schedule_to_climate(
                         except (ValueError, TypeError):
                             pass
                     if set_matches:
-                        next_start = min(
-                            max_boost,
-                            round(float(v_state.get("hold_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT, 1),
-                        )
-                        if next_start > float(v_state.get("hold_offset", 0.0) or 0.0):
-                            v_state["phase"] = "probing_open"
-                            v_state["active"] = True
-                            v_state["done"] = False
-                            v_state["step"] = 0
-                            v_state["start_offset"] = next_start
-                            v_state["current_offset"] = next_start
-                            v_state["fallback_locked"] = True
-                            v_state["fallback_occurred"] = True
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                        hold_settle = v_state.get("hold_settle_until")
+                        if hold_settle is None:
+                            v_state["hold_settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                        elif now_mono >= float(hold_settle):
+                            next_start = min(
+                                max_boost,
+                                round(float(v_state.get("hold_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT, 1),
+                            )
+                            if next_start > float(v_state.get("hold_offset", 0.0) or 0.0):
+                                v_state["phase"] = "probing_open"
+                                v_state["active"] = True
+                                v_state["done"] = False
+                                v_state["step"] = 0
+                                v_state["start_offset"] = next_start
+                                v_state["current_offset"] = next_start
+                                v_state["fallback_locked"] = True
+                                v_state["fallback_occurred"] = True
+                                v_state["hold_settle_until"] = None
+                                v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
 
-    async def _async_sync_direct_temp(cl_id: str, st_obj: Any, desired_t: float) -> None:
+    async def _async_sync_direct_temp(
+        cl_id: str,
+        st_obj: Any,
+        desired_t: float,
+        *,
+        log_context: str | None = None,
+    ) -> dict[str, Any]:
         attrs = st_obj.attributes or {}
         cur_set = attrs.get("temperature")
         needs_set = True
@@ -736,60 +797,57 @@ async def async_apply_schedule_to_climate(
             except (ValueError, TypeError):
                 pass
         if not needs_set:
-            return
-        _LOGGER.info(
-            "Automatik [%s]: Setze Zieltemperatur %.1f °C (bisher: %s °C, Preset: '%s')",
+            confirm_trv_temp_synced(domain_data, cl_id, desired_t)
+            return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
+        return await async_dispatch_trv_temperature(
+            hass,
+            entry_name,
+            domain_data,
             cl_id,
             desired_t,
-            cur_set,
-            target_preset,
+            cur_set=cur_set,
+            target_preset=target_preset,
+            log_context=log_context,
+            now_mono=now_mono,
+            logger=_LOGGER,
         )
-        try:
-            await hass.services.async_call(
-                "climate",
-                "set_temperature",
-                service_data={"temperature": desired_t},
-                target={"entity_id": cl_id},
-                blocking=False,
-            )
-        except Exception as err:
-            _LOGGER.error(
-                "Smart Climate Scheduler [%s]: Fehler beim Setzen der Zieltemperatur %.1f auf '%s': %s",
-                entry_name,
-                desired_t,
-                cl_id,
-                err,
-            )
 
-    async def _async_set_direct_hvac(cl_id: str, mode_str: str, reason_text: str) -> None:
-        _LOGGER.info(
-            "Automatik [%s]: %s -> Schalte Thermostat auf '%s'",
+    async def _async_set_direct_hvac(cl_id: str, mode_str: str, reason_text: str) -> dict[str, Any]:
+        return await async_dispatch_trv_hvac_mode(
+            hass,
+            entry_name,
+            domain_data,
             cl_id,
-            reason_text,
             mode_str,
+            reason_text=reason_text,
+            now_mono=now_mono,
+            logger=_LOGGER,
         )
-        try:
-            await hass.services.async_call(
-                "climate",
-                "set_hvac_mode",
-                service_data={"hvac_mode": mode_str},
-                target={"entity_id": cl_id},
-                blocking=False,
-            )
-        except Exception as err:
-            _LOGGER.error(
-                "Smart Climate Scheduler [%s]: Fehler beim Schalten ('%s') von '%s': %s",
-                entry_name,
-                mode_str,
-                cl_id,
-                err,
-            )
+
+    def _clear_hvac_reset_timer() -> None:
+        h = domain_data.pop("_is_setting_hvac_timer_handle", None)
+        if h is not None and hasattr(h, "cancel"):
+            try:
+                h.cancel()
+            except Exception:
+                pass
 
     def _schedule_hvac_reset() -> None:
+        _clear_hvac_reset_timer()
         loop = getattr(hass, "loop", None)
         call_later = getattr(loop, "call_later", None) if loop else None
         if callable(call_later):
-            call_later(2, lambda: domain_data.update({"is_setting_hvac": False}))
+            done_sync = False
+
+            def _on_hvac_reset() -> None:
+                nonlocal done_sync
+                done_sync = True
+                domain_data.pop("_is_setting_hvac_timer_handle", None)
+                domain_data["is_setting_hvac"] = False
+
+            handle = call_later(2, _on_hvac_reset)
+            if not done_sync:
+                domain_data["_is_setting_hvac_timer_handle"] = handle
         else:
             domain_data["is_setting_hvac"] = False
 
@@ -807,7 +865,10 @@ async def async_apply_schedule_to_climate(
                         f"Ist ({current_temp:.1f} °C) >= Soll ({base_target_temp:.1f} °C)",
                     )
                 elif st_obj.state != "off":
+                    confirm_trv_mode_synced(domain_data, cl_id, str(st_obj.state).lower())
                     await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+                else:
+                    confirm_trv_mode_synced(domain_data, cl_id, "off")
         finally:
             _schedule_hvac_reset()
     elif desired_hvac_action == "heating":
@@ -837,28 +898,51 @@ async def async_apply_schedule_to_climate(
                     saved_mode = saved_hvac_modes.pop(cl_id, None)
                     target_mode = saved_mode or get_target_hvac_mode(st_obj)
                     was_off = str(st_obj.state or "").strip().lower() == "off"
+                    mode_dispatch_ok = True
                     if was_off:
-                        await _async_set_direct_hvac(
+                        m_res = await _async_set_direct_hvac(
                             cl_id,
                             target_mode,
                             "Heizbedarf aktiv (Soll-Zustand: heating)",
                         )
+                        mode_dispatch_ok = bool(m_res.get("ok", True))
+                    else:
+                        confirm_trv_mode_synced(domain_data, cl_id, str(st_obj.state or "").strip().lower())
+
                     v_state = _ensure_valve_state(cl_id)
-                    prof = get_trv_kickstart_profile(domain_data, cl_id)
+                    if cur_act == "heating":
+                        v_state["settle_until"] = None
+                    prof = _peek_trv_profile(cl_id)
                     learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+                    learned_open = round(float(prof.get("open_offset", 0.0) or 0.0), 1)
+                    has_learned_offset = learned_hold > 0.0 or learned_open > 0.0
+                    trv_blocked, _ = is_trv_in_error_or_backoff(domain_data, cl_id, now_mono)
+                    settle_until = v_state.get("settle_until")
+                    settle_elapsed = settle_until is None or now_mono >= float(settle_until)
                     desired_temp = base_target_temp
+                    temp_log_ctx: str | None = None
 
                     if v_state.get("active"):
                         desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
+                        temp_log_ctx = (
+                            f"Kickstart-Phase: probing_open (Stufe {int(v_state.get('step', 0))}, "
+                            f"+{float(v_state.get('current_offset', 0.0) or 0.0):.1f} K)"
+                        )
                     elif v_state.get("phase") in ("probing_hold", "holding"):
                         desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
+                        temp_log_ctx = (
+                            f"Kickstart-Phase: {v_state.get('phase')} "
+                            f"(+{float(v_state.get('current_offset', 0.0) or 0.0):.1f} K)"
+                        )
                     elif (
-                        not v_state.get("done", False)
+                        mode_dispatch_ok
+                        and not trv_blocked
+                        and not v_state.get("done", False)
                         and (current_temp is None or current_temp < base_target_temp)
                         and (
                             (is_opp_deadband and (was_off or cur_act in ("idle", "off")))
-                            or (not was_off and cur_set_matches_base and cur_act in ("idle", "off"))
-                            or (was_off and (learned_hold > 0.0 or float(prof.get("open_offset", 0.0) or 0.0) > 0.0))
+                            or (not was_off and cur_set_matches_base and cur_act in ("idle", "off") and settle_elapsed)
+                            or (was_off and has_learned_offset)
                         )
                     ):
                         s_off = _compute_start_offset(cl_id, v_state)
@@ -868,8 +952,10 @@ async def async_apply_schedule_to_climate(
                         v_state["step"] = 0
                         v_state["start_offset"] = s_off
                         v_state["current_offset"] = s_off
+                        v_state["settle_until"] = None
                         v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
                         desired_temp = _boost_temp(s_off)
+                        temp_log_ctx = f"Kickstart-Phase: probing_open (Stufe 0, +{s_off:.1f} K)"
                         domain_data["opportunistic_kickstart_target"] = base_target_temp
                     elif (
                         v_state.get("phase") == "idle"
@@ -878,6 +964,7 @@ async def async_apply_schedule_to_climate(
                     ):
                         v_state["had_heating"] = True
                         v_state["done"] = True
+                        v_state["settle_until"] = None
                         v_state["last_working_offset"] = learned_hold
                         if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
                             probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
@@ -888,13 +975,33 @@ async def async_apply_schedule_to_climate(
                             v_state["current_offset"] = probe_t
                             v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
                             desired_temp = _boost_temp(probe_t)
+                            temp_log_ctx = f"Kickstart-Phase: probing_hold (+{probe_t:.1f} K)"
                         else:
                             v_state["phase"] = "holding"
                             v_state["hold_offset"] = learned_hold
                             v_state["current_offset"] = learned_hold
                             desired_temp = _boost_temp(learned_hold)
+                            temp_log_ctx = f"Kickstart-Phase: holding (+{learned_hold:.1f} K)"
+                    elif (
+                        mode_dispatch_ok
+                        and not trv_blocked
+                        and desired_temp == base_target_temp
+                        and not is_opp_deadband
+                        and not has_learned_offset
+                        and not cur_set_matches_base
+                        and v_state.get("settle_until") is None
+                    ):
+                        v_state["settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
 
-                    await _async_sync_direct_temp(cl_id, st_obj, desired_temp)
+                    t_res = await _async_sync_direct_temp(
+                        cl_id,
+                        st_obj,
+                        desired_temp,
+                        log_context=temp_log_ctx,
+                    )
+                    if not t_res.get("ok", True) and v_state.get("active") and not v_state.get("had_heating"):
+                        # Fehlgeschlagener Boost-Befehl bricht Kickstart-Eskalation vorläufig zurück, bis TRV wieder erreichbar ist
+                        v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
             finally:
                 _schedule_hvac_reset()
     else:
@@ -938,17 +1045,27 @@ async def async_apply_schedule_to_climate(
     ):
         domain_data["opportunistic_kickstart_target"] = base_target_temp
 
-    next_deadlines = [
-        float(dev_states[cid]["next_escalate_at"])
-        for cid, _ in available_devices
-        if isinstance(dev_states.get(cid), dict)
-        and (dev_states[cid].get("active") or dev_states[cid].get("phase") == "probing_hold")
-        and dev_states[cid].get("next_escalate_at") is not None
-    ]
+    next_deadlines: list[float] = []
+    for cid, _ in available_devices:
+        vst = dev_states.get(cid)
+        if not isinstance(vst, dict):
+            continue
+        if (vst.get("active") or vst.get("phase") == "probing_hold") and vst.get("next_escalate_at") is not None:
+            next_deadlines.append(float(vst["next_escalate_at"]))
+        if vst.get("phase") == "idle" and vst.get("settle_until") is not None and float(vst["settle_until"]) > now_mono:
+            next_deadlines.append(float(vst["settle_until"]))
+        if vst.get("phase") == "holding" and vst.get("hold_settle_until") is not None and float(vst["hold_settle_until"]) > now_mono:
+            next_deadlines.append(float(vst["hold_settle_until"]))
     if next_deadlines and callable(schedule_kickstart_fn):
         schedule_kickstart_fn(max(1.0, min(next_deadlines) - now_mono))
     else:
         clear_kickstart_timer(domain_data)
+
+    next_trv_retry = get_next_trv_retry_at(domain_data, now_mono)
+    if next_trv_retry is not None and callable(schedule_retry_fn):
+        schedule_retry_fn(max(1.0, next_trv_retry - now_mono))
+    else:
+        clear_trv_retry_timer(domain_data)
 
 
 async def async_setup_entry(
@@ -1429,6 +1546,17 @@ async def async_setup_entry(
 
     config_entry.async_on_unload(lambda: clear_window_debounce_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_kickstart_timer(domain_data))
+    config_entry.async_on_unload(lambda: clear_trv_retry_timer(domain_data))
+
+    def _clear_hvac_reset_on_unload() -> None:
+        h = domain_data.pop("_is_setting_hvac_timer_handle", None)
+        if h is not None and hasattr(h, "cancel"):
+            try:
+                h.cancel()
+            except Exception:
+                pass
+
+    config_entry.async_on_unload(_clear_hvac_reset_on_unload)
 
     async def _async_kickstart_timer_fired() -> None:
         invalidate_eval_cache(domain_data)
@@ -1453,16 +1581,55 @@ async def async_setup_entry(
 
         domain_data["opportunistic_kickstart_timer_handle"] = call_later(delay_sec, _on_kickstart_timer)
 
+    async def _async_trv_retry_timer_fired() -> None:
+        invalidate_eval_cache(domain_data)
+        await _async_apply_schedule_wrapper()
+        evaluate_and_update_anomaly(hass, config_entry, domain_data)
+        _async_update_all_entities(invalidate_cache=False)
+
+    def _schedule_trv_retry_timer(delay_sec: float) -> None:
+        clear_trv_retry_timer(domain_data)
+        if delay_sec <= 0:
+            return
+        loop = getattr(hass, "loop", None)
+        call_later = getattr(loop, "call_later", None) if loop else None
+        if not callable(call_later):
+            return
+
+        @ha_callback
+        def _on_trv_retry_timer() -> None:
+            domain_data["_trv_retry_timer_handle"] = None
+            if hasattr(hass, "async_create_task"):
+                hass.async_create_task(_async_trv_retry_timer_fired())
+
+        domain_data["_trv_retry_timer_handle"] = call_later(delay_sec, _on_trv_retry_timer)
+
+    def _get_room_apply_lock() -> asyncio.Lock:
+        try:
+            cur_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            cur_loop = None
+        entry = domain_data.get("_apply_room_lock_entry")
+        if isinstance(entry, tuple) and len(entry) == 2:
+            saved_loop, lock_obj = entry
+            if saved_loop is cur_loop and isinstance(lock_obj, asyncio.Lock):
+                return lock_obj
+        lock_obj = asyncio.Lock()
+        domain_data["_apply_room_lock_entry"] = (cur_loop, lock_obj)
+        return lock_obj
+
     async def _async_apply_schedule_wrapper(event=None):
-        await async_apply_schedule_to_climate(
-            hass,
-            config_entry,
-            domain_data,
-            event=event,
-            schedule_window_fn=_schedule_window_debounce_timer,
-            schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
-        )
-        await _async_sync_preheat_state()
+        async with _get_room_apply_lock():
+            await async_apply_schedule_to_climate(
+                hass,
+                config_entry,
+                domain_data,
+                event=event,
+                schedule_window_fn=_schedule_window_debounce_timer,
+                schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
+                schedule_retry_fn=_schedule_trv_retry_timer,
+            )
+            await _async_sync_preheat_state()
 
     async_apply_schedule_to_climate_local = _async_apply_schedule_wrapper
     # Alias lokal behalten für Listener/Timer innerhalb async_setup_entry
@@ -1604,8 +1771,55 @@ async def async_setup_entry(
             async_track_time_interval(hass, async_refresh_forecast, timedelta(minutes=30))
         )
 
-    # Listener für Climate- und Sensor-Änderungen (mit Re-Scheduling bei Temperaturänderungen)
+    def _is_relevant_state_event(event: Any) -> bool:
+        """Filtert reine Attribut-Rausch-Events (z. B. LQI/Batterie), die keine Heizlogik beeinflussen."""
+        if event is None:
+            return True
+        data = getattr(event, "data", None)
+        if not isinstance(data, dict):
+            return True
+        old_state = data.get("old_state")
+        new_state = data.get("new_state")
+        if old_state is None or new_state is None:
+            return True
+
+        ent_id = str(data.get("entity_id") or "")
+        old_val = getattr(old_state, "state", None)
+        new_val = getattr(new_state, "state", None)
+
+        if ent_id in climate_entities:
+            if old_val != new_val:
+                return True
+            old_attrs = getattr(old_state, "attributes", None) or {}
+            new_attrs = getattr(new_state, "attributes", None) or {}
+            if old_attrs.get("hvac_action") != new_attrs.get("hvac_action"):
+                return True
+            old_t = _safe_float(old_attrs.get("temperature"), None, allow_zero_or_negative=True) if old_attrs.get("temperature") is not None else None
+            new_t = _safe_float(new_attrs.get("temperature"), None, allow_zero_or_negative=True) if new_attrs.get("temperature") is not None else None
+            if old_t != new_t:
+                if old_t is None or new_t is None or abs(old_t - new_t) >= 0.05:
+                    return True
+            if not room_temp_sensor:
+                old_ct = _safe_float(old_attrs.get("current_temperature"), None, allow_zero_or_negative=True) if old_attrs.get("current_temperature") is not None else None
+                new_ct = _safe_float(new_attrs.get("current_temperature"), None, allow_zero_or_negative=True) if new_attrs.get("current_temperature") is not None else None
+                if old_ct != new_ct:
+                    if old_ct is None or new_ct is None or abs(old_ct - new_ct) >= 0.05:
+                        return True
+            return False
+
+        if outside_weather and ent_id == outside_weather:
+            if old_val != new_val:
+                return True
+            old_attrs = getattr(old_state, "attributes", None) or {}
+            new_attrs = getattr(new_state, "attributes", None) or {}
+            return old_attrs.get("temperature") != new_attrs.get("temperature")
+
+        return old_val != new_val
+
+    # Listener für Climate- und Sensor-Änderungen (mit Re-Scheduling bei relevanten Zustandsänderungen)
     async def async_climate_changed(event):
+        if not _is_relevant_state_event(event):
+            return
         invalidate_eval_cache(domain_data)
         if event and hasattr(event, "data") and event.data.get("entity_id") == outside_weather:
             await async_refresh_forecast(event)
@@ -1642,10 +1856,6 @@ async def async_setup_entry(
         config_entry.async_on_unload(
             async_track_state_change_event(hass, [schedule_entity], _async_schedule_changed)
         )
-
-    config_entry.async_on_unload(
-        async_track_state_change_event(hass, [main_sensor.entity_id], _async_schedule_changed)
-    )
 
     domain_data["async_apply_schedule"] = _async_apply_schedule_wrapper
     domain_data["check_heating_session"] = async_check_heating_session

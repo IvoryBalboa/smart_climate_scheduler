@@ -39,6 +39,11 @@ from .helpers import (
     resolve_preset_key,
 )
 from .timeline import get_next_regular_slot_start
+from .trv_dispatch import (
+    async_dispatch_trv_hvac_mode,
+    async_dispatch_trv_temperature,
+    reset_trv_dispatch_state,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -322,6 +327,8 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         climate_entities = get_climate_entities(self.config_entry)
         if not climate_entities:
             return
+        domain_data = self._get_domain_data()
+        entry_name = getattr(self.config_entry, "title", None) or self.config_entry.entry_id
         snap = self._compute_room_snapshot()
         states_mgr = getattr(self.hass, "states", None)
         for cl_id in climate_entities:
@@ -330,54 +337,55 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 continue
             if snap["window_paused"]:
                 if str(st_obj.state).lower() != "off":
-                    await self.hass.services.async_call(
-                        "climate",
-                        "set_hvac_mode",
-                        service_data={"hvac_mode": "off"},
-                        target={"entity_id": cl_id},
-                        blocking=False,
+                    await async_dispatch_trv_hvac_mode(
+                        self.hass,
+                        entry_name,
+                        domain_data,
+                        cl_id,
+                        "off",
+                        reason_text="Fensterpause im manuellen Modus",
                     )
                 continue
             if str(st_obj.state).lower() == "off":
-                await self.hass.services.async_call(
-                    "climate",
-                    "set_hvac_mode",
-                    service_data={"hvac_mode": get_target_hvac_mode(st_obj)},
-                    target={"entity_id": cl_id},
-                    blocking=False,
+                await async_dispatch_trv_hvac_mode(
+                    self.hass,
+                    entry_name,
+                    domain_data,
+                    cl_id,
+                    get_target_hvac_mode(st_obj),
+                    reason_text="Manueller Heizbetrieb",
                 )
-            await self.hass.services.async_call(
-                "climate",
-                "set_temperature",
-                service_data={"temperature": target_temp},
-                target={"entity_id": cl_id},
-                blocking=False,
+            cur_set = (getattr(st_obj, "attributes", None) or {}).get("temperature")
+            await async_dispatch_trv_temperature(
+                self.hass,
+                entry_name,
+                domain_data,
+                cl_id,
+                target_temp,
+                cur_set=cur_set,
+                target_preset="-",
+                log_context="Manueller Heizbetrieb",
             )
 
     async def _async_turn_off_physical_trvs(self) -> None:
         """Schaltet alle erreichbaren physischen Thermostate des Raums auf 'off'."""
         climate_entities = get_climate_entities(self.config_entry)
+        domain_data = self._get_domain_data()
+        entry_name = getattr(self.config_entry, "title", None) or self.config_entry.entry_id
         states_mgr = getattr(self.hass, "states", None)
         for cl_id in climate_entities:
             st_obj = states_mgr.get(cl_id) if states_mgr else None
             if not st_obj or st_obj.state in ("unavailable", "unknown", "None", None):
                 continue
             if str(st_obj.state).lower() != "off":
-                try:
-                    await self.hass.services.async_call(
-                        "climate",
-                        "set_hvac_mode",
-                        service_data={"hvac_mode": "off"},
-                        target={"entity_id": cl_id},
-                        blocking=False,
-                    )
-                except Exception as err:
-                    _LOGGER.error(
-                        "Smart Climate Scheduler Climate [%s]: Fehler beim Ausschalten von '%s': %s",
-                        self.config_entry.entry_id,
-                        cl_id,
-                        err,
-                    )
+                await async_dispatch_trv_hvac_mode(
+                    self.hass,
+                    entry_name,
+                    domain_data,
+                    cl_id,
+                    "off",
+                    reason_text="Raumthermostat ausgeschaltet",
+                )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode | str) -> None:
         """Wechselt zwischen AUTO (Zeitplan), HEAT (Manuell) und OFF (Aus)."""
@@ -387,6 +395,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             return
 
         domain_data = self._get_domain_data()
+        reset_trv_dispatch_state(domain_data)
         apply_fn = domain_data.get("async_apply_schedule")
 
         if mode_str == "auto":
@@ -452,6 +461,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         requested_mode = _normalize_mode_value(requested_mode_raw) if requested_mode_raw is not None else ""
 
         domain_data = self._get_domain_data()
+        reset_trv_dispatch_state(domain_data)
         apply_fn = domain_data.get("async_apply_schedule")
 
         if clamped_temp is None:
@@ -651,6 +661,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         """Aktiviert ein Raum-Preset als temporären Override bis zum nächsten Zeitplan-Wechsel ('none' oder aktuelles Basis-Preset hebt ihn auf)."""
         raw_p = str(preset_mode or "").strip().lower()
         domain_data = self._get_domain_data()
+        reset_trv_dispatch_state(domain_data)
         overrides = domain_data.setdefault("overrides", {})
         apply_fn = domain_data.get("async_apply_schedule")
 

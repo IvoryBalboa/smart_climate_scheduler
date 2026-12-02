@@ -40,6 +40,7 @@ from .helpers import (
     resolve_preset_key,
     safe_float as _safe_float,
 )
+from .trv_dispatch import async_dispatch_trv_hvac_mode, reset_trv_dispatch_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -407,6 +408,7 @@ async def _async_persist_profiles_and_apply(
         if not callable(update_all):
             async_write_ha_state_if_enabled(domain_data.get("profile_select"))
 
+        reset_trv_dispatch_state(domain_data)
         apply_fn = domain_data.get("async_apply_schedule")
         if callable(apply_fn):
             await apply_fn()
@@ -659,6 +661,7 @@ async def _async_apply_mode_for_entry(
                 updates["manual_temperature"] = domain_data["manual_temperature"]
             await storage.async_save_data(updates)
 
+        reset_trv_dispatch_state(domain_data)
         apply_fn = domain_data.get("async_apply_schedule")
         if callable(apply_fn):
             res = apply_fn()
@@ -666,25 +669,25 @@ async def _async_apply_mode_for_entry(
                 await res
 
         if mode_str == "off":
-            services = getattr(hass, "services", None)
             states_mgr = getattr(hass, "states", None)
-            if services and hasattr(services, "async_call"):
-                for cl_id in get_climate_entities(entry_obj):
-                    st_obj = states_mgr.get(cl_id) if states_mgr else None
-                    if st_obj and str(getattr(st_obj, "state", "") or "").lower() not in (
+            entry_name = getattr(entry_obj, "title", None) or entry_obj.entry_id
+            for cl_id in get_climate_entities(entry_obj):
+                st_obj = states_mgr.get(cl_id) if states_mgr else None
+                if st_obj and str(getattr(st_obj, "state", "") or "").lower() not in (
+                    "off",
+                    "unavailable",
+                    "unknown",
+                    "none",
+                    "",
+                ):
+                    await async_dispatch_trv_hvac_mode(
+                        hass,
+                        entry_name,
+                        domain_data,
+                        cl_id,
                         "off",
-                        "unavailable",
-                        "unknown",
-                        "none",
-                        "",
-                    ):
-                        await services.async_call(
-                            "climate",
-                            "set_hvac_mode",
-                            service_data={"hvac_mode": "off"},
-                            target={"entity_id": cl_id},
-                            blocking=False,
-                        )
+                        reason_text="UI-Modus auf 'off' gesetzt",
+                    )
 
         update_all = domain_data.get("update_all_entities")
         if callable(update_all):
@@ -793,6 +796,7 @@ async def async_ws_save_custom_presets(
             async_write_ha_state_if_enabled(domain_data.get("main_sensor"))
             async_write_ha_state_if_enabled(domain_data.get("profile_select"))
 
+        reset_trv_dispatch_state(domain_data)
         apply_fn = domain_data.get("async_apply_schedule")
         if callable(apply_fn):
             await apply_fn()

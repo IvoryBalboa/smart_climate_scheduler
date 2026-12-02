@@ -1,6 +1,7 @@
 """Smart Climate Scheduler Integration (Version 4.0.0)."""
 from __future__ import annotations
 
+import inspect
 import logging
 from datetime import datetime, timedelta
 from homeassistant.config_entries import ConfigEntry
@@ -26,6 +27,7 @@ from .helpers import (
 )
 from .evaluation import invalidate_eval_cache
 from .frontend_api import async_register_frontend_and_ws
+from .trv_dispatch import clear_trv_retry_timer, reset_trv_dispatch_state
 
 from .const import (
     CONF_CLIMATE_ENTITY,
@@ -391,6 +393,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             storage = store.get("storage")
             if storage and hasattr(storage, "async_save_data"):
                 await storage.async_save_data({"overrides": store["overrides"]})
+            reset_trv_dispatch_state(store)
             await _async_update_sensors(hass, target_entry_id)
 
     async def handle_remove_override(call: ServiceCall) -> None:
@@ -431,6 +434,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             storage = store.get("storage")
             if storage and hasattr(storage, "async_save_data"):
                 await storage.async_save_data({"overrides": store.get("overrides", {})})
+            reset_trv_dispatch_state(store)
             await _async_update_sensors(hass, eid)
 
     async def handle_reset_heating_rates(call: ServiceCall) -> None:
@@ -479,6 +483,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
             store["kickstart_trv_profiles"] = {}
             reset_opportunistic_kickstart(store, reset_done=True, clear_target=True)
+            reset_trv_dispatch_state(store)
+            clear_trv_retry_timer(store)
 
             storage = store.get("storage")
             if storage and hasattr(storage, "async_save_data"):
@@ -614,6 +620,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
                 continue
 
+            reset_trv_dispatch_state(hass.data.get(DOMAIN, {}).get(target_entry_id))
             select_entity = hass.data.get(DOMAIN, {}).get(target_entry_id, {}).get("profile_select")
             if select_entity and hasattr(select_entity, "async_select_option"):
                 await select_entity.async_select_option(profile_name)
@@ -651,12 +658,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_update_sensors(hass: HomeAssistant, entry_id: str) -> None:
-    """Invalidiert den Evaluierungs-Cache und triggert ein sofortiges Update aller Sensoren dieses Entrys."""
+    """Invalidiert den Evaluierungs-Cache, synchronisiert TRVs direkt und aktualisiert alle Entitäten dieses Entrys."""
     entry_data = hass.data.get(DOMAIN, {}).get(entry_id)
     invalidate_eval_cache(entry_data)
+    if isinstance(entry_data, dict):
+        apply_fn = entry_data.get("async_apply_schedule")
+        if callable(apply_fn):
+            res = apply_fn()
+            if inspect.isawaitable(res):
+                await res
     for sensor in hass.data.get(f"{DOMAIN}_sensors", []):
         if getattr(sensor, "config_entry", None) and sensor.config_entry.entry_id == entry_id:
             async_write_ha_state_if_enabled(sensor)
+    if isinstance(entry_data, dict):
+        resched = entry_data.get("reschedule_target_timer")
+        if callable(resched):
+            resched()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -673,7 +690,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     and ent.config_entry.entry_id == entry.entry_id
                 )
             ]
-        hass.data[DOMAIN].pop(entry.entry_id, None)
+        unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
+        clear_trv_retry_timer(unloaded_store)
         if not hass.data[DOMAIN]:
             clear_startup_grace_state(hass)
             hass.services.async_remove(DOMAIN, "set_override")
