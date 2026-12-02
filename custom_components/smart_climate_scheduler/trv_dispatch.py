@@ -238,6 +238,22 @@ def _compute_backoff_delay(failure_count: int) -> float:
     return float(TRV_BACKOFF_SCHEDULE_SECONDS[idx])
 
 
+def _is_timeout_error(err: Exception) -> bool:
+    return isinstance(err, (TimeoutError, asyncio.TimeoutError))
+
+
+def _format_dispatch_error(err: Exception) -> str:
+    msg = str(err).strip()
+    if msg:
+        return msg
+    if _is_timeout_error(err):
+        return (
+            f"Zeitüberschreitung nach {int(TRV_SERVICE_CALL_TIMEOUT_SECONDS)}s "
+            "(keine rechtzeitige Rückmeldung vom Gerät)"
+        )
+    return type(err).__name__
+
+
 async def _async_execute_climate_service(
     hass: Any,
     cl_id: str,
@@ -307,9 +323,10 @@ async def async_dispatch_trv_hvac_mode(
             await _async_execute_climate_service(hass, cl_id, "set_hvac_mode", {"hvac_mode": clean_mode})
         except Exception as err:
             fail_count = int(st.get("mode_retry_count", 0) or 0) + 1
+            err_text = _format_dispatch_error(err)
             st["mode_retry_count"] = fail_count
             st["mode_sent_ts"] = now_m
-            st["last_error"] = str(err)
+            st["last_error"] = err_text
             st["last_error_ts"] = now_m
             delay = _compute_backoff_delay(fail_count)
             next_at = now_m + delay
@@ -323,10 +340,11 @@ async def async_dispatch_trv_hvac_mode(
                     cl_id,
                     entry_name,
                     fail_count,
-                    err,
+                    err_text,
                 )
             else:
-                log.error(
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.error
+                log_fn(
                     "Fehler beim Schalten ('%s') von '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     clean_mode,
                     cl_id,
@@ -334,7 +352,7 @@ async def async_dispatch_trv_hvac_mode(
                     fail_count,
                     TRV_MAX_CONSECUTIVE_FAILURES,
                     int(delay),
-                    err,
+                    err_text,
                 )
             return {"sent": False, "ok": False, "error": True, "throttled": False, "retry_at": next_at}
 
@@ -425,9 +443,10 @@ async def async_dispatch_trv_temperature(
             await _async_execute_climate_service(hass, cl_id, "set_temperature", {"temperature": desired_round})
         except Exception as err:
             fail_count = int(st.get("temp_retry_count", 0) or 0) + 1
+            err_text = _format_dispatch_error(err)
             st["temp_retry_count"] = fail_count
             st["temp_sent_ts"] = now_m
-            st["last_error"] = str(err)
+            st["last_error"] = err_text
             st["last_error_ts"] = now_m
             delay = _compute_backoff_delay(fail_count)
             next_at = now_m + delay
@@ -441,10 +460,11 @@ async def async_dispatch_trv_temperature(
                     cl_id,
                     entry_name,
                     fail_count,
-                    err,
+                    err_text,
                 )
             else:
-                log.error(
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.error
+                log_fn(
                     "Fehler beim Setzen der Zieltemperatur %.1f °C auf '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     desired_round,
                     cl_id,
@@ -452,7 +472,7 @@ async def async_dispatch_trv_temperature(
                     fail_count,
                     TRV_MAX_CONSECUTIVE_FAILURES,
                     int(delay),
-                    err,
+                    err_text,
                 )
             return {"sent": False, "ok": False, "error": True, "throttled": False, "retry_at": next_at}
 
@@ -890,10 +910,11 @@ async def async_dispatch_trv_external_temperature(
             await _async_execute_number_service(hass, number_id, desired_round)
         except Exception as err:
             fail_count = int(st.get("retry_count", 0) or 0) + 1
+            err_text = _format_dispatch_error(err)
             st["retry_count"] = fail_count
             st["last_sent_ts"] = now_m
             st["awaiting_confirm"] = False
-            st["last_error"] = str(err)
+            st["last_error"] = err_text
             st["last_error_ts"] = now_m
             delay = _compute_backoff_delay(fail_count)
             next_at = now_m + delay
@@ -906,10 +927,11 @@ async def async_dispatch_trv_external_temperature(
                     number_id,
                     entry_name,
                     fail_count,
-                    err,
+                    err_text,
                 )
             else:
-                log.error(
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.warning
+                log_fn(
                     "Fehler beim Senden der externen Temperatur %.1f °C an '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     desired_round,
                     number_id,
@@ -917,7 +939,7 @@ async def async_dispatch_trv_external_temperature(
                     fail_count,
                     TRV_MAX_CONSECUTIVE_FAILURES,
                     int(delay),
-                    err,
+                    err_text,
                 )
             return {
                 "sent": False,

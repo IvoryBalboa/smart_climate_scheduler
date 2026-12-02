@@ -300,13 +300,38 @@ async def async_apply_schedule_to_climate(
         return
     domain_data.pop("_startup_apply_deferred_logged", None)
 
-    await async_sync_external_temperature_to_trvs(
-        hass,
-        config_entry,
-        domain_data,
-        schedule_ext_temp_fn=schedule_ext_temp_fn,
-    )
+    try:
+        await _async_apply_schedule_climate_actions(
+            hass,
+            config_entry,
+            domain_data,
+            event=event,
+            entry_name=entry_name,
+            schedule_window_fn=schedule_window_fn,
+            schedule_kickstart_fn=schedule_kickstart_fn,
+            schedule_retry_fn=schedule_retry_fn,
+        )
+    finally:
+        await async_sync_external_temperature_to_trvs(
+            hass,
+            config_entry,
+            domain_data,
+            schedule_ext_temp_fn=schedule_ext_temp_fn,
+        )
 
+
+async def _async_apply_schedule_climate_actions(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    domain_data: dict[str, Any],
+    *,
+    event: Any = None,
+    entry_name: str = "",
+    schedule_window_fn: Any = None,
+    schedule_kickstart_fn: Any = None,
+    schedule_retry_fn: Any = None,
+) -> None:
+    """Führt Thermostat-Modus-, Sollwert-, Fenster- und Kickstarter-Steuerung aus."""
     is_auto = bool(domain_data.get("automation_enabled", False))
     is_manual_heat = (
         not is_auto
