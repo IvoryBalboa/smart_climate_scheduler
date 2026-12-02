@@ -8,6 +8,8 @@
           "name": "Name des Raums",
           "climate_entities": "Thermostate / Climate-Entitäten (Raumgruppe)",
           "room_temp_sensor": "Raumtemperatur-Sensor (Optional – nur für SCS-Thermik & Hysterese)",
+          "sync_external_temp_to_trv": "Externe Raumtemperatur an Thermostate synchronisieren (inkl. 45-Min-Heartbeat)",
+          "external_temp_number_entities": "Externe Temperatur-Entitäten der Thermostate (Optional – überschreibt Auto-Erkennung)",
           "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
           "default_preset": "Standard-Preset für leere Slots"
         }
@@ -36,7 +38,6 @@
           "enable_self_learning": "Lernen aktivieren",
           "fallback_heating_rate": "Standard-Aufheizrate (K/h)",
           "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
-          "hvac_off_on_target": "Zweipunkt-Regelung aktivieren (Bei Ist >= Soll Thermostat ausschalten)",
           "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
           "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
@@ -86,6 +87,8 @@
         "data": {
           "climate_entities": "Thermostate / Climate-Entitäten (Raumgruppe)",
           "room_temp_sensor": "Raumtemperatur-Sensor (Optional – nur für SCS-Thermik & Hysterese)",
+          "sync_external_temp_to_trv": "Externe Raumtemperatur an Thermostate synchronisieren (inkl. 45-Min-Heartbeat)",
+          "external_temp_number_entities": "Externe Temperatur-Entitäten der Thermostate (Optional – überschreibt Auto-Erkennung)",
           "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
           "default_preset": "Standard-Preset für leere Slots"
         }
@@ -114,7 +117,6 @@
           "enable_self_learning": "Lernen aktivieren",
           "fallback_heating_rate": "Standard-Aufheizrate (K/h)",
           "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
-          "hvac_off_on_target": "Zweipunkt-Regelung aktivieren (Bei Ist >= Soll Thermostat ausschalten)",
           "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
           "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
@@ -686,9 +688,6 @@
       },
       "cooldown": {
         "name": "Vorzeitiges Auskühlen"
-      },
-      "hvac_off_on_target": {
-        "name": "Abschaltung bei Zieltemperatur"
       },
       "opportunistic_heating": {
         "name": "Opportunistisches Mitheizen"

@@ -19,6 +19,9 @@ from .helpers import (
     get_ha_language,
     get_localized_slug_suffix,
     get_profiles_and_active,
+    get_room_temp_sensor,
+    get_sync_external_temp_config,
+    resolve_external_temp_number_targets,
 )
 
 
@@ -92,6 +95,38 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             else {}
         )
 
+        ext_enabled, ext_manual = get_sync_external_temp_config(self.config_entry)
+        ext_targets = (
+            resolve_external_temp_number_targets(hass_obj, self.config_entry)
+            if ext_enabled
+            else []
+        )
+        ext_dispatch_raw = (
+            domain_data.get("_trv_ext_temp_dispatch", {})
+            if isinstance(domain_data, dict)
+            else {}
+        )
+        ext_sync_diag = {
+            "enabled": ext_enabled,
+            "room_temp_sensor": get_room_temp_sensor(self.config_entry),
+            "manual_entities": ext_manual,
+            "resolved_targets": ext_targets,
+            "entities": {
+                nid: {
+                    "climate_entity": st.get("climate_entity"),
+                    "target_temp": st.get("target_temp"),
+                    "awaiting_confirm": bool(st.get("awaiting_confirm", False)),
+                    "last_success_iso": st.get("last_success_iso"),
+                    "retry_count": st.get("retry_count", 0),
+                    "max_retries_reached": bool(st.get("max_retries_reached", False)),
+                    "last_error": st.get("last_error"),
+                    "available": bool(st.get("last_seen_available", True)),
+                }
+                for nid, st in (ext_dispatch_raw or {}).items()
+                if isinstance(st, dict)
+            },
+        }
+
         return {
             "profile": active_profile,
             "preset": preset,
@@ -103,5 +138,6 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             "anomaly": anomaly_snap,
             "kickstart_trv_profiles": kickstart_profiles,
             "kickstart_devices": kickstart_devices,
+            "external_temp_sync": ext_sync_diag,
             **debug_info,
         }

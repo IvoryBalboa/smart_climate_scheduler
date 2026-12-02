@@ -645,8 +645,6 @@ async def _async_apply_mode_for_entry(
         if enabled:
             domain_data["is_setting_preset"] = False
             domain_data["is_setting_hvac"] = False
-        else:
-            domain_data["two_point_target_reached"] = False
         if mode_str == "off":
             domain_data["_two_point_heating_cycle"] = False
             reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=True)

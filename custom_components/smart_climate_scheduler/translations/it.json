@@ -8,6 +8,8 @@
           "name": "Nome della stanza",
           "climate_entities": "Termostati / Entità Climate (Gruppo stanza)",
           "room_temp_sensor": "Sensore temperatura ambiente (Opzionale - solo per termica e isteresi SCS)",
+          "sync_external_temp_to_trv": "Sincronizza temperatura ambiente esterna sui termostati (incl. aggiornamento ogni 45 min)",
+          "external_temp_number_entities": "Entità temperatura esterna dei termostati (Opzionale - sostituisce rilevamento auto)",
           "heating_active_sensor": "Entità riscaldamento / bruciatore attivo",
           "default_preset": "Modalità predefinita per fasce vuote"
         }
@@ -36,7 +38,6 @@
           "enable_self_learning": "Abilita autoapprendimento",
           "fallback_heating_rate": "Tasso di riscaldamento predefinito (K/h)",
           "fallback_cooling_rate": "Tasso di raffreddamento predefinito (K/h)",
-          "hvac_off_on_target": "Abilita controllo a due punti (Spegni quando attuale >= target)",
           "fallback_tolerance": "Isteresi / Tolleranza di riattivazione (K)",
           "opportunistic_heating": "Abilita riscaldamento opportunistico (Riscalda finché attuale < target se riscaldamento attivo)",
           "kickstart_boost": "Spinta iniziale kickstart per valvole (K, 0 = isteresi con aumento automatico)"
@@ -86,6 +87,8 @@
         "data": {
           "climate_entities": "Termostati / Entità Climate (Gruppo stanza)",
           "room_temp_sensor": "Sensore temperatura ambiente (Opzionale - solo per termica e isteresi SCS)",
+          "sync_external_temp_to_trv": "Sincronizza temperatura ambiente esterna sui termostati (incl. aggiornamento ogni 45 min)",
+          "external_temp_number_entities": "Entità temperatura esterna dei termostati (Opzionale - sostituisce rilevamento auto)",
           "heating_active_sensor": "Entità riscaldamento / bruciatore attivo",
           "default_preset": "Modalità predefinita per fasce vuote"
         }
@@ -114,7 +117,6 @@
           "enable_self_learning": "Abilita autoapprendimento",
           "fallback_heating_rate": "Tasso di riscaldamento predefinito (K/h)",
           "fallback_cooling_rate": "Tasso di raffreddamento predefinito (K/h)",
-          "hvac_off_on_target": "Abilita controllo a due punti (Spegni quando attuale >= target)",
           "fallback_tolerance": "Isteresi / Tolleranza di riattivazione (K)",
           "opportunistic_heating": "Abilita riscaldamento opportunistico (Riscalda finché attuale < target se riscaldamento attivo)",
           "kickstart_boost": "Spinta iniziale kickstart per valvole (K, 0 = isteresi con aumento automatico)"
@@ -686,9 +688,6 @@
       },
       "cooldown": {
         "name": "Raffreddamento anticipato"
-      },
-      "hvac_off_on_target": {
-        "name": "Spegnere alla temperatura target"
       },
       "opportunistic_heating": {
         "name": "Riscaldamento opportunistico"

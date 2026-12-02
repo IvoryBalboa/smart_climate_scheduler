@@ -27,7 +27,7 @@ from .helpers import (
 )
 from .evaluation import invalidate_eval_cache
 from .frontend_api import async_register_frontend_and_ws
-from .trv_dispatch import clear_trv_retry_timer, reset_trv_dispatch_state
+from .trv_dispatch import clear_trv_ext_temp_timer, clear_trv_retry_timer, reset_trv_dispatch_state
 
 from .const import (
     CONF_CLIMATE_ENTITY,
@@ -692,6 +692,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             ]
         unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
         clear_trv_retry_timer(unloaded_store)
+        clear_trv_ext_temp_timer(unloaded_store)
         if not hass.data[DOMAIN]:
             clear_startup_grace_state(hass)
             hass.services.async_remove(DOMAIN, "set_override")

@@ -2,13 +2,23 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import inspect
 import logging
+import math
 import time as time_mod
 from typing import Any
 
+try:
+    from homeassistant.util import dt as dt_util
+except Exception:  # pragma: no cover - Test-Umgebung ohne HA
+    dt_util = None  # type: ignore[assignment]
+
 from .const import (
     TRV_BACKOFF_SCHEDULE_SECONDS,
+    TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS,
+    TRV_EXTERNAL_TEMP_MAX_VALUE,
+    TRV_EXTERNAL_TEMP_MIN_VALUE,
     TRV_MAX_CONSECUTIVE_FAILURES,
     TRV_SAME_COMMAND_COOLDOWN_SECONDS,
     TRV_SERVICE_CALL_TIMEOUT_SECONDS,
@@ -466,3 +476,526 @@ async def async_dispatch_trv_temperature(
             "throttled": False,
             "retry_at": now_m + TRV_SAME_COMMAND_COOLDOWN_SECONDS,
         }
+
+
+def _default_ext_temp_dispatch_state() -> dict[str, Any]:
+    return {
+        "last_seen_available": True,
+        "climate_entity": None,
+        "target_temp": None,
+        "awaiting_confirm": False,
+        "last_sent_ts": None,
+        "last_success_ts": None,
+        "last_success_iso": None,
+        "next_heartbeat_at": None,
+        "retry_count": 0,
+        "next_retry_at": None,
+        "max_retries_reached": False,
+        "last_error": None,
+        "last_error_ts": None,
+    }
+
+
+def get_trv_ext_temp_dispatch_state(domain_data: dict[str, Any], number_id: str) -> dict[str, Any]:
+    """Liefert (oder initialisiert) den Dispatch-Zustand für eine externe Temperatur-Number-Entität."""
+    store = domain_data.setdefault("_trv_ext_temp_dispatch", {})
+    if not isinstance(store, dict):
+        store = {}
+        domain_data["_trv_ext_temp_dispatch"] = store
+    st = store.get(number_id)
+    if not isinstance(st, dict):
+        st = _default_ext_temp_dispatch_state()
+        store[number_id] = st
+    else:
+        for k, dv in _default_ext_temp_dispatch_state().items():
+            st.setdefault(k, dv)
+    return st
+
+
+def _reset_ext_temp_tracking(st: dict[str, Any], target_temp: float | None = None) -> None:
+    st["target_temp"] = target_temp
+    st["awaiting_confirm"] = False
+    st["last_sent_ts"] = None
+    st["retry_count"] = 0
+    st["next_retry_at"] = None
+    st["max_retries_reached"] = False
+
+
+def reset_trv_ext_temp_dispatch_state(domain_data: dict[str, Any] | None, number_id: str | None = None) -> None:
+    """Setzt Cooldown & Backoff für externe Temperatur-Entitäten zurück."""
+    if not isinstance(domain_data, dict):
+        return
+    store = domain_data.get("_trv_ext_temp_dispatch")
+    if not isinstance(store, dict):
+        return
+    targets = [number_id] if number_id else list(store.keys())
+    for nid in targets:
+        st = store.get(nid)
+        if isinstance(st, dict):
+            _reset_ext_temp_tracking(st, None)
+            st["last_error"] = None
+            st["last_error_ts"] = None
+
+
+def clear_trv_ext_temp_timer(domain_data: dict[str, Any] | None) -> None:
+    """Bricht einen geplanten Timer für externe Temperatur-Synchronisation (Retry/Heartbeat) ab."""
+    if not isinstance(domain_data, dict):
+        return
+    handle = domain_data.pop("_trv_ext_temp_timer_handle", None)
+    if handle is not None:
+        if callable(handle):
+            try:
+                handle()
+            except Exception:
+                pass
+        elif hasattr(handle, "cancel"):
+            try:
+                handle.cancel()
+            except Exception:
+                pass
+
+
+def mark_ext_temp_availability(
+    domain_data: dict[str, Any] | None,
+    number_id: str,
+    *,
+    available: bool,
+) -> bool:
+    """Aktualisiert die Verfügbarkeit der Number-Entität; Rückkehr online setzt Backoff zurück."""
+    if not isinstance(domain_data, dict):
+        return False
+    st = get_trv_ext_temp_dispatch_state(domain_data, number_id)
+    prev = bool(st.get("last_seen_available", True))
+    st["last_seen_available"] = bool(available)
+    if available and not prev:
+        _reset_ext_temp_tracking(st, None)
+        st["last_success_ts"] = None
+        st["next_heartbeat_at"] = None
+        st["last_error"] = None
+        st["last_error_ts"] = None
+        return True
+    return False
+
+
+def get_next_ext_temp_wakeup_delay(
+    domain_data: dict[str, Any] | None,
+    number_ids: list[str] | set[str] | tuple[str, ...] | None = None,
+    now_mono: float | None = None,
+    heartbeat_seconds: float = TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS,
+) -> float | None:
+    """Berechnet die Sekunden bis zum nächsten Retry oder 45-Minuten-Heartbeat."""
+    if not isinstance(domain_data, dict):
+        return None
+    store = domain_data.get("_trv_ext_temp_dispatch")
+    if not isinstance(store, dict) or not store:
+        return None
+
+    now_m = time_mod.monotonic() if now_mono is None else float(now_mono)
+    allowed_ids = set(number_ids) if number_ids is not None else None
+    candidates: list[float] = []
+    for nid, st in store.items():
+        if allowed_ids is not None and nid not in allowed_ids:
+            continue
+        if not isinstance(st, dict) or not st.get("last_seen_available", True):
+            continue
+        if st.get("max_retries_reached"):
+            continue
+        if int(st.get("retry_count", 0) or 0) > 0 or st.get("awaiting_confirm"):
+            nxt_r = st.get("next_retry_at")
+            if nxt_r is not None:
+                candidates.append(max(1.0, float(nxt_r) - now_m))
+                continue
+        nxt_hb = st.get("next_heartbeat_at")
+        if nxt_hb is not None:
+            candidates.append(max(1.0, float(nxt_hb) - now_m))
+        elif st.get("last_success_ts") is not None:
+            candidates.append(max(1.0, float(st["last_success_ts"]) + float(heartbeat_seconds) - now_m))
+    return min(candidates) if candidates else None
+
+
+def _current_utc_now(now_dt: datetime | None = None) -> datetime:
+    if now_dt is not None:
+        return now_dt
+    if dt_util is not None and hasattr(dt_util, "utcnow"):
+        return dt_util.utcnow()
+    return datetime.now(timezone.utc)
+
+
+def _compute_state_age_seconds(num_state: Any, cur_dt: datetime) -> float | None:
+    last_rep = getattr(num_state, "last_reported", None) or getattr(num_state, "last_updated", None)
+    if not isinstance(last_rep, datetime):
+        return None
+    ref_cur = cur_dt
+    ref_last = last_rep
+    if ref_cur.tzinfo is not None and ref_last.tzinfo is None:
+        ref_last = ref_last.replace(tzinfo=ref_cur.tzinfo)
+    elif ref_cur.tzinfo is None and ref_last.tzinfo is not None:
+        ref_cur = ref_cur.replace(tzinfo=ref_last.tzinfo)
+    try:
+        return max(0.0, (ref_cur - ref_last).total_seconds())
+    except Exception:
+        return None
+
+
+def _read_ext_temp_current_round(
+    climate_state: Any,
+    num_state: Any,
+    *,
+    use_climate: bool,
+) -> float | None:
+    """Liest die aktuelle TRV-Temperatur (0,1 °C gerundet) aus climate.current_temperature (Fallback: number.state)."""
+    raw_val: Any = None
+    if use_climate:
+        if climate_state is not None:
+            attrs_c = getattr(climate_state, "attributes", None) or {}
+            raw_val = attrs_c.get("current_temperature")
+    else:
+        if num_state is not None:
+            raw_val = getattr(num_state, "state", None)
+    if raw_val is None:
+        return None
+    try:
+        f_cur = float(raw_val)
+        if not math.isnan(f_cur) and not math.isinf(f_cur):
+            return round(f_cur, 1)
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+async def _async_execute_number_service(
+    hass: Any,
+    number_id: str,
+    value: float,
+) -> None:
+    services = getattr(hass, "services", None)
+    if not services or not hasattr(services, "async_call"):
+        return
+    res = services.async_call(
+        "number",
+        "set_value",
+        service_data={"value": float(value)},
+        target={"entity_id": number_id},
+        blocking=True,
+    )
+    if inspect.isawaitable(res):
+        await asyncio.wait_for(res, timeout=TRV_SERVICE_CALL_TIMEOUT_SECONDS)
+
+
+async def async_dispatch_trv_external_temperature(
+    hass: Any,
+    entry_name: str,
+    domain_data: dict[str, Any],
+    lock_id: str,
+    number_id: str,
+    room_temp: float,
+    *,
+    climate_id: str | None = None,
+    now_mono: float | None = None,
+    now_dt: datetime | None = None,
+    heartbeat_seconds: float = TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS,
+    logger: logging.Logger | None = None,
+) -> dict[str, Any]:
+    """Sendet die externe Raumtemperatur sequenziell über den Per-TRV-Lock und prüft den Erfolg gegen current_temperature des Thermostats."""
+    log = logger or _LOGGER
+    try:
+        raw_val = float(room_temp)
+    except (ValueError, TypeError):
+        return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
+
+    if math.isnan(raw_val) or math.isinf(raw_val):
+        return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
+    if raw_val < TRV_EXTERNAL_TEMP_MIN_VALUE or raw_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
+        return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
+
+    target_climate_id = climate_id.strip() if isinstance(climate_id, str) and climate_id.strip() else None
+    if target_climate_id is None and isinstance(lock_id, str) and lock_id.strip().startswith("climate."):
+        target_climate_id = lock_id.strip()
+
+    states_mgr = getattr(hass, "states", None)
+    num_state = states_mgr.get(number_id) if states_mgr else None
+    raw_state_str = str(getattr(num_state, "state", "") or "").strip().lower() if num_state else ""
+    if not num_state or raw_state_str in ("unavailable", "unknown", "none", ""):
+        mark_ext_temp_availability(domain_data, number_id, available=False)
+        return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
+
+    climate_state = states_mgr.get(target_climate_id) if (states_mgr and target_climate_id) else None
+    if target_climate_id is not None:
+        raw_clim_str = str(getattr(climate_state, "state", "") or "").strip().lower() if climate_state else ""
+        if not climate_state or raw_clim_str in ("unavailable", "unknown", "none", ""):
+            mark_ext_temp_availability(domain_data, number_id, available=False)
+            return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
+
+    attrs = getattr(num_state, "attributes", None) or {}
+    desired_val = round(raw_val, 1)
+    try:
+        min_attr = attrs.get("min")
+        if min_attr is not None:
+            f_min = float(min_attr)
+            if not math.isnan(f_min) and not math.isinf(f_min):
+                desired_val = max(f_min, desired_val)
+    except (ValueError, TypeError):
+        pass
+    try:
+        max_attr = attrs.get("max")
+        if max_attr is not None:
+            f_max = float(max_attr)
+            if not math.isnan(f_max) and not math.isinf(f_max):
+                desired_val = min(f_max, desired_val)
+    except (ValueError, TypeError):
+        pass
+    desired_round = round(desired_val, 1)
+
+    lock = _get_trv_lock(domain_data, lock_id)
+    async with lock:
+        mark_ext_temp_availability(domain_data, number_id, available=True)
+        now_m = time_mod.monotonic() if now_mono is None else float(now_mono)
+        cur_dt = _current_utc_now(now_dt)
+        st = get_trv_ext_temp_dispatch_state(domain_data, number_id)
+        st["climate_entity"] = target_climate_id
+
+        prev_target = st.get("target_temp")
+        if prev_target is not None and abs(float(prev_target) - desired_round) >= 0.05:
+            _reset_ext_temp_tracking(st, desired_round)
+        else:
+            st["target_temp"] = desired_round
+
+        use_climate_check = target_climate_id is not None
+        cur_round = _read_ext_temp_current_round(
+            climate_state,
+            num_state,
+            use_climate=use_climate_check,
+        )
+        value_differs = (cur_round is None) or (cur_round != desired_round)
+
+        if not value_differs and (st.get("awaiting_confirm") or int(st.get("retry_count", 0) or 0) > 0):
+            st["awaiting_confirm"] = False
+            st["last_success_ts"] = now_m
+            st["last_success_iso"] = cur_dt.isoformat() if isinstance(cur_dt, datetime) else None
+            st["retry_count"] = 0
+            st["next_retry_at"] = None
+            st["max_retries_reached"] = False
+            st["last_error"] = None
+            next_hb_at = now_m + float(heartbeat_seconds)
+            st["next_heartbeat_at"] = next_hb_at
+            if target_climate_id:
+                log.debug(
+                    "Externe Temperatur [%s]: Thermostat '%s' bestätigt %.1f °C (current_temperature=%.1f °C)",
+                    entry_name,
+                    target_climate_id,
+                    desired_round,
+                    cur_round,
+                )
+            return {
+                "sent": False,
+                "ok": True,
+                "error": False,
+                "throttled": False,
+                "confirmed": True,
+                "retry_at": None,
+                "next_heartbeat_at": next_hb_at,
+            }
+
+        last_success_ts = st.get("last_success_ts")
+        if last_success_ts is not None:
+            age_sec = max(0.0, now_m - float(last_success_ts))
+            needs_heartbeat = age_sec >= float(heartbeat_seconds)
+            next_hb_at = now_m if needs_heartbeat else (float(last_success_ts) + float(heartbeat_seconds))
+        else:
+            state_age = _compute_state_age_seconds(num_state, cur_dt)
+            if state_age is not None:
+                needs_heartbeat = state_age >= float(heartbeat_seconds)
+                next_hb_at = (
+                    now_m
+                    if needs_heartbeat
+                    else (now_m + max(1.0, float(heartbeat_seconds) - state_age))
+                )
+            else:
+                needs_heartbeat = False
+                if not value_differs:
+                    st["last_success_ts"] = now_m
+                    st["last_success_iso"] = cur_dt.isoformat() if isinstance(cur_dt, datetime) else None
+                next_hb_at = now_m + float(heartbeat_seconds)
+        st["next_heartbeat_at"] = next_hb_at
+
+        if not value_differs and not needs_heartbeat:
+            st["awaiting_confirm"] = False
+            st["retry_count"] = 0
+            st["next_retry_at"] = None
+            st["max_retries_reached"] = False
+            return {
+                "sent": False,
+                "ok": True,
+                "error": False,
+                "throttled": False,
+                "confirmed": True,
+                "retry_at": None,
+                "next_heartbeat_at": next_hb_at,
+            }
+
+        if st.get("max_retries_reached"):
+            return {"sent": False, "ok": False, "error": False, "throttled": True, "retry_at": None}
+
+        next_retry = st.get("next_retry_at")
+        if next_retry is not None and now_m < float(next_retry):
+            return {
+                "sent": False,
+                "ok": False,
+                "error": False,
+                "throttled": True,
+                "retry_at": float(next_retry),
+                "next_heartbeat_at": next_hb_at,
+            }
+
+        last_ts = st.get("last_sent_ts")
+        if last_ts is not None and (now_m - float(last_ts)) < TRV_SAME_COMMAND_COOLDOWN_SECONDS:
+            retry_at = float(last_ts) + TRV_SAME_COMMAND_COOLDOWN_SECONDS
+            return {
+                "sent": False,
+                "ok": value_differs,
+                "error": False,
+                "throttled": True,
+                "retry_at": retry_at,
+                "next_heartbeat_at": next_hb_at,
+            }
+
+        is_retry_unconfirmed = (last_ts is not None) and value_differs
+        if value_differs:
+            if target_climate_id:
+                log.info(
+                    "Externe Temperatur [%s]: Sende %.1f °C an '%s' (Thermostat '%s' current_temperature: %s °C)",
+                    entry_name,
+                    desired_round,
+                    number_id,
+                    target_climate_id,
+                    f"{cur_round:.1f}" if cur_round is not None else "unbekannt",
+                )
+            else:
+                log.info(
+                    "Externe Temperatur [%s]: Sende %.1f °C an '%s' (bisher: %s °C)",
+                    entry_name,
+                    desired_round,
+                    number_id,
+                    f"{cur_round:.1f}" if cur_round is not None else getattr(num_state, "state", None),
+                )
+        else:
+            log.info(
+                "Externe Temperatur [%s]: Sende 45-Min-Heartbeat %.1f °C an '%s'",
+                entry_name,
+                desired_round,
+                number_id,
+            )
+
+        try:
+            await _async_execute_number_service(hass, number_id, desired_round)
+        except Exception as err:
+            fail_count = int(st.get("retry_count", 0) or 0) + 1
+            st["retry_count"] = fail_count
+            st["last_sent_ts"] = now_m
+            st["awaiting_confirm"] = False
+            st["last_error"] = str(err)
+            st["last_error_ts"] = now_m
+            delay = _compute_backoff_delay(fail_count)
+            next_at = now_m + delay
+            st["next_retry_at"] = next_at
+            if fail_count >= TRV_MAX_CONSECUTIVE_FAILURES:
+                st["max_retries_reached"] = True
+                log.error(
+                    "Fehler beim Senden der externen Temperatur %.1f °C an '%s' [%s]: nach %d Fehlversuchen pausiert (%s)",
+                    desired_round,
+                    number_id,
+                    entry_name,
+                    fail_count,
+                    err,
+                )
+            else:
+                log.error(
+                    "Fehler beim Senden der externen Temperatur %.1f °C an '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
+                    desired_round,
+                    number_id,
+                    entry_name,
+                    fail_count,
+                    TRV_MAX_CONSECUTIVE_FAILURES,
+                    int(delay),
+                    err,
+                )
+            return {
+                "sent": False,
+                "ok": False,
+                "error": True,
+                "throttled": False,
+                "retry_at": next_at,
+                "next_heartbeat_at": next_hb_at,
+            }
+
+        st["last_sent_ts"] = now_m
+        st["last_error"] = None
+        new_hb_at = now_m + float(heartbeat_seconds)
+        st["next_heartbeat_at"] = new_hb_at
+
+        post_climate_state = states_mgr.get(target_climate_id) if (states_mgr and target_climate_id) else climate_state
+        post_num_state = states_mgr.get(number_id) if states_mgr else num_state
+        post_cur_round = _read_ext_temp_current_round(
+            post_climate_state,
+            post_num_state,
+            use_climate=use_climate_check,
+        )
+        confirmed_now = (post_cur_round is not None and post_cur_round == desired_round) or (not value_differs)
+
+        if not confirmed_now:
+            st["awaiting_confirm"] = True
+            if is_retry_unconfirmed:
+                next_cnt = int(st.get("retry_count", 0) or 0) + 1
+                st["retry_count"] = next_cnt
+                delay = _compute_backoff_delay(next_cnt)
+                next_at = now_m + delay
+                st["next_retry_at"] = next_at
+                if next_cnt >= TRV_MAX_CONSECUTIVE_FAILURES - 1:
+                    st["max_retries_reached"] = True
+                    if target_climate_id:
+                        log.warning(
+                            "Externe Temperatur [%s]: Thermostat '%s' hat %.1f °C nach %d Versuchen nicht in current_temperature übernommen (aktuell: %s °C) – pausiert bis zur Änderung",
+                            entry_name,
+                            target_climate_id,
+                            desired_round,
+                            next_cnt + 1,
+                            f"{post_cur_round:.1f}" if post_cur_round is not None else "unbekannt",
+                        )
+                return {
+                    "sent": True,
+                    "ok": True,
+                    "error": False,
+                    "throttled": False,
+                    "confirmed": False,
+                    "retry_at": next_at,
+                    "next_heartbeat_at": new_hb_at,
+                }
+            next_at = now_m + TRV_SAME_COMMAND_COOLDOWN_SECONDS
+            st["next_retry_at"] = next_at
+            return {
+                "sent": True,
+                "ok": True,
+                "error": False,
+                "throttled": False,
+                "confirmed": False,
+                "retry_at": next_at,
+                "next_heartbeat_at": new_hb_at,
+            }
+
+        st["awaiting_confirm"] = False
+        st["last_success_ts"] = now_m
+        st["last_success_iso"] = cur_dt.isoformat() if isinstance(cur_dt, datetime) else None
+        st["retry_count"] = 0
+        st["max_retries_reached"] = False
+        st["next_retry_at"] = None
+        return {
+            "sent": True,
+            "ok": True,
+            "error": False,
+            "throttled": False,
+            "confirmed": True,
+            "retry_at": None,
+            "next_heartbeat_at": new_hb_at,
+        }
+
+

@@ -8,6 +8,8 @@
           "name": "Kamernaam",
           "climate_entities": "Thermostaten / Climate-entiteiten (Kamergroep)",
           "room_temp_sensor": "Kamertemperatuursensor (Optioneel - alleen voor SCS-thermiek & hysterese)",
+          "sync_external_temp_to_trv": "Externe kamertemperatuur naar thermostaten synchroniseren (incl. 45-min heartbeat)",
+          "external_temp_number_entities": "Externe temperatuurentiteiten van thermostaten (Optioneel - overschrijft auto-detectie)",
           "heating_active_sensor": "Brander- / verwarming actief sensor",
           "default_preset": "Standaard preset voor lege tijdvakken"
         }
@@ -36,7 +38,6 @@
           "enable_self_learning": "Zelflerend inschakelen",
           "fallback_heating_rate": "Standaard opwarmsnelheid (K/h)",
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
-          "hvac_off_on_target": "Tweepuntsregeling inschakelen (Thermostaat uitschakelen bij bereiken doeltemperatuur)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
           "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
@@ -86,6 +87,8 @@
         "data": {
           "climate_entities": "Thermostaten / Climate-entiteiten (Kamergroep)",
           "room_temp_sensor": "Kamertemperatuursensor (Optioneel - alleen voor SCS-thermiek & hysterese)",
+          "sync_external_temp_to_trv": "Externe kamertemperatuur naar thermostaten synchroniseren (incl. 45-min heartbeat)",
+          "external_temp_number_entities": "Externe temperatuurentiteiten van thermostaten (Optioneel - overschrijft auto-detectie)",
           "heating_active_sensor": "Brander- / verwarming actief sensor",
           "default_preset": "Standaard preset voor lege tijdvakken"
         }
@@ -114,7 +117,6 @@
           "enable_self_learning": "Zelflerend inschakelen",
           "fallback_heating_rate": "Standaard opwarmsnelheid (K/h)",
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
-          "hvac_off_on_target": "Tweepuntsregeling inschakelen (Thermostaat uitschakelen bij bereiken doeltemperatuur)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
           "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
@@ -686,9 +688,6 @@
       },
       "cooldown": {
         "name": "Vroegtijdige afkoeling"
-      },
-      "hvac_off_on_target": {
-        "name": "Uitschakelen bij doeltemperatuur"
       },
       "opportunistic_heating": {
         "name": "Opportunistisch meeverwarmen"

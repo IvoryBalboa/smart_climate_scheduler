@@ -8,6 +8,8 @@
           "name": "Nombre de la habitación",
           "climate_entities": "Termostatos / Entidades Climate (Grupo)",
           "room_temp_sensor": "Sensor de temperatura ambiente (Opcional - solo para térmica e histéresis SCS)",
+          "sync_external_temp_to_trv": "Sincronizar temperatura ambiente externa con termostatos (incl. refresco cada 45 min)",
+          "external_temp_number_entities": "Entidades de temperatura externa del termostato (Opcional - anula detección automática)",
           "heating_active_sensor": "Entidad de calefacción / quemador activo",
           "default_preset": "Modo predeterminado para franjas vacías"
         }
@@ -36,7 +38,6 @@
           "enable_self_learning": "Habilitar autoaprendizaje",
           "fallback_heating_rate": "Tasa de calentamiento por defecto (K/h)",
           "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
-          "hvac_off_on_target": "Activar control por histéresis (Apagar cuando actual >= consigna)",
           "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
           "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
@@ -86,6 +87,8 @@
         "data": {
           "climate_entities": "Termostatos / Entidades Climate (Grupo)",
           "room_temp_sensor": "Sensor de temperatura ambiente (Opcional - solo para térmica e histéresis SCS)",
+          "sync_external_temp_to_trv": "Sincronizar temperatura ambiente externa con termostatos (incl. refresco cada 45 min)",
+          "external_temp_number_entities": "Entidades de temperatura externa del termostato (Opcional - anula detección automática)",
           "heating_active_sensor": "Entidad de calefacción / quemador activo",
           "default_preset": "Modo predeterminado para franjas vacías"
         }
@@ -114,7 +117,6 @@
           "enable_self_learning": "Habilitar autoaprendizaje",
           "fallback_heating_rate": "Tasa de calentamiento por defecto (K/h)",
           "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
-          "hvac_off_on_target": "Activar control por histéresis (Apagar cuando actual >= consigna)",
           "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
           "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
@@ -686,9 +688,6 @@
       },
       "cooldown": {
         "name": "Enfriamiento anticipado"
-      },
-      "hvac_off_on_target": {
-        "name": "Apagar al alcanzar temperatura objetivo"
       },
       "opportunistic_heating": {
         "name": "Calefacción oportunista"

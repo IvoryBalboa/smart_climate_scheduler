@@ -8,6 +8,8 @@
           "name": "Nom de la pièce",
           "climate_entities": "Thermostats / Entités Climate (Groupe)",
           "room_temp_sensor": "Capteur de température ambiante (Optionnel - thermique & hystérésis SCS uniquement)",
+          "sync_external_temp_to_trv": "Synchroniser la température ambiante externe vers les thermostats (incl. maintien 45 min)",
+          "external_temp_number_entities": "Entités de température externe du thermostat (Optionnel - remplace la détection auto)",
           "heating_active_sensor": "Capteur de chauffage / brûleur actif",
           "default_preset": "Préréglage par défaut pour créneaux vides"
         }
@@ -36,7 +38,6 @@
           "enable_self_learning": "Activer l'apprentissage",
           "fallback_heating_rate": "Taux de chauffe par défaut (K/h)",
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
-          "hvac_off_on_target": "Activer la régulation tout-ou-rien (Éteindre quand temp. actuelle >= consigne)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
           "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
@@ -86,6 +87,8 @@
         "data": {
           "climate_entities": "Thermostats / Entités Climate (Groupe)",
           "room_temp_sensor": "Capteur de température ambiante (Optionnel - thermique & hystérésis SCS uniquement)",
+          "sync_external_temp_to_trv": "Synchroniser la température ambiante externe vers les thermostats (incl. maintien 45 min)",
+          "external_temp_number_entities": "Entités de température externe du thermostat (Optionnel - remplace la détection auto)",
           "heating_active_sensor": "Capteur de chauffage / brûleur actif",
           "default_preset": "Préréglage par défaut pour créneaux vides"
         }
@@ -114,7 +117,6 @@
           "enable_self_learning": "Activer l'apprentissage",
           "fallback_heating_rate": "Taux de chauffe par défaut (K/h)",
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
-          "hvac_off_on_target": "Activer la régulation tout-ou-rien (Éteindre quand temp. actuelle >= consigne)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
           "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
@@ -686,9 +688,6 @@
       },
       "cooldown": {
         "name": "Refroidissement anticipé"
-      },
-      "hvac_off_on_target": {
-        "name": "Éteindre à la température cible"
       },
       "opportunistic_heating": {
         "name": "Chauffage opportuniste"

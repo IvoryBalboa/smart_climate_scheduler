@@ -153,8 +153,6 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         domain_data = self._get_domain_data()
         domain_data["automation_enabled"] = bool(enabled)
         domain_data["climate_mode"] = climate_mode
-        if not enabled:
-            domain_data["two_point_target_reached"] = False
         if climate_mode == "off":
             domain_data["_two_point_heating_cycle"] = False
             reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=True)
@@ -494,7 +492,6 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             self._refresh_room_entities()
             return
 
-        domain_data["two_point_target_reached"] = False
         cur_t = self.native_current_temperature
         domain_data["_two_point_heating_cycle"] = bool(cur_t is None or cur_t < clamped_temp)
 

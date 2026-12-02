@@ -8,6 +8,8 @@
           "name": "Room Name",
           "climate_entities": "Thermostats / Climate Entities (Room Group)",
           "room_temp_sensor": "Room Temperature Sensor (Optional - for SCS thermics & hysteresis only)",
+          "sync_external_temp_to_trv": "Sync external room temperature to thermostats (incl. 45-min heartbeat)",
+          "external_temp_number_entities": "Thermostat external temperature entities (Optional - overrides auto-discovery)",
           "heating_active_sensor": "Burner / Heating Active Entity",
           "default_preset": "Default Preset for Empty Slots"
         }
@@ -36,7 +38,6 @@
           "enable_self_learning": "Enable Learning",
           "fallback_heating_rate": "Default Heating Rate (K/h)",
           "fallback_cooling_rate": "Default Cooling / Heat Loss Rate (K/h)",
-          "hvac_off_on_target": "Enable two-point hysteresis (Turn thermostat off when actual >= target)",
           "fallback_tolerance": "Hysteresis / Re-activation Tolerance (K)",
           "opportunistic_heating": "Enable opportunistic co-heating (Heat while actual < target when central heating is active)",
           "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)"
@@ -86,6 +87,8 @@
         "data": {
           "climate_entities": "Thermostats / Climate Entities (Room Group)",
           "room_temp_sensor": "Room Temperature Sensor (Optional - for SCS thermics & hysteresis only)",
+          "sync_external_temp_to_trv": "Sync external room temperature to thermostats (incl. 45-min heartbeat)",
+          "external_temp_number_entities": "Thermostat external temperature entities (Optional - overrides auto-discovery)",
           "heating_active_sensor": "Burner / Heating Active Entity",
           "default_preset": "Default Preset for Empty Slots"
         }
@@ -114,7 +117,6 @@
           "enable_self_learning": "Enable Learning",
           "fallback_heating_rate": "Default Heating Rate (K/h)",
           "fallback_cooling_rate": "Default Cooling / Heat Loss Rate (K/h)",
-          "hvac_off_on_target": "Enable two-point hysteresis (Turn thermostat off when actual >= target)",
           "fallback_tolerance": "Hysteresis / Re-activation Tolerance (K)",
           "opportunistic_heating": "Enable opportunistic co-heating (Heat while actual < target when central heating is active)",
           "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)"
@@ -686,9 +688,6 @@
       },
       "cooldown": {
         "name": "Early Cooldown"
-      },
-      "hvac_off_on_target": {
-        "name": "Turn off at target temperature"
       },
       "opportunistic_heating": {
         "name": "Opportunistic Heating"

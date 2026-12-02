@@ -33,7 +33,7 @@ Smart Climate Scheduler lernt fortlaufend die reale **Aufheizrate (K/h)** und **
 * **Zentrale Raum-Entität**: Für jeden Raum wird eine native `climate`-Entität mit moderner `native_*`-API (voll kompatibel mit Home Assistant 2025.1 bis 2026.12+) angelegt.
 * **3 Betriebsmodi**:
   * **Auto (`auto`)**: Vollautomatische Regelung nach aktivem Zeitplan-Profil, Vorheizen, Auskühlen, Anwesenheit und Overrides.
-  * **Heizen (`heat`)**: Dauerhafter manueller Heizbetrieb mit frei wählbarer Solltemperatur (inklusive Fensterpause und Zweipunkt-Hysterese).
+  * **Heizen (`heat`)**: Dauerhafter manueller Heizbetrieb mit frei wählbarer Solltemperatur (inklusive Fensterpause und dauerhafter Hysterese).
   * **Aus (`off`)**: Schaltet alle physischen Thermostate des Raums sicher aus und merkt sich die letzte manuelle Solltemperatur. Neu angelegte Räume starten sicherheitshalber im Modus `off`.
 * **Live-Bedarfsstatus (`hvac_action`)**: Zeigt jederzeit exakt den berechneten Soll-Zustand des Raums (`heating`, `idle` oder `off`).
 * **Intelligente manuelle Override-Automatik**: Wird am Raum-Thermostat im Modus `auto` die Temperatur oder das Preset geändert, entsteht automatisch ein temporärer Override bis zum nächsten regulären Zeitplan-Wechsel. Passende Zieltemperaturen werden automatisch einem vorhandenen Raum-Preset zugeordnet; beim Zurückstellen auf die reguläre Zeitplan-Temperatur (oder Preset `none`) endet der manuelle Override automatisch.
@@ -50,9 +50,9 @@ Smart Climate Scheduler lernt fortlaufend die reale **Aufheizrate (K/h)** und **
 * **Wetter- & Vorhersage-Integration**: Nutzt wahlweise einen dedizierten Außentemperatursensor (Vorrang) oder eine `weather.*`-Entität. Optional (`use_weather_forecast_for_preheat`) wird der stündliche Durchschnitt aus der Wettervorhersage für bevorstehende Vorheiz-Fenster herangezogen.
 * **Persistente Lern- & Thermik-Zustände**: Laufende Heizsessions, Vorheiz-Latches und aktive Overrides überstehen Home-Assistant-Neustarts.
 
-### 4. Zweipunkt-Hysterese, opportunistisches Mitheizen & lernender Ventil-Kickstart
-* **Zweipunkt-Regelung (`hvac_off_on_target`)**: Schaltet Thermostate bei Erreichen der Zieltemperatur ab und startet erst wieder, wenn die Raumtemperatur um die konfigurierte **Hysterese (`fallback_tolerance`, Standard `0,3 K`)** darunter fällt.
-* **Opportunistisches Mitheizen (`opportunistic_heating`)**: Ist ein optionaler zentraler Brenner-/Heizung-Aktiv-Sensor (`heating_active_sensor`) aktiv und liegt die Raumtemperatur innerhalb des Totbands `[Soll − Hysterese, Soll)`, heizt der Raum effizient mit, solange bereits Systemwärme bereitsteht.
+### 4. Raum-Hysterese, opportunistisches Mitheizen & lernender Ventil-Kickstart
+* **Immer aktive Raum-Hysterese (`fallback_tolerance`, Standard `0,3 K`)**: Im Zeitplanmodus bleibt das Raumthermostat (`climate.<raum>`) beim Abkühlen auf `idle`, bis `Ist <= Soll − Toleranz` erreicht ist, und schaltet dann auf `heating`, bis `Ist >= Soll` erreicht ist (`idle`). Die physischen Thermostate bleiben dabei durchgängig im Heizmodus und werden nur bei offener Fensterpause oder manuellem Raummodus `off` ausgeschaltet.
+* **Opportunistisches Mitheizen (`opportunistic_heating`)**: Ist ein optionaler zentraler Brenner-/Heizung-Aktiv-Sensor (`heating_active_sensor`) aktiv und liegt die Raumtemperatur im Zwischenbereich `(Soll − Toleranz, Soll)`, springt das Raumthermostat direkt auf `heating` und nutzt systembereite Wärme effizient mit.
 * **Lernender Pro-Ventil-Kickstart (`kickstart_boost`)**:
   * Überwindet geschlossene oder träge Thermostatventile durch eine gezielte, temporäre Sollwert-Anhebung pro physischem Thermostat.
   * Bei Einstellung **`0,0 K`** startet der **automatische Lern-Kickstart**: Bleibt ein Ventil trotz Heizbedarf geschlossen, erhöht SCS den temporären Boost alle `60 s` um **`+0,1 K`** (bis maximal **`+3,0 K`**), speichert den erfolgreichen Öffnungs- sowie Halte-Offset dauerhaft pro Thermostat und prüft nach **`3` stabilen Zyklen** automatisch, ob ein kleinerer Boost ausreicht (Downward Probe).
@@ -128,7 +128,7 @@ Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen → Sm
 
 1. **Raum & Geräte (1/4)**: Raumname, ein oder mehrere Thermostate (`climate.*`), optionaler externer Raumtemperatursensor (`sensor` mit `device_class=temperature`), optionaler Brenner-/Heizung-Aktiv-Sensor sowie Standard-Preset für Zeitplan-Lücken.
 2. **Fenster & Türen (2/4)**: Optionale Fenster-/Türkontakte (`binary_sensor` mit `device_class=window` oder `door`), Heizpause an/aus sowie getrennte Minuten-Verzögerungen beim Öffnen (Standard `1 Min`) und Schließen (Standard `2 Min`).
-3. **Thermik, Wetter & Regelung (3/4)**: Außentemperatursensor / Wetter-Entität, Wettervorhersage für Vorheizen, Vorheiz-/Auskühl-Parameter & Maximalzeiten, adaptives Lernen, Fallback-Raten, Zweipunkt-Regelung (`hvac_off_on_target`), Hysterese (`0,3 K`), opportunistisches Mitheizen und Kickstarter-Boost (`0,0 K` = Auto-Lernen).
+3. **Thermik, Wetter & Regelung (3/4)**: Außentemperatursensor / Wetter-Entität, Wettervorhersage für Vorheizen, Vorheiz-/Auskühl-Parameter & Maximalzeiten, adaptives Lernen, Fallback-Raten, Hysterese (`0,3 K`), opportunistisches Mitheizen und Kickstarter-Boost (`0,0 K` = Auto-Lernen).
 4. **Anwesenheit & Diagnose (4/4)**: Home-Zone, optionale Anfahrts-/Nahzone, GPS-Distanzschwelle (`0,5 km`), Presets für Nahbereich & Abwesenheit, *Vorheizen trotz Abwesenheit*, Anomalie-Wächter inkl. Warnschwelle (Standard `45 Min`) sowie optionaler Diagnose-Sensor.
 
 Alle Einstellungen, Zeitpläne, Profile und eigenen Presets lassen sich jederzeit über **Konfigurieren** (Options-Flow) anpassen – Profil- und Zeitplan-Änderungen über die Lovelace-Karten greifen sofort ohne Integrations-Reload.
@@ -186,8 +186,7 @@ Die Entity-IDs werden automatisch anhand der eingestellten Home-Assistant-Sprach
 | `switch.<raum>_adaptives_lernen` (`_self_learning`) | Switch | Schaltet das adaptive Lernen ein/aus | Konfiguration |
 | `switch.<raum>_vorheizen` (`_preheat`) | Switch | Schaltet das Vorheizen global für den Raum ein/aus | Konfiguration |
 | `switch.<raum>_auskuehlen` (`_cooldown`) | Switch | Schaltet das vorzeitige Auskühlen global für den Raum ein/aus | Konfiguration |
-| `switch.<raum>_abschaltung_bei_zieltemperatur` (`_hvac_off_on_target`) | Switch | Schaltet die Zweipunkt-Regelung (Hysterese) ein/aus | Konfiguration |
-| `switch.<raum>_opportunistisches_mitheizen` (`_opportunistic_heating`) | Switch | Schaltet opportunistisches Mitheizen im Totband bei aktivem Brenner ein/aus | Konfiguration |
+| `switch.<raum>_opportunistisches_mitheizen` (`_opportunistic_heating`) | Switch | Schaltet opportunistisches Mitheizen im Zwischenbereich bei aktivem Brenner ein/aus | Konfiguration |
 | `switch.<raum>_wettervorhersage_vorheizen` (`_weather_forecast_preheat`) | Switch | Nutzt stündliche Wettervorhersage statt aktuellem Einzelwert fürs Vorheizen | Konfiguration |
 | `switch.<raum>_vorheizen_bei_abwesenheit` (`_preheat_ignores_away`) | Switch | Erlaubt Vorheizen auf geplante Slots auch während Abwesenheit | Konfiguration |
 

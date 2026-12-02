@@ -13,14 +13,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     CONF_COOLDOWN_ENABLED,
     CONF_ENABLE_SELF_LEARNING,
-    CONF_HVAC_OFF_ON_TARGET,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_PREHEAT_ENABLED,
     CONF_PREHEAT_IGNORES_AWAY,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_COOLDOWN_ENABLED,
     DEFAULT_ENABLE_SELF_LEARNING,
-    DEFAULT_HVAC_OFF_ON_TARGET,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_PREHEAT_ENABLED,
     DEFAULT_PREHEAT_IGNORES_AWAY,
@@ -76,15 +74,6 @@ async def async_setup_entry(
             slug_suffix="cooldown",
             default_value=DEFAULT_COOLDOWN_ENABLED,
             icon="mdi:snowflake",
-        ),
-        SmartClimateSchedulerOptionSwitch(
-            hass,
-            config_entry,
-            option_key=CONF_HVAC_OFF_ON_TARGET,
-            translation_key="hvac_off_on_target",
-            slug_suffix="hvac_off_on_target",
-            default_value=DEFAULT_HVAC_OFF_ON_TARGET,
-            icon="mdi:power-standby",
         ),
         SmartClimateSchedulerOptionSwitch(
             hass,
@@ -203,8 +192,8 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
         if self._option_key == CONF_OPPORTUNISTIC_HEATING and not target_state:
             reset_opportunistic_kickstart(domain_data)
 
-        # Bei Hysterese / Opportunistischem Mitheizen direkt Zeitplan anwenden falls Automatik aktiv
-        if self._option_key in (CONF_HVAC_OFF_ON_TARGET, CONF_OPPORTUNISTIC_HEATING):
+        # Bei Opportunistischem Mitheizen direkt Zeitplan anwenden falls Automatik aktiv
+        if self._option_key == CONF_OPPORTUNISTIC_HEATING:
             apply_fn = domain_data.get("async_apply_schedule")
             if callable(apply_fn):
                 await apply_fn()

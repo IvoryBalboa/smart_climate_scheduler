@@ -21,12 +21,13 @@ from .const import (
     CONF_DEFAULT_PRESET,
     CONF_ENABLE_DEBUG_SENSOR,
     CONF_ENABLE_SELF_LEARNING,
+    CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
     CONF_FALLBACK_TOLERANCE,
     CONF_HEATING_ACTIVE_SENSOR,
-    CONF_HVAC_OFF_ON_TARGET,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_PREHEAT_ENABLED,
     CONF_ROOM_TEMP_SENSOR,
+    CONF_SYNC_EXTERNAL_TEMP_TO_TRV,
     CONF_WINDOW_CLOSE_DELAY_MINUTES,
     CONF_WINDOW_OPEN_DELAY_MINUTES,
     CONF_WINDOW_PAUSE_ENABLED,
@@ -40,9 +41,9 @@ from .const import (
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_PRESET,
     DEFAULT_FALLBACK_TOLERANCE,
-    DEFAULT_HVAC_OFF_ON_TARGET,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_PREHEAT_ENABLED,
+    DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
     DEFAULT_WINDOW_CLOSE_DELAY_MINUTES,
     DEFAULT_WINDOW_OPEN_DELAY_MINUTES,
     DEFAULT_WINDOW_PAUSE_ENABLED,
@@ -317,15 +318,6 @@ ENTITY_SLUG_SUFFIXES: dict[str, dict[str, str]] = {
         "nl": "afkoelen",
         "pl": "ochladzanie",
     },
-    "hvac_off_on_target": {
-        "de": "abschaltung_bei_zieltemperatur",
-        "en": "turn_off_at_target",
-        "es": "apagar_en_temperatura_objetivo",
-        "fr": "arret_temperature_cible",
-        "it": "spegni_alla_temperatura_desiderata",
-        "nl": "uitschakelen_bij_doeltemperatuur",
-        "pl": "wylacz_przy_temp_docelowej",
-    },
     "opportunistic_heating": {
         "de": "opportunistisches_mitheizen",
         "en": "opportunistic_heating",
@@ -455,7 +447,6 @@ ENTITY_SLUG_KEY_ALIASES: dict[str, str] = {
     "adaptives_lernen": "self_learning",
     "vorheizen": "preheat",
     "auskuehlen": "cooldown",
-    "abschaltung_bei_zieltemperatur": "hvac_off_on_target",
     "opportunistisches_mitheizen": "opportunistic_heating",
     "wettervorhersage_vorheizen": "weather_forecast_preheat",
     "zeitplan": "schedule",
@@ -682,12 +673,6 @@ def compute_room_desired_heating_state(
     options = (getattr(config_entry, "options", None) or {}) if config_entry else {}
     data = (getattr(config_entry, "data", None) or {}) if config_entry else {}
 
-    hvac_off_on_target = bool(
-        options.get(
-            CONF_HVAC_OFF_ON_TARGET,
-            data.get(CONF_HVAC_OFF_ON_TARGET, DEFAULT_HVAC_OFF_ON_TARGET),
-        )
-    )
     tolerance = max(
         0.0,
         safe_float(
@@ -771,31 +756,35 @@ def compute_room_desired_heating_state(
         1,
     )
 
+    rounded_current_temp = (
+        round(float(resolved_current_temp), 1)
+        if resolved_current_temp is not None
+        else None
+    )
+    switch_on_threshold = round(base_target_temp - tolerance, 2)
+
     is_opp_deadband = False
     heating_cycle = bool(domain_data.get("_two_point_heating_cycle", False))
 
     if climate_mode == "off" or window_paused:
         desired_hvac_action = "off"
         heating_cycle = False
-    elif resolved_current_temp is None:
-        if climate_mode == "heat" or not hvac_off_on_target:
+    elif rounded_current_temp is None:
+        if climate_mode == "heat":
             desired_hvac_action = "heating"
         else:
             desired_hvac_action = "heating" if heating_thermostats else "idle"
-    elif resolved_current_temp >= base_target_temp:
+    elif rounded_current_temp >= base_target_temp:
         desired_hvac_action = "idle"
         heating_cycle = False
     elif climate_mode == "heat":
         desired_hvac_action = "heating"
         heating_cycle = True
-    elif not hvac_off_on_target:
-        desired_hvac_action = "heating"
-        heating_cycle = True
-    elif resolved_current_temp < (base_target_temp - tolerance):
+    elif rounded_current_temp <= switch_on_threshold:
         desired_hvac_action = "heating"
         heating_cycle = True
     else:
-        # Totband [target - tolerance, target) bei aktiver Zweipunkt-Regelung
+        # Zwischenbereich (Soll - Toleranz, Soll) bei dauerhaft aktiver Hysterese
         is_opp_deadband = bool(opportunistic_heating and is_heating_active)
         if is_opp_deadband or heating_cycle:
             desired_hvac_action = "heating"
@@ -805,7 +794,7 @@ def compute_room_desired_heating_state(
     return {
         "climate_mode": climate_mode,
         "target_temp": base_target_temp,
-        "current_temp": round(float(resolved_current_temp), 1) if resolved_current_temp is not None else None,
+        "current_temp": rounded_current_temp,
         "room_temp_source": room_temp_source,
         "window_open": effective_win_open,
         "window_paused": window_paused,
@@ -814,7 +803,6 @@ def compute_room_desired_heating_state(
         "desired_heating": desired_hvac_action == "heating",
         "heating_cycle": heating_cycle,
         "is_opp_deadband": is_opp_deadband,
-        "hvac_off_on_target": hvac_off_on_target,
         "tolerance": tolerance,
         "opportunistic_heating": opportunistic_heating,
         "is_heating_active": is_heating_active,
@@ -1975,6 +1963,17 @@ async def async_sync_entity_registry_disabled(hass: Any, config_entry: Any) -> N
             )
         )
         _sync_entity("sensor", f"{config_entry.entry_id}_debug", debug_on)
+
+        # 6. Veralteten Schalter "Abschaltung bei Zieltemperatur" rückstandsfrei aus der Entity Registry entfernen
+        old_target_off_id = ent_reg.async_get_entity_id(
+            "switch", DOMAIN, f"{config_entry.entry_id}_hvac_off_on_target"
+        )
+        if old_target_off_id and hasattr(ent_reg, "async_remove"):
+            ent_reg.async_remove(old_target_off_id)
+            _LOGGER.info(
+                "Veralteter Schalter '%s' wurde aus der Entity Registry entfernt.",
+                old_target_off_id,
+            )
     except Exception as err:
         _LOGGER.debug("Fehler beim Synchronisieren der Entity-Registry Deaktivierung: %s", err)
 
@@ -2110,6 +2109,224 @@ def resolve_entry_entity_id(
     if not loc_suffix:
         return f"{entity_domain}.{slug}"
     return f"{entity_domain}.{slug}_{loc_suffix}"
+
+
+_EXT_TEMP_MATCH_RE = re.compile(
+    r"(external.*temp|externe.*temp|ext.*temp|remote.*temp)",
+    re.IGNORECASE,
+)
+_EXT_TEMP_EXCLUDE_RE = re.compile(r"(calibrat|offset)", re.IGNORECASE)
+
+
+def get_sync_external_temp_config(config_entry: Any) -> tuple[bool, list[str]]:
+    """Liest Aktivierung und optionale manuelle Number-Entitäten für die externe Temperatur-Synchronisation."""
+    if not config_entry:
+        return DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV, []
+    options = getattr(config_entry, "options", None) or {}
+    data = getattr(config_entry, "data", None) or {}
+
+    raw_enabled = options.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV)
+    if raw_enabled is None:
+        raw_enabled = data.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV, DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV)
+    enabled = bool(raw_enabled)
+
+    raw_manual = options.get(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES)
+    if raw_manual is None:
+        raw_manual = data.get(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES)
+
+    manual_list: list[str] = []
+    seen: set[str] = set()
+    if isinstance(raw_manual, (list, tuple, set)):
+        items = raw_manual
+    elif isinstance(raw_manual, str) and raw_manual.strip():
+        items = [p.strip() for p in raw_manual.split(",")]
+    else:
+        items = []
+    for item in items:
+        if isinstance(item, str):
+            ent_id = item.strip()
+            if ent_id and ent_id not in seen:
+                seen.add(ent_id)
+                manual_list.append(ent_id)
+
+    return enabled, manual_list
+
+
+def _score_external_temp_number_candidate(hass: Any, reg_entry: Any) -> int | None:
+    """Bewertet einen Entity-Registry-Eintrag als externe Temperatur-Number-Entität (höher = besser)."""
+    ent_id = str(getattr(reg_entry, "entity_id", "") or "").strip()
+    if not ent_id:
+        return None
+    domain = str(getattr(reg_entry, "domain", "") or "").strip().lower()
+    if not domain and "." in ent_id:
+        domain = ent_id.split(".", 1)[0].lower()
+    if domain != "number":
+        return None
+    if getattr(reg_entry, "disabled_by", None) is not None:
+        return None
+
+    tkey = str(getattr(reg_entry, "translation_key", "") or "")
+    orig_name = str(getattr(reg_entry, "original_name", "") or "")
+    custom_name = str(getattr(reg_entry, "name", "") or "")
+    friendly_name = ""
+    states_mgr = getattr(hass, "states", None) if hass else None
+    if states_mgr:
+        st_obj = states_mgr.get(ent_id)
+        if st_obj:
+            friendly_name = str((getattr(st_obj, "attributes", None) or {}).get("friendly_name") or "")
+
+    id_and_key = f"{ent_id} {tkey}"
+    full_text = f"{ent_id} {tkey} {orig_name} {custom_name} {friendly_name}"
+    if _EXT_TEMP_EXCLUDE_RE.search(id_and_key) or _EXT_TEMP_EXCLUDE_RE.search(orig_name):
+        return None
+    if not _EXT_TEMP_MATCH_RE.search(full_text):
+        return None
+
+    low_id = ent_id.lower()
+    low_key = tkey.lower()
+    if "external_temperature" in low_id or "external_temperature" in low_key:
+        return 100
+    if re.search(r"external.*temp|externe.*temp", id_and_key, re.IGNORECASE):
+        return 80
+    if re.search(r"external.*temp|externe.*temp", full_text, re.IGNORECASE):
+        return 60
+    return 40
+
+
+def resolve_external_temp_number_targets(
+    hass: Any,
+    config_entry: Any,
+    climate_entities: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Löst pro Thermostat die Ziel-Number-Entität auf (manuelle Überschreibung vor Auto-Erkennung)."""
+    enabled, manual_entities = get_sync_external_temp_config(config_entry)
+    if not enabled:
+        return []
+
+    climates = climate_entities if climate_entities is not None else get_climate_entities(config_entry)
+
+    ent_reg = None
+    if hass:
+        try:
+            from homeassistant.helpers import entity_registry as er
+
+            ent_reg = er.async_get(hass)
+        except Exception:
+            ent_reg = None
+
+    def _get_device_id(entity_id: str) -> str | None:
+        if not ent_reg or not entity_id:
+            return None
+        try:
+            if hasattr(ent_reg, "async_get"):
+                reg_e = ent_reg.async_get(entity_id)
+                if reg_e is not None:
+                    dev_id = getattr(reg_e, "device_id", None)
+                    if isinstance(dev_id, str) and dev_id:
+                        return dev_id
+        except Exception:
+            pass
+        return None
+
+    def _get_device_entries(device_id: str) -> list[Any]:
+        if not ent_reg or not device_id:
+            return []
+        try:
+            from homeassistant.helpers import entity_registry as er
+
+            if hasattr(er, "async_entries_for_device"):
+                res = er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=False)
+                if isinstance(res, (list, tuple, set)):
+                    return list(res)
+        except Exception:
+            pass
+        try:
+            entities_map = getattr(ent_reg, "entities", None)
+            if isinstance(entities_map, dict):
+                return [
+                    entry
+                    for entry in entities_map.values()
+                    if getattr(entry, "device_id", None) == device_id
+                ]
+        except Exception:
+            pass
+        return []
+
+    manual_by_device: dict[str, list[str]] = {}
+    unassigned_manual: list[str] = []
+    for m_id in manual_entities:
+        m_dev = _get_device_id(m_id)
+        if m_dev:
+            manual_by_device.setdefault(m_dev, []).append(m_id)
+        else:
+            unassigned_manual.append(m_id)
+
+    targets: list[dict[str, Any]] = []
+    seen_numbers: set[str] = set()
+    used_manual: set[str] = set()
+
+    def _add_target(number_id: str, lock_id: str, climate_id: str | None, source: str) -> None:
+        if not number_id or number_id in seen_numbers:
+            return
+        seen_numbers.add(number_id)
+        targets.append(
+            {
+                "number_entity": number_id,
+                "lock_id": lock_id,
+                "climate_entity": climate_id,
+                "source": source,
+            }
+        )
+
+    for cl_id in climates:
+        cl_dev = _get_device_id(cl_id)
+        dev_manuals = manual_by_device.get(cl_dev, []) if cl_dev else []
+        if dev_manuals:
+            for m_id in dev_manuals:
+                _add_target(m_id, cl_id, cl_id, "manual")
+                used_manual.add(m_id)
+            continue
+
+        # Bei genau einem Thermostat im Raum und explizit ohne Device-Zuordnung hinterlegten Entitäten
+        # werden diese diesem Thermostat zugeordnet (überschreibt Auto-Erkennung).
+        if len(climates) == 1 and manual_entities:
+            for m_id in manual_entities:
+                _add_target(m_id, cl_id, cl_id, "manual")
+                used_manual.add(m_id)
+            continue
+
+        # Auto-Erkennung auf demselben Gerät wie das physische Thermostat
+        best_candidate: tuple[int, str] | None = None
+        if cl_dev:
+            for reg_entry in _get_device_entries(cl_dev):
+                score = _score_external_temp_number_candidate(hass, reg_entry)
+                if score is None:
+                    continue
+                cand_id = str(getattr(reg_entry, "entity_id", "") or "").strip()
+                if not cand_id:
+                    continue
+                if best_candidate is None or score > best_candidate[0]:
+                    best_candidate = (score, cand_id)
+        if best_candidate is not None:
+            _add_target(best_candidate[1], cl_id, cl_id, "auto")
+
+    # Weitere manuell angegebene Entitäten (z. B. anderer Gerätetreiber oder Mehr-TRV ohne Device-Link)
+    dev_to_climate: dict[str, str] = {}
+    for cl_id in climates:
+        cl_dev = _get_device_id(cl_id)
+        if cl_dev and cl_dev not in dev_to_climate:
+            dev_to_climate[cl_dev] = cl_id
+
+    for m_id in manual_entities:
+        if m_id in used_manual:
+            continue
+        m_dev = _get_device_id(m_id)
+        matched_cl = dev_to_climate.get(m_dev) if m_dev else (climates[0] if len(climates) == 1 else None)
+        lock_key = matched_cl or f"number:{m_id}"
+        _add_target(m_id, lock_key, matched_cl, "manual")
+
+    return targets
+
 
 
 

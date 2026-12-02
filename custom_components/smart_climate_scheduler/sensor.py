@@ -57,6 +57,7 @@ from .helpers import (
     get_raw_window_open,
     get_room_current_temperature,
     get_room_temp_sensor,
+    get_sync_external_temp_config,
     get_target_hvac_mode,
     get_trv_kickstart_profile,
     get_window_delays,
@@ -69,6 +70,7 @@ from .helpers import (
     register_startup_grace_callback,
     reset_opportunistic_kickstart,
     resolve_entry_entity_id,
+    resolve_external_temp_number_targets,
     safe_float as _safe_float,
     unregister_startup_grace_callback,
 )
@@ -80,7 +82,6 @@ from .const import (
     CONF_ENABLE_SELF_LEARNING,
     CONF_FALLBACK_HEATING_RATE,
     CONF_FALLBACK_COOLING_RATE,
-    CONF_HVAC_OFF_ON_TARGET,
     CONF_FALLBACK_TOLERANCE,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_KICKSTART_BOOST,
@@ -88,7 +89,6 @@ from .const import (
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
-    DEFAULT_HVAC_OFF_ON_TARGET,
     DEFAULT_FALLBACK_TOLERANCE,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_KICKSTART_BOOST,
@@ -102,13 +102,18 @@ from .const import (
     KICKSTART_STEP_INCREMENT,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
+    TRV_EXTERNAL_TEMP_MAX_VALUE,
+    TRV_EXTERNAL_TEMP_MIN_VALUE,
 )
 from .trv_dispatch import (
+    async_dispatch_trv_external_temperature,
     async_dispatch_trv_hvac_mode,
     async_dispatch_trv_temperature,
+    clear_trv_ext_temp_timer,
     clear_trv_retry_timer,
     confirm_trv_mode_synced,
     confirm_trv_temp_synced,
+    get_next_ext_temp_wakeup_delay,
     get_next_trv_retry_at,
     is_trv_in_error_or_backoff,
     mark_trv_availability,
@@ -182,6 +187,89 @@ def _check_heating_active_sensor_status(
         domain_data.pop("_last_burner_debug_missing", None)
 
 
+async def async_sync_external_temperature_to_trvs(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    domain_data: dict[str, Any] | None = None,
+    *,
+    schedule_ext_temp_fn: Any = None,
+) -> None:
+    """Synchronisiert den externen Raumsensor auf 0,1 °C genau (inkl. 45-Min-Heartbeat) an TRV-Number-Entitäten."""
+    if not hass or not config_entry:
+        return
+    if domain_data is None:
+        domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
+    if is_hass_starting(hass):
+        return
+
+    enabled, _ = get_sync_external_temp_config(config_entry)
+    if not enabled:
+        clear_trv_ext_temp_timer(domain_data)
+        return
+
+    room_temp_sensor = get_room_temp_sensor(config_entry)
+    if not room_temp_sensor:
+        clear_trv_ext_temp_timer(domain_data)
+        return
+
+    states_mgr = getattr(hass, "states", None)
+    sensor_st = states_mgr.get(room_temp_sensor) if states_mgr else None
+    raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
+    if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
+        clear_trv_ext_temp_timer(domain_data)
+        return
+
+    try:
+        room_temp_val = float(raw_sensor)
+    except (ValueError, TypeError):
+        return
+    if math.isnan(room_temp_val) or math.isinf(room_temp_val):
+        return
+    if room_temp_val < TRV_EXTERNAL_TEMP_MIN_VALUE or room_temp_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
+        return
+
+    climate_entities = get_climate_entities(config_entry)
+    if not climate_entities:
+        legacy_single = (
+            config_entry.options.get(CONF_CLIMATE_ENTITY)
+            or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
+        )
+        if isinstance(legacy_single, str) and legacy_single.strip():
+            climate_entities = [legacy_single.strip()]
+
+    targets = resolve_external_temp_number_targets(hass, config_entry, climate_entities)
+    if not targets:
+        clear_trv_ext_temp_timer(domain_data)
+        return
+
+    entry_name = getattr(config_entry, "title", None) or config_entry.entry_id
+    now_mono = time_mod.monotonic()
+    now_dt = dt_util.utcnow()
+    for target in targets:
+        await async_dispatch_trv_external_temperature(
+            hass,
+            entry_name,
+            domain_data,
+            target["lock_id"],
+            target["number_entity"],
+            room_temp_val,
+            climate_id=target.get("climate_entity"),
+            now_mono=now_mono,
+            now_dt=now_dt,
+            logger=_LOGGER,
+        )
+
+    delay_sec = get_next_ext_temp_wakeup_delay(
+        domain_data,
+        [t["number_entity"] for t in targets],
+        now_mono=now_mono,
+    )
+    if delay_sec is not None and callable(schedule_ext_temp_fn):
+        schedule_ext_temp_fn(max(1.0, delay_sec))
+    else:
+        clear_trv_ext_temp_timer(domain_data)
+
+
 async def async_apply_schedule_to_climate(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -191,8 +279,9 @@ async def async_apply_schedule_to_climate(
     schedule_window_fn: Any = None,
     schedule_kickstart_fn: Any = None,
     schedule_retry_fn: Any = None,
+    schedule_ext_temp_fn: Any = None,
 ) -> None:
-    """Universelle Direkttemperatur-Steuerung, Gruppensteuerung, Fenster-Entprellung, Zweipunkt-Regelung & Kickstarter."""
+    """Universelle Direkttemperatur-Steuerung, Gruppensteuerung, Fenster-Entprellung, Hysterese & Kickstarter."""
     if not hass or not config_entry:
         return
     if domain_data is None:
@@ -208,6 +297,13 @@ async def async_apply_schedule_to_climate(
             )
         return
     domain_data.pop("_startup_apply_deferred_logged", None)
+
+    await async_sync_external_temperature_to_trvs(
+        hass,
+        config_entry,
+        domain_data,
+        schedule_ext_temp_fn=schedule_ext_temp_fn,
+    )
 
     is_auto = bool(domain_data.get("automation_enabled", False))
     is_manual_heat = (
@@ -306,7 +402,6 @@ async def async_apply_schedule_to_climate(
     target_preset = state_snap["preset"]
     desired_hvac_action = state_snap["desired_hvac_action"]
     is_opp_deadband = bool(state_snap["is_opp_deadband"])
-    hvac_off_on_target = bool(state_snap["hvac_off_on_target"])
     tolerance = float(state_snap["tolerance"])
     domain_data["_two_point_heating_cycle"] = bool(state_snap["heating_cycle"])
 
@@ -548,21 +643,17 @@ async def async_apply_schedule_to_climate(
         domain_data["opportunistic_kickstart_done"] = False
         domain_data["opportunistic_kickstart_target"] = base_target_temp
 
-    target_reached_off = bool(
-        hvac_off_on_target and is_auto and current_temp is not None and current_temp >= base_target_temp
-    )
-
-    if window_or_door_open or desired_hvac_action != "heating" or target_reached_off:
+    if window_or_door_open or desired_hvac_action != "heating":
         if not window_or_door_open:
             _finalize_cycle_learning()
         reset_opportunistic_kickstart(
             domain_data,
             reset_done=True,
-            clear_target=(not target_reached_off),
+            clear_target=True,
         )
         dev_states = domain_data.setdefault("opportunistic_kickstart_devices", {})
 
-    if not window_or_door_open and desired_hvac_action == "heating" and not target_reached_off:
+    if not window_or_door_open and desired_hvac_action == "heating":
         now_iso = dt_util.now().isoformat()
         for cl_id, st_obj in available_devices:
             v_state = _ensure_valve_state(cl_id)
@@ -851,27 +942,7 @@ async def async_apply_schedule_to_climate(
         else:
             domain_data["is_setting_hvac"] = False
 
-    if target_reached_off:
-        domain_data["two_point_target_reached"] = True
-        saved_hvac_modes.clear()
-        domain_data["is_setting_hvac"] = True
-        try:
-            for cl_id, st_obj in available_devices:
-                cur_act = (st_obj.attributes or {}).get("hvac_action")
-                if st_obj.state != "off" and cur_act != "heating":
-                    await _async_set_direct_hvac(
-                        cl_id,
-                        "off",
-                        f"Ist ({current_temp:.1f} °C) >= Soll ({base_target_temp:.1f} °C)",
-                    )
-                elif st_obj.state != "off":
-                    confirm_trv_mode_synced(domain_data, cl_id, str(st_obj.state).lower())
-                    await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
-                else:
-                    confirm_trv_mode_synced(domain_data, cl_id, "off")
-        finally:
-            _schedule_hvac_reset()
-    elif desired_hvac_action == "heating":
+    if desired_hvac_action == "heating":
         if window_or_door_open:
             domain_data["is_setting_hvac"] = True
             try:
@@ -881,7 +952,6 @@ async def async_apply_schedule_to_climate(
             finally:
                 _schedule_hvac_reset()
         else:
-            domain_data["two_point_target_reached"] = False
             domain_data["is_setting_hvac"] = True
             try:
                 for cl_id, st_obj in available_devices:
@@ -1009,9 +1079,18 @@ async def async_apply_schedule_to_climate(
         try:
             for cl_id, st_obj in available_devices:
                 saved_mode = saved_hvac_modes.pop(cl_id, None)
-                if saved_mode and st_obj.state == "off" and not window_or_door_open:
-                    await _async_set_direct_hvac(cl_id, saved_mode, "Fenster wieder geschlossen")
-                if st_obj.state != "off" or saved_mode:
+                cur_trv_mode = str(getattr(st_obj, "state", "") or "").strip().lower()
+                if cur_trv_mode == "off" and not window_or_door_open:
+                    target_mode = saved_mode or get_target_hvac_mode(st_obj)
+                    reason = (
+                        "Fenster wieder geschlossen"
+                        if saved_mode
+                        else "Im Heizmodus halten (Hysterese: idle)"
+                    )
+                    await _async_set_direct_hvac(cl_id, target_mode, reason)
+                else:
+                    confirm_trv_mode_synced(domain_data, cl_id, cur_trv_mode)
+                if cur_trv_mode != "off" or not window_or_door_open:
                     await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
         finally:
             _schedule_hvac_reset()
@@ -1547,6 +1626,7 @@ async def async_setup_entry(
     config_entry.async_on_unload(lambda: clear_window_debounce_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_kickstart_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_trv_retry_timer(domain_data))
+    config_entry.async_on_unload(lambda: clear_trv_ext_temp_timer(domain_data))
 
     def _clear_hvac_reset_on_unload() -> None:
         h = domain_data.pop("_is_setting_hvac_timer_handle", None)
@@ -1618,6 +1698,33 @@ async def async_setup_entry(
         domain_data["_apply_room_lock_entry"] = (cur_loop, lock_obj)
         return lock_obj
 
+    async def _async_ext_temp_timer_fired() -> None:
+        async with _get_room_apply_lock():
+            await async_sync_external_temperature_to_trvs(
+                hass,
+                config_entry,
+                domain_data,
+                schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
+            )
+        async_write_ha_state_if_enabled(debug_sensor)
+
+    def _schedule_trv_ext_temp_timer(delay_sec: float) -> None:
+        clear_trv_ext_temp_timer(domain_data)
+        if delay_sec <= 0:
+            return
+        loop = getattr(hass, "loop", None)
+        call_later = getattr(loop, "call_later", None) if loop else None
+        if not callable(call_later):
+            return
+
+        @ha_callback
+        def _on_ext_temp_timer() -> None:
+            domain_data["_trv_ext_temp_timer_handle"] = None
+            if hasattr(hass, "async_create_task"):
+                hass.async_create_task(_async_ext_temp_timer_fired())
+
+        domain_data["_trv_ext_temp_timer_handle"] = call_later(delay_sec, _on_ext_temp_timer)
+
     async def _async_apply_schedule_wrapper(event=None):
         async with _get_room_apply_lock():
             await async_apply_schedule_to_climate(
@@ -1628,6 +1735,7 @@ async def async_setup_entry(
                 schedule_window_fn=_schedule_window_debounce_timer,
                 schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
                 schedule_retry_fn=_schedule_trv_retry_timer,
+                schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
             )
             await _async_sync_preheat_state()
 
@@ -1771,6 +1879,8 @@ async def async_setup_entry(
             async_track_time_interval(hass, async_refresh_forecast, timedelta(minutes=30))
         )
 
+    ext_sync_enabled, _ = get_sync_external_temp_config(config_entry)
+
     def _is_relevant_state_event(event: Any) -> bool:
         """Filtert reine Attribut-Rausch-Events (z. B. LQI/Batterie), die keine Heizlogik beeinflussen."""
         if event is None:
@@ -1799,11 +1909,15 @@ async def async_setup_entry(
             if old_t != new_t:
                 if old_t is None or new_t is None or abs(old_t - new_t) >= 0.05:
                     return True
-            if not room_temp_sensor:
+            if not room_temp_sensor or ext_sync_enabled:
                 old_ct = _safe_float(old_attrs.get("current_temperature"), None, allow_zero_or_negative=True) if old_attrs.get("current_temperature") is not None else None
                 new_ct = _safe_float(new_attrs.get("current_temperature"), None, allow_zero_or_negative=True) if new_attrs.get("current_temperature") is not None else None
                 if old_ct != new_ct:
-                    if old_ct is None or new_ct is None or abs(old_ct - new_ct) >= 0.05:
+                    if old_ct is None or new_ct is None:
+                        return True
+                    if round(old_ct, 1) != round(new_ct, 1):
+                        return True
+                    if not room_temp_sensor and abs(old_ct - new_ct) >= 0.05:
                         return True
             return False
 
@@ -1842,6 +1956,29 @@ async def async_setup_entry(
     if outside_weather and outside_weather not in tracked_entities:
         tracked_entities.append(outside_weather)
 
+    tracked_ext_numbers: set[str] = set()
+    if ext_sync_enabled:
+        for t in resolve_external_temp_number_targets(hass, config_entry, climate_entities):
+            num_id = t["number_entity"]
+            if num_id and num_id not in tracked_entities:
+                tracked_entities.append(num_id)
+            if num_id:
+                tracked_ext_numbers.add(num_id)
+
+    def _ensure_ext_temp_number_listeners() -> None:
+        if not ext_sync_enabled:
+            return
+        missing_nums = [
+            t["number_entity"]
+            for t in resolve_external_temp_number_targets(hass, config_entry, climate_entities)
+            if t["number_entity"] and t["number_entity"] not in tracked_ext_numbers and t["number_entity"] not in tracked_entities
+        ]
+        if missing_nums:
+            tracked_ext_numbers.update(missing_nums)
+            config_entry.async_on_unload(
+                async_track_state_change_event(hass, missing_nums, async_climate_changed)
+            )
+
     config_entry.async_on_unload(
         async_track_state_change_event(hass, tracked_entities, async_climate_changed)
     )
@@ -1865,6 +2002,7 @@ async def async_setup_entry(
     # Sofort-Abgleich unmittelbar nach vollständigem Home-Assistant-Start (EVENT_HOMEASSISTANT_STARTED)
     async def _async_on_ha_started():
         invalidate_eval_cache(domain_data)
+        _ensure_ext_temp_number_listeners()
         if outside_weather:
             await async_refresh_forecast()
         await _async_apply_schedule_wrapper()
@@ -1876,6 +2014,7 @@ async def async_setup_entry(
     # Nach Ablauf der 90s-Start-Karenzzeit ggf. noch ausstehende Warnungen / Schaltvorgänge prüfen
     async def _async_post_startup_check():
         invalidate_eval_cache(domain_data)
+        _ensure_ext_temp_number_listeners()
         await _async_apply_schedule_wrapper()
         evaluate_and_update_anomaly(hass, config_entry, domain_data)
         _async_update_all_entities(invalidate_cache=False)
@@ -1890,6 +2029,8 @@ async def async_setup_entry(
         )
     else:
         register_startup_grace_callback(hass, config_entry.entry_id, _async_post_startup_check)
+        if ext_sync_enabled and hasattr(hass, "async_create_task"):
+            hass.async_create_task(_async_ext_temp_timer_fired())
 
     config_entry.async_on_unload(
         lambda: unregister_startup_grace_callback(hass, config_entry.entry_id)

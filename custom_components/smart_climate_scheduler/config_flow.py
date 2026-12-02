@@ -45,7 +45,6 @@ from .const import (
     CONF_HEATING_ACTIVE_SENSOR,
     CONF_FALLBACK_HEATING_RATE,
     CONF_FALLBACK_COOLING_RATE,
-    CONF_HVAC_OFF_ON_TARGET,
     CONF_FALLBACK_TOLERANCE,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_KICKSTART_BOOST,
@@ -56,6 +55,8 @@ from .const import (
     CONF_ANOMALY_DETECTION_ENABLED,
     CONF_ANOMALY_NO_HEAT_MINUTES,
     CONF_ENABLE_DEBUG_SENSOR,
+    CONF_SYNC_EXTERNAL_TEMP_TO_TRV,
+    CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
     CUSTOM_PRESET_COLOR_OPTIONS,
     CUSTOM_PRESET_HEX_TO_KEY,
     CUSTOM_PRESET_PALETTE,
@@ -75,12 +76,12 @@ from .const import (
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
-    DEFAULT_HVAC_OFF_ON_TARGET,
     DEFAULT_FALLBACK_TOLERANCE,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_KICKSTART_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_PREHEAT_IGNORES_AWAY,
+    DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
     DEFAULT_WINDOW_CLOSE_DELAY_MINUTES,
     DEFAULT_WINDOW_OPEN_DELAY_MINUTES,
     DEFAULT_WINDOW_PAUSE_ENABLED,
@@ -94,6 +95,7 @@ from .helpers import (
     get_ha_language,
     get_own_climate_entity_ids,
     get_profiles_and_active,
+    get_sync_external_temp_config,
     get_window_delays,
     get_window_sensors,
     normalize_custom_presets,
@@ -247,6 +249,12 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()
                         else None
                     ),
+                    CONF_SYNC_EXTERNAL_TEMP_TO_TRV: bool(
+                        user_input.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV, DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV)
+                    ),
+                    CONF_EXTERNAL_TEMP_NUMBER_ENTITIES: _normalize_entity_list(
+                        user_input.get(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES)
+                    ),
                     CONF_HEATING_ACTIVE_SENSOR: (
                         raw_heating_sensor.strip()
                         if isinstance(raw_heating_sensor, str) and raw_heating_sensor.strip()
@@ -268,6 +276,12 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_CLIMATE_ENTITIES): EntitySelector(climate_selector_cfg),
                 vol.Optional(CONF_ROOM_TEMP_SENSOR): EntitySelector(
                     EntitySelectorConfig(domain="sensor", device_class="temperature")
+                ),
+                vol.Optional(
+                    CONF_SYNC_EXTERNAL_TEMP_TO_TRV, default=DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV
+                ): BooleanSelector(),
+                vol.Optional(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES): EntitySelector(
+                    EntitySelectorConfig(domain="number", multiple=True)
                 ),
                 vol.Optional(CONF_HEATING_ACTIVE_SENSOR): EntitySelector(
                     EntitySelectorConfig(domain=["binary_sensor", "switch", "input_boolean"])
@@ -404,9 +418,6 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._config_data[CONF_FALLBACK_COOLING_RATE] = _safe_float(
                 user_input.get(CONF_FALLBACK_COOLING_RATE), DEFAULT_FALLBACK_COOLING_RATE
             )
-            self._config_data[CONF_HVAC_OFF_ON_TARGET] = bool(
-                user_input.get(CONF_HVAC_OFF_ON_TARGET, DEFAULT_HVAC_OFF_ON_TARGET)
-            )
             self._config_data[CONF_FALLBACK_TOLERANCE] = max(
                 0.0,
                 _safe_float(
@@ -479,7 +490,6 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         min=0.01, max=3.0, step=0.01, unit_of_measurement="K/h", mode=NumberSelectorMode.BOX
                     )
                 ),
-                vol.Optional(CONF_HVAC_OFF_ON_TARGET, default=DEFAULT_HVAC_OFF_ON_TARGET): BooleanSelector(),
                 vol.Optional(
                     CONF_FALLBACK_TOLERANCE, default=DEFAULT_FALLBACK_TOLERANCE
                 ): NumberSelector(
@@ -651,6 +661,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             data = self.config_entry.data
             climate_entities = get_climate_entities(self.config_entry)
             open_delay, close_delay, pause_enabled = get_window_delays(self.config_entry)
+            ext_sync_enabled, ext_number_entities = get_sync_external_temp_config(self.config_entry)
 
             self.settings_data = {
                 CONF_CLIMATE_ENTITIES: climate_entities,
@@ -659,6 +670,8 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_ROOM_TEMP_SENSOR: options.get(
                     CONF_ROOM_TEMP_SENSOR, data.get(CONF_ROOM_TEMP_SENSOR)
                 ),
+                CONF_SYNC_EXTERNAL_TEMP_TO_TRV: ext_sync_enabled,
+                CONF_EXTERNAL_TEMP_NUMBER_ENTITIES: ext_number_entities,
                 CONF_WINDOW_SENSORS: get_window_sensors(self.config_entry),
                 CONF_WINDOW_OPEN_DELAY_MINUTES: open_delay,
                 CONF_WINDOW_CLOSE_DELAY_MINUTES: close_delay,
@@ -742,12 +755,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                             data.get(CONF_MAX_MINUTES_COOLDOWN),
                         ),
                         DEFAULT_MAX_MINUTES_COOLDOWN,
-                    )
-                ),
-                CONF_HVAC_OFF_ON_TARGET: bool(
-                    options.get(
-                        CONF_HVAC_OFF_ON_TARGET,
-                        data.get(CONF_HVAC_OFF_ON_TARGET, DEFAULT_HVAC_OFF_ON_TARGET),
                     )
                 ),
                 CONF_FALLBACK_TOLERANCE: max(
@@ -1231,6 +1238,12 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                     if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()
                     else None
                 )
+                self.settings_data[CONF_SYNC_EXTERNAL_TEMP_TO_TRV] = bool(
+                    user_input.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV, DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV)
+                )
+                self.settings_data[CONF_EXTERNAL_TEMP_NUMBER_ENTITIES] = _normalize_entity_list(
+                    user_input.get(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES)
+                )
                 raw_heating_sensor = user_input.get(CONF_HEATING_ACTIVE_SENSOR)
                 self.settings_data[CONF_HEATING_ACTIVE_SENSOR] = (
                     raw_heating_sensor.strip()
@@ -1256,6 +1269,10 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Required(CONF_CLIMATE_ENTITIES): EntitySelector(climate_selector_cfg),
                 vol.Optional(CONF_ROOM_TEMP_SENSOR): EntitySelector(
                     EntitySelectorConfig(domain="sensor", device_class="temperature")
+                ),
+                vol.Optional(CONF_SYNC_EXTERNAL_TEMP_TO_TRV): BooleanSelector(),
+                vol.Optional(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES): EntitySelector(
+                    EntitySelectorConfig(domain="number", multiple=True)
                 ),
                 vol.Optional(CONF_HEATING_ACTIVE_SENSOR): EntitySelector(
                     EntitySelectorConfig(domain=["binary_sensor", "switch", "input_boolean"])
@@ -1379,9 +1396,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             self.settings_data[CONF_FALLBACK_COOLING_RATE] = _safe_float(
                 user_input.get(CONF_FALLBACK_COOLING_RATE), DEFAULT_FALLBACK_COOLING_RATE
             )
-            self.settings_data[CONF_HVAC_OFF_ON_TARGET] = bool(
-                user_input.get(CONF_HVAC_OFF_ON_TARGET, DEFAULT_HVAC_OFF_ON_TARGET)
-            )
             self.settings_data[CONF_FALLBACK_TOLERANCE] = max(
                 0.0,
                 _safe_float(
@@ -1441,7 +1455,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                         min=0.01, max=3.0, step=0.01, unit_of_measurement="K/h", mode=NumberSelectorMode.BOX
                     )
                 ),
-                vol.Optional(CONF_HVAC_OFF_ON_TARGET): BooleanSelector(),
                 vol.Optional(CONF_FALLBACK_TOLERANCE): NumberSelector(
                     NumberSelectorConfig(
                         min=0.0, max=2.0, step=0.05, unit_of_measurement="K", mode=NumberSelectorMode.BOX
