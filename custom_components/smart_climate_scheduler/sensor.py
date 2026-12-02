@@ -86,6 +86,8 @@ from .const import (
     CONF_OPPORTUNISTIC_HEATING,
     CONF_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
+    CONF_ZONE_HOME_ENTITY,
+    CONF_ZONE_AWAY_NEAR_ENTITY,
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
@@ -1268,6 +1270,22 @@ async def async_setup_entry(
         or config_entry.data.get(CONF_HEATING_ACTIVE_SENSOR)
     )
 
+    raw_zone_home = (
+        config_entry.options.get(CONF_ZONE_HOME_ENTITY)
+        or config_entry.data.get(CONF_ZONE_HOME_ENTITY, "zone.home")
+    )
+    zone_home_entity = (str(raw_zone_home).strip() if isinstance(raw_zone_home, str) else "") or "zone.home"
+
+    raw_zone_away_near = (
+        config_entry.options.get(CONF_ZONE_AWAY_NEAR_ENTITY)
+        or config_entry.data.get(CONF_ZONE_AWAY_NEAR_ENTITY)
+    )
+    zone_away_near_entity = (
+        str(raw_zone_away_near).strip()
+        if isinstance(raw_zone_away_near, str) and raw_zone_away_near.strip()
+        else None
+    )
+
     schedule_entity = config_entry.data.get("schedule_entity")
 
     def _is_burner_active() -> bool:
@@ -1928,6 +1946,27 @@ async def async_setup_entry(
             new_attrs = getattr(new_state, "attributes", None) or {}
             return old_attrs.get("temperature") != new_attrs.get("temperature")
 
+        if ent_id in tracked_zones:
+            if old_val != new_val:
+                return True
+            old_attrs = getattr(old_state, "attributes", None) or {}
+            new_attrs = getattr(new_state, "attributes", None) or {}
+            return old_attrs.get("persons") != new_attrs.get("persons")
+
+        if ent_id.startswith("person."):
+            if old_val != new_val:
+                return True
+            old_attrs = getattr(old_state, "attributes", None) or {}
+            new_attrs = getattr(new_state, "attributes", None) or {}
+            for coord_key in ("latitude", "longitude"):
+                old_c = _safe_float(old_attrs.get(coord_key), None, allow_zero_or_negative=True) if old_attrs.get(coord_key) is not None else None
+                new_c = _safe_float(new_attrs.get(coord_key), None, allow_zero_or_negative=True) if new_attrs.get(coord_key) is not None else None
+                if (old_c is None) != (new_c is None):
+                    return True
+                if old_c is not None and new_c is not None and abs(old_c - new_c) >= 1e-4:
+                    return True
+            return False
+
         return old_val != new_val
 
     # Listener für Climate- und Sensor-Änderungen (mit Re-Scheduling bei relevanten Zustandsänderungen)
@@ -1955,6 +1994,47 @@ async def async_setup_entry(
         tracked_entities.append(outside_sensor)
     if outside_weather and outside_weather not in tracked_entities:
         tracked_entities.append(outside_weather)
+
+    tracked_zones: set[str] = set()
+    for z_ent in (zone_home_entity, zone_away_near_entity):
+        if z_ent:
+            tracked_zones.add(z_ent)
+            if z_ent not in tracked_entities:
+                tracked_entities.append(z_ent)
+
+    def _collect_person_entity_ids() -> list[str]:
+        states_mgr = getattr(hass, "states", None)
+        if not states_mgr or not hasattr(states_mgr, "async_all"):
+            return []
+        try:
+            all_persons = states_mgr.async_all("person")
+            if isinstance(all_persons, (list, tuple, set)):
+                return [
+                    str(st.entity_id).strip()
+                    for st in all_persons
+                    if getattr(st, "entity_id", None)
+                ]
+        except Exception:
+            pass
+        return []
+
+    tracked_persons: set[str] = set()
+    for p_ent in _collect_person_entity_ids():
+        tracked_persons.add(p_ent)
+        if p_ent not in tracked_entities:
+            tracked_entities.append(p_ent)
+
+    def _ensure_presence_listeners() -> None:
+        missing_persons = [
+            p_ent
+            for p_ent in _collect_person_entity_ids()
+            if p_ent and p_ent not in tracked_persons and p_ent not in tracked_entities
+        ]
+        if missing_persons:
+            tracked_persons.update(missing_persons)
+            config_entry.async_on_unload(
+                async_track_state_change_event(hass, missing_persons, async_climate_changed)
+            )
 
     tracked_ext_numbers: set[str] = set()
     if ext_sync_enabled:
@@ -2002,6 +2082,7 @@ async def async_setup_entry(
     # Sofort-Abgleich unmittelbar nach vollständigem Home-Assistant-Start (EVENT_HOMEASSISTANT_STARTED)
     async def _async_on_ha_started():
         invalidate_eval_cache(domain_data)
+        _ensure_presence_listeners()
         _ensure_ext_temp_number_listeners()
         if outside_weather:
             await async_refresh_forecast()
@@ -2014,6 +2095,7 @@ async def async_setup_entry(
     # Nach Ablauf der 90s-Start-Karenzzeit ggf. noch ausstehende Warnungen / Schaltvorgänge prüfen
     async def _async_post_startup_check():
         invalidate_eval_cache(domain_data)
+        _ensure_presence_listeners()
         _ensure_ext_temp_number_listeners()
         await _async_apply_schedule_wrapper()
         evaluate_and_update_anomaly(hass, config_entry, domain_data)

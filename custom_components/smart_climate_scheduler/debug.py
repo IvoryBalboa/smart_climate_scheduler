@@ -37,6 +37,7 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
         """Initialisiert den Debug-Sensor."""
         self.config_entry = config_entry
         self.main_sensor = main_sensor
+        self._hass_ref = hass
         self._attr_unique_id = f"{config_entry.entry_id}_debug"
         slug = get_config_entry_slug(config_entry)
         lang = get_ha_language(hass or getattr(main_sensor, "hass", None) or getattr(config_entry, "hass", None))
@@ -69,7 +70,11 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt alle Detail- und Debug-Informationen sowie die vollständigen Preheat/Cooldown-Dicts zurück."""
-        hass_obj = self.main_sensor.hass
+        hass_obj = (
+            getattr(self, "hass", None)
+            or (getattr(self.main_sensor, "hass", None) if self.main_sensor is not None else None)
+            or getattr(self, "_hass_ref", None)
+        )
         preset, preheat, cooldown, active_slot, next_slot, next_action, debug_info = evaluate_state(
             hass_obj, self.config_entry
         )
