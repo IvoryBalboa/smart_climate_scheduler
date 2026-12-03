@@ -343,7 +343,7 @@ async def async_dispatch_trv_hvac_mode(
                     err_text,
                 )
             else:
-                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.error
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.warning
                 log_fn(
                     "Fehler beim Schalten ('%s') von '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     clean_mode,
@@ -463,7 +463,7 @@ async def async_dispatch_trv_temperature(
                     err_text,
                 )
             else:
-                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.error
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.warning
                 log_fn(
                     "Fehler beim Setzen der Zieltemperatur %.1f °C auf '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     desired_round,
