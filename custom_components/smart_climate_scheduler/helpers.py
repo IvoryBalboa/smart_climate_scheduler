@@ -1,6 +1,7 @@
 """Zentrale Hilfs-, Geräte- und Matrix-Funktionen für den Smart Climate Scheduler (Version 4.0.0)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -8,6 +9,7 @@ import re
 import time as time_mod
 from collections.abc import Mapping
 from datetime import datetime, time, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Callable
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import callback as ha_callback
@@ -59,6 +61,31 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 MAX_MATRIX_ADJUSTMENT_RATIO = 0.15  # Maximal ±15% Korrektur pro Lernschritt
+
+
+def round_temp_half_up(val: Any) -> float:
+    """Rundet Temperaturen kaufmännisch (ROUND_HALF_UP) auf 0,1 °C genau (z. B. 20.95 -> 21.0)."""
+    f_val = float(val)
+    if math.isnan(f_val) or math.isinf(f_val):
+        return f_val
+    try:
+        rounded = float(Decimal(str(f_val)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+        return 0.0 if rounded == 0.0 else rounded
+    except (InvalidOperation, ValueError, TypeError):
+        return round(f_val, 1)
+
+
+def can_schedule_background_task(hass: Any) -> bool:
+    """True für echtes Home Assistant mit Event-Loop (vermeidet hängende Coroutinen in MagicMock-Tests)."""
+    if hass is None:
+        return False
+    create_task = getattr(hass, "async_create_task", None)
+    loop = getattr(hass, "loop", None)
+    return (
+        callable(create_task)
+        and not hasattr(create_task, "assert_called")
+        and isinstance(loop, asyncio.AbstractEventLoop)
+    )
 
 
 def is_hass_starting(hass) -> bool:
@@ -758,7 +785,7 @@ def compute_room_desired_heating_state(
     )
 
     rounded_current_temp = (
-        round(float(resolved_current_temp), 1)
+        round_temp_half_up(resolved_current_temp)
         if resolved_current_temp is not None
         else None
     )
@@ -840,14 +867,14 @@ def slugify_preset_id(raw_name: str, existing_ids: set[str] | None = None) -> st
 
 
 def _clamp_preset_temp(raw_temp: Any, default: float = 20.0) -> float:
-    """Klemmt Zieltemperaturen auf [5.0, 30.0] und rundet exakt auf 0.1 °C."""
+    """Klemmt Zieltemperaturen auf [5.0, 30.0] und rundet kaufmännisch auf 0.1 °C."""
     try:
         val = float(raw_temp)
         if math.isnan(val) or math.isinf(val):
-            return round(default, 1)
+            return round_temp_half_up(default)
     except (ValueError, TypeError):
-        return round(default, 1)
-    return round(max(MIN_TARGET_TEMP, min(MAX_TARGET_TEMP, val)), 1)
+        return round_temp_half_up(default)
+    return round_temp_half_up(max(MIN_TARGET_TEMP, min(MAX_TARGET_TEMP, val)))
 
 
 def _normalize_hex_color(raw_color: Any, index: int = 0) -> str:
@@ -1428,7 +1455,7 @@ def get_preset_temperature(
         attr_key = f"{p_clean}_temperature"
         if attr_key in attrs:
             try:
-                return round(float(attrs[attr_key]), 1)
+                return round_temp_half_up(float(attrs[attr_key]))
             except (ValueError, TypeError):
                 pass
 

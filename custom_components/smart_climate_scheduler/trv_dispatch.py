@@ -23,6 +23,7 @@ from .const import (
     TRV_SAME_COMMAND_COOLDOWN_SECONDS,
     TRV_SERVICE_CALL_TIMEOUT_SECONDS,
 )
+from .helpers import round_temp_half_up
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -343,7 +344,7 @@ async def async_dispatch_trv_hvac_mode(
                     err_text,
                 )
             else:
-                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.warning
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.error
                 log_fn(
                     "Fehler beim Schalten ('%s') von '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     clean_mode,
@@ -393,7 +394,7 @@ async def async_dispatch_trv_temperature(
     logger: logging.Logger | None = None,
 ) -> dict[str, Any]:
     """Sendet eine Zieltemperatur sequenziell pro TRV mit 60s-Cooldown und begrenztem Backoff."""
-    desired_round = round(float(desired_t), 1)
+    desired_round = round_temp_half_up(float(desired_t))
     lock = _get_trv_lock(domain_data, cl_id)
     async with lock:
         now_m = time_mod.monotonic() if now_mono is None else float(now_mono)
@@ -463,7 +464,7 @@ async def async_dispatch_trv_temperature(
                     err_text,
                 )
             else:
-                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.warning
+                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.error
                 log_fn(
                     "Fehler beim Setzen der Zieltemperatur %.1f °C auf '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     desired_round,
@@ -677,7 +678,7 @@ def _read_ext_temp_current_round(
     try:
         f_cur = float(raw_val)
         if not math.isnan(f_cur) and not math.isinf(f_cur):
-            return round(f_cur, 1)
+            return round_temp_half_up(f_cur)
     except (ValueError, TypeError):
         pass
     return None
@@ -747,7 +748,7 @@ async def async_dispatch_trv_external_temperature(
             return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
 
     attrs = getattr(num_state, "attributes", None) or {}
-    desired_val = round(raw_val, 1)
+    desired_val = round_temp_half_up(raw_val)
     try:
         min_attr = attrs.get("min")
         if min_attr is not None:
@@ -764,7 +765,7 @@ async def async_dispatch_trv_external_temperature(
                 desired_val = min(f_max, desired_val)
     except (ValueError, TypeError):
         pass
-    desired_round = round(desired_val, 1)
+    desired_round = round_temp_half_up(desired_val)
 
     lock = _get_trv_lock(domain_data, lock_id)
     async with lock:

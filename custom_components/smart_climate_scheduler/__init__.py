@@ -1,6 +1,7 @@
 """Smart Climate Scheduler Integration (Version 4.0.0)."""
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 from datetime import datetime, timedelta
@@ -16,6 +17,7 @@ from .helpers import (
     async_sync_entity_registry_disabled,
     async_write_ha_state_if_enabled,
     calculate_overall_average,
+    can_schedule_background_task,
     clear_startup_grace_state,
     get_climate_entities,
     get_profiles_and_active,
@@ -381,7 +383,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.warning("Override '%s' fehlgeschlagen: Kein passender Smart Climate Scheduler Eintrag gefunden.", override_id)
             return
 
-        for target_entry_id in entry_ids:
+        async def _apply_room_override(target_entry_id: str) -> None:
             store = hass.data[DOMAIN][target_entry_id]
             store["overrides"][override_id] = {
                 "start": start_str,
@@ -389,12 +391,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "preset": preset,
                 "created_at": now.isoformat(),
             }
-            _LOGGER.info("Override '%s' gesetzt: %s bis %s -> Preset: %s (Raum: %s)", override_id, start_str, end_str, preset, target_entry_id)
+            _LOGGER.info(
+                "Override '%s' gesetzt: %s bis %s -> Preset: %s (Raum: %s)",
+                override_id,
+                start_str,
+                end_str,
+                preset,
+                target_entry_id,
+            )
             storage = store.get("storage")
             if storage and hasattr(storage, "async_save_data"):
                 await storage.async_save_data({"overrides": store["overrides"]})
             reset_trv_dispatch_state(store)
             await _async_update_sensors(hass, target_entry_id)
+
+        if len(entry_ids) > 1:
+            await asyncio.gather(*(_apply_room_override(eid) for eid in entry_ids))
+        else:
+            await _apply_room_override(entry_ids[0])
 
     async def handle_remove_override(call: ServiceCall) -> None:
         """Service zum Löschen eines einzelnen oder aller Overrides für ausgewählte Räume."""
@@ -421,7 +435,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.warning("remove_override: Ziel-Raum konnte nicht aufgelöst werden (%s).", dict(call.data))
             return
 
-        for eid in target_entry_ids:
+        async def _clear_room_override(eid: str) -> None:
             store = hass.data[DOMAIN][eid]
             if override_id:
                 if override_id in store.get("overrides", {}):
@@ -436,6 +450,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await storage.async_save_data({"overrides": store.get("overrides", {})})
             reset_trv_dispatch_state(store)
             await _async_update_sensors(hass, eid)
+
+        if len(target_entry_ids) > 1:
+            await asyncio.gather(*(_clear_room_override(eid) for eid in target_entry_ids))
+        elif target_entry_ids:
+            await _clear_room_override(target_entry_ids[0])
 
     async def handle_reset_heating_rates(call: ServiceCall) -> None:
         """Service zum Zurücksetzen aller gelernten Aufheizraten."""
@@ -657,16 +676,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def _async_update_sensors(hass: HomeAssistant, entry_id: str) -> None:
-    """Invalidiert den Evaluierungs-Cache, synchronisiert TRVs direkt und aktualisiert alle Entitäten dieses Entrys."""
-    entry_data = hass.data.get(DOMAIN, {}).get(entry_id)
-    invalidate_eval_cache(entry_data)
-    if isinstance(entry_data, dict):
-        apply_fn = entry_data.get("async_apply_schedule")
-        if callable(apply_fn):
-            res = apply_fn()
-            if inspect.isawaitable(res):
-                await res
+def _write_entry_entities_and_reschedule(hass: HomeAssistant, entry_id: str, entry_data: Any) -> None:
     for sensor in hass.data.get(f"{DOMAIN}_sensors", []):
         if getattr(sensor, "config_entry", None) and sensor.config_entry.entry_id == entry_id:
             async_write_ha_state_if_enabled(sensor)
@@ -674,6 +684,35 @@ async def _async_update_sensors(hass: HomeAssistant, entry_id: str) -> None:
         resched = entry_data.get("reschedule_target_timer")
         if callable(resched):
             resched()
+
+
+async def _async_update_sensors(hass: HomeAssistant, entry_id: str) -> None:
+    """Invalidiert den Evaluierungs-Cache, aktualisiert Entitäten sofort und synchronisiert TRVs asynchron."""
+    entry_data = hass.data.get(DOMAIN, {}).get(entry_id)
+    invalidate_eval_cache(entry_data)
+    _write_entry_entities_and_reschedule(hass, entry_id, entry_data)
+
+    if isinstance(entry_data, dict):
+        apply_fn = entry_data.get("async_apply_schedule")
+        if callable(apply_fn):
+            if can_schedule_background_task(hass):
+                async def _deferred_apply() -> None:
+                    try:
+                        invalidate_eval_cache(entry_data)
+                        res = apply_fn()
+                        if inspect.isawaitable(res):
+                            await res
+                    except Exception as err:
+                        _LOGGER.debug("Verzögerter TRV-Abgleich [%s] fehlgeschlagen: %s", entry_id, err)
+                    _write_entry_entities_and_reschedule(hass, entry_id, entry_data)
+
+                hass.async_create_task(_deferred_apply())
+                return
+
+            res = apply_fn()
+            if inspect.isawaitable(res):
+                await res
+            _write_entry_entities_and_reschedule(hass, entry_id, entry_data)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

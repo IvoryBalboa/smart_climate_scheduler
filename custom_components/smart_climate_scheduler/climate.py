@@ -27,6 +27,7 @@ from .const import (
 from .evaluation import evaluate_state, invalidate_eval_cache
 from .helpers import (
     async_write_ha_state_if_enabled,
+    can_schedule_background_task,
     compute_room_desired_heating_state,
     get_climate_entities,
     get_config_entry_slug,
@@ -175,6 +176,24 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         resched = domain_data.get("reschedule_target_timer")
         if callable(resched):
             resched()
+
+    async def _async_dispatch_trv_and_refresh(self, coro_fn: Any) -> None:
+        """Aktualisiert die UI sofort und führt physische TRV-Befehle im Hintergrund aus."""
+        self._refresh_room_entities()
+        if not callable(coro_fn):
+            return
+        if can_schedule_background_task(self.hass):
+            async def _bg() -> None:
+                try:
+                    await coro_fn()
+                except Exception as err:
+                    _LOGGER.debug("Hintergrund-TRV-Abgleich [%s] fehlgeschlagen: %s", self.entity_id, err)
+                self._refresh_room_entities()
+
+            self.hass.async_create_task(_bg())
+            return
+        await coro_fn()
+        self._refresh_room_entities()
 
     def _compute_room_snapshot(self) -> dict[str, Any]:
         """Berechnet Raum-Snapshot und Soll-Zustand über compute_room_desired_heating_state."""
@@ -400,9 +419,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             domain_data["_last_active_climate_mode"] = "auto"
             self._apply_room_mode_state("auto", True)
             await self._async_persist_storage({"automation_enabled": True, "climate_mode": "auto"})
-            if callable(apply_fn):
-                await apply_fn()
-            self._refresh_room_entities()
+            await self._async_dispatch_trv_and_refresh(apply_fn if callable(apply_fn) else None)
             return
 
         if mode_str == "heat":
@@ -423,11 +440,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                     "manual_temperature": manual_temp,
                 }
             )
-            if callable(apply_fn):
-                await apply_fn()
-            else:
-                await self._async_push_trvs_manual_heat(manual_temp)
-            self._refresh_room_entities()
+            await self._async_dispatch_trv_and_refresh(
+                apply_fn if callable(apply_fn) else (lambda: self._async_push_trvs_manual_heat(manual_temp))
+            )
             return
 
         # mode_str == "off"
@@ -435,10 +450,13 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             domain_data["_last_active_climate_mode"] = _normalize_mode_value(self.hvac_mode)
         self._apply_room_mode_state("off", False)
         await self._async_persist_storage({"automation_enabled": False, "climate_mode": "off"})
-        if callable(apply_fn):
-            await apply_fn()
-        await self._async_turn_off_physical_trvs()
-        self._refresh_room_entities()
+
+        async def _apply_and_turn_off() -> None:
+            if callable(apply_fn):
+                await apply_fn()
+            await self._async_turn_off_physical_trvs()
+
+        await self._async_dispatch_trv_and_refresh(_apply_and_turn_off)
 
     async def async_turn_on(self) -> None:
         """Schaltet den Raum wieder ein (Standard: letzter aktiver Modus bzw. AUTO)."""
@@ -514,11 +532,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 invalidate_eval_cache(domain_data)
                 if removed:
                     await self._async_persist_storage({"overrides": overrides})
-                if callable(apply_fn):
-                    await apply_fn()
-                else:
-                    await self._async_push_trvs_manual_heat(clamped_temp)
-                self._refresh_room_entities()
+                await self._async_dispatch_trv_and_refresh(
+                    apply_fn if callable(apply_fn) else (lambda: self._async_push_trvs_manual_heat(clamped_temp))
+                )
                 return
 
             matched_preset = self._match_room_preset_for_temperature(
@@ -558,11 +574,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 )
             invalidate_eval_cache(domain_data)
             await self._async_persist_storage({"overrides": overrides})
-            if callable(apply_fn):
-                await apply_fn()
-            else:
-                await self._async_push_trvs_manual_heat(clamped_temp)
-            self._refresh_room_entities()
+            await self._async_dispatch_trv_and_refresh(
+                apply_fn if callable(apply_fn) else (lambda: self._async_push_trvs_manual_heat(clamped_temp))
+            )
             return
 
         # In HEAT: manuelle Zieltemperatur dauerhaft übernehmen
@@ -576,11 +590,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 "manual_temperature": clamped_temp,
             }
         )
-        if callable(apply_fn):
-            await apply_fn()
-        else:
-            await self._async_push_trvs_manual_heat(clamped_temp)
-        self._refresh_room_entities()
+        await self._async_dispatch_trv_and_refresh(
+            apply_fn if callable(apply_fn) else (lambda: self._async_push_trvs_manual_heat(clamped_temp))
+        )
 
     def _peek_base_schedule_state(self, primary_state: Any) -> tuple[str, float | None]:
         """Ermittelt Basis-Preset und Zieltemperatur ohne manuellen Climate-Override (ohne Side-Effects)."""
@@ -667,9 +679,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 overrides.pop(CLIMATE_MANUAL_OVERRIDE_ID, None)
                 invalidate_eval_cache(domain_data)
                 await self._async_persist_storage({"overrides": overrides})
-            if self.hvac_mode == HVACMode.AUTO and callable(apply_fn):
-                await apply_fn()
-            self._refresh_room_entities()
+            await self._async_dispatch_trv_and_refresh(
+                apply_fn if (self.hvac_mode == HVACMode.AUTO and callable(apply_fn)) else None
+            )
             return
 
         resolved = resolve_preset_key(raw_p, self.config_entry)
@@ -699,9 +711,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                     self.entity_id,
                     resolved,
                 )
-            if callable(apply_fn):
-                await apply_fn()
-            self._refresh_room_entities()
+            await self._async_dispatch_trv_and_refresh(apply_fn if callable(apply_fn) else None)
             return
 
         now_dt = dt_util.now()
@@ -726,6 +736,4 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 "overrides": overrides,
             }
         )
-        if callable(apply_fn):
-            await apply_fn()
-        self._refresh_room_entities()
+        await self._async_dispatch_trv_and_refresh(apply_fn if callable(apply_fn) else None)

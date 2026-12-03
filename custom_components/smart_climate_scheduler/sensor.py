@@ -71,6 +71,7 @@ from .helpers import (
     reset_opportunistic_kickstart,
     resolve_entry_entity_id,
     resolve_external_temp_number_targets,
+    round_temp_half_up,
     safe_float as _safe_float,
     unregister_startup_grace_callback,
 )
@@ -1958,7 +1959,7 @@ async def async_setup_entry(
                 if old_ct != new_ct:
                     if old_ct is None or new_ct is None:
                         return True
-                    if round(old_ct, 1) != round(new_ct, 1):
+                    if round_temp_half_up(old_ct) != round_temp_half_up(new_ct):
                         return True
                     if not room_temp_sensor and abs(old_ct - new_ct) >= 0.05:
                         return True
