@@ -920,6 +920,7 @@ async def async_dispatch_trv_external_temperature(
             delay = _compute_backoff_delay(fail_count)
             next_at = now_m + delay
             st["next_retry_at"] = next_at
+            log = logger or _LOGGER
             if fail_count >= TRV_MAX_CONSECUTIVE_FAILURES:
                 st["max_retries_reached"] = True
                 log.error(
