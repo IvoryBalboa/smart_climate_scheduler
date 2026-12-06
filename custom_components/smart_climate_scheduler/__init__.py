@@ -18,6 +18,7 @@ from .helpers import (
     async_write_ha_state_if_enabled,
     calculate_overall_average,
     can_schedule_background_task,
+    clear_event_coalescing_timer,
     clear_startup_grace_state,
     get_climate_entities,
     get_profiles_and_active,
@@ -732,6 +733,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
         clear_trv_retry_timer(unloaded_store)
         clear_trv_ext_temp_timer(unloaded_store)
+        clear_event_coalescing_timer(unloaded_store)
         if not hass.data[DOMAIN]:
             clear_startup_grace_state(hass)
             hass.services.async_remove(DOMAIN, "set_override")

@@ -39,6 +39,8 @@ from .helpers import (
     async_sync_entity_registry_disabled,
     async_write_ha_state_if_enabled,
     calculate_overall_average,
+    can_schedule_background_task,
+    clear_event_coalescing_timer,
     clear_kickstart_timer,
     clear_window_debounce_timer,
     compute_room_desired_heating_state,
@@ -97,6 +99,8 @@ from .const import (
     DEFAULT_KICKSTART_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DOMAIN,
+    EVENT_COALESCING_MAX_WAIT_SECONDS,
+    EVENT_COALESCING_SECONDS,
     KICKSTART_DOWNWARD_PROBE_CYCLES,
     KICKSTART_ESCALATION_SECONDS,
     KICKSTART_HOLD_OBSERVE_SECONDS,
@@ -1671,6 +1675,7 @@ async def async_setup_entry(
     config_entry.async_on_unload(lambda: clear_kickstart_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_trv_retry_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_trv_ext_temp_timer(domain_data))
+    config_entry.async_on_unload(lambda: clear_event_coalescing_timer(domain_data))
 
     def _clear_hvac_reset_on_unload() -> None:
         h = domain_data.pop("_is_setting_hvac_timer_handle", None)
@@ -1769,7 +1774,19 @@ async def async_setup_entry(
 
         domain_data["_trv_ext_temp_timer_handle"] = call_later(delay_sec, _on_ext_temp_timer)
 
+    def _consume_coalesced_burst() -> tuple[bool, Any]:
+        c_state = domain_data.get("_event_coalescing")
+        if not isinstance(c_state, dict):
+            return False, None
+        weather_pending = bool(c_state.pop("pending_weather_refresh", False))
+        pending_ev = c_state.pop("pending_event", None)
+        clear_event_coalescing_timer(domain_data)
+        return weather_pending, pending_ev
+
     async def _async_apply_schedule_wrapper(event=None):
+        weather_pending, _ = _consume_coalesced_burst()
+        if weather_pending and outside_weather:
+            await async_refresh_forecast(event)
         async with _get_room_apply_lock():
             await async_apply_schedule_to_climate(
                 hass,
@@ -1995,12 +2012,82 @@ async def async_setup_entry(
 
         return old_val != new_val
 
-    # Listener für Climate- und Sensor-Änderungen (mit Re-Scheduling bei relevanten Zustandsänderungen)
+    async def _async_flush_coalesced_events() -> None:
+        weather_pending, pending_ev = _consume_coalesced_burst()
+        invalidate_eval_cache(domain_data)
+        if weather_pending and outside_weather:
+            await async_refresh_forecast(pending_ev)
+        await _async_apply_schedule_wrapper(pending_ev)
+        await async_check_heating_session(pending_ev)
+        evaluate_and_update_anomaly(hass, config_entry, domain_data)
+        _async_update_all_entities(invalidate_cache=False)
+        _reschedule_target_timer()
+
+    # Listener für Climate- und Sensor-Änderungen (mit 2s-Coalescing für Sensor-/Wetter-/TRV-Bursts)
     async def async_climate_changed(event):
         if not _is_relevant_state_event(event):
             return
+
+        ev_data = getattr(event, "data", None) if event is not None else None
+        ent_id = str(ev_data.get("entity_id") or "").strip() if isinstance(ev_data, dict) else ""
+        is_immediate_event = (
+            event is None
+            or not ent_id
+            or ent_id in window_sensors
+            or ent_id in tracked_zones
+            or ent_id in tracked_persons
+            or ent_id.startswith("person.")
+        )
+
+        loop = getattr(hass, "loop", None)
+        call_later = getattr(loop, "call_later", None) if loop else None
+        if not is_immediate_event and can_schedule_background_task(hass) and callable(call_later):
+            c_state = domain_data.setdefault("_event_coalescing", {})
+            prev_handle = c_state.pop("timer_handle", None)
+            if prev_handle is not None:
+                if callable(prev_handle):
+                    try:
+                        prev_handle()
+                    except Exception:
+                        pass
+                elif hasattr(prev_handle, "cancel"):
+                    try:
+                        prev_handle.cancel()
+                    except Exception:
+                        pass
+
+            if outside_weather and ent_id == outside_weather:
+                c_state["pending_weather_refresh"] = True
+            if "pending_event" not in c_state:
+                c_state["pending_event"] = event
+            elif ent_id not in climate_entities:
+                c_state["pending_event"] = event
+
+            now_m = time_mod.monotonic()
+            burst_start = c_state.get("burst_started_at")
+            if burst_start is None:
+                burst_start = now_m
+                c_state["burst_started_at"] = burst_start
+            remaining_cap = max(0.0, EVENT_COALESCING_MAX_WAIT_SECONDS - (now_m - float(burst_start)))
+            delay_sec = min(EVENT_COALESCING_SECONDS, remaining_cap)
+            if delay_sec <= 0.0:
+                await _async_flush_coalesced_events()
+                return
+
+            @ha_callback
+            def _on_coalesce_timer() -> None:
+                cur_state = domain_data.get("_event_coalescing")
+                if isinstance(cur_state, dict):
+                    cur_state["timer_handle"] = None
+                if hasattr(hass, "async_create_task"):
+                    hass.async_create_task(_async_flush_coalesced_events())
+
+            c_state["timer_handle"] = call_later(delay_sec, _on_coalesce_timer)
+            return
+
+        weather_pending, _ = _consume_coalesced_burst()
         invalidate_eval_cache(domain_data)
-        if event and hasattr(event, "data") and event.data.get("entity_id") == outside_weather:
+        if outside_weather and (weather_pending or ent_id == outside_weather):
             await async_refresh_forecast(event)
         await _async_apply_schedule_wrapper(event)
         await async_check_heating_session(event)

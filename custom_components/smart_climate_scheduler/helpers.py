@@ -1210,6 +1210,30 @@ def clear_kickstart_timer(domain_data: dict[str, Any] | None) -> None:
                 pass
 
 
+def clear_event_coalescing_timer(domain_data: dict[str, Any] | None) -> None:
+    """Bricht einen laufenden Event-Coalescing-Timer sauber ab und leert den Burst-Zustand."""
+    if not isinstance(domain_data, dict):
+        return
+    c_state = domain_data.get("_event_coalescing")
+    if not isinstance(c_state, dict):
+        return
+    handle = c_state.pop("timer_handle", None)
+    c_state.pop("burst_started_at", None)
+    c_state.pop("pending_event", None)
+    c_state.pop("pending_weather_refresh", None)
+    if handle is not None:
+        if callable(handle):
+            try:
+                handle()
+            except Exception:
+                pass
+        elif hasattr(handle, "cancel"):
+            try:
+                handle.cancel()
+            except Exception:
+                pass
+
+
 def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
     """Normalisiert gelernte Pro-TRV-Kickstarter-Profile (open_offset, hold_offset, stable_cycles)."""
     if not isinstance(raw, dict):
