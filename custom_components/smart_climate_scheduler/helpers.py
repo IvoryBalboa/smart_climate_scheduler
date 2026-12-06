@@ -51,6 +51,7 @@ from .const import (
     DEFAULT_WINDOW_OPEN_DELAY_MINUTES,
     DEFAULT_WINDOW_PAUSE_ENABLED,
     DOMAIN,
+    EXT_TEMP_TARGETS_CACHE_SECONDS,
     KICKSTART_MAX_BOOST,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
@@ -2245,6 +2246,28 @@ def _score_external_temp_number_candidate(hass: Any, reg_entry: Any) -> int | No
     return 40
 
 
+def _get_entry_domain_data_for_cache(hass: Any, config_entry: Any) -> dict[str, Any] | None:
+    if not hass or not config_entry:
+        return None
+    hass_data = getattr(hass, "data", None)
+    if not isinstance(hass_data, dict):
+        return None
+    domain_map = hass_data.get(DOMAIN)
+    if not isinstance(domain_map, dict):
+        return None
+    entry_id = getattr(config_entry, "entry_id", None)
+    if not isinstance(entry_id, str) or not entry_id:
+        return None
+    entry_data = domain_map.get(entry_id)
+    return entry_data if isinstance(entry_data, dict) else None
+
+
+def invalidate_external_temp_targets_cache(domain_data: dict[str, Any] | None) -> None:
+    """Invalidiert den Cache für aufgelöste externe Temperatur-Number-Ziele."""
+    if isinstance(domain_data, dict):
+        domain_data.pop("_ext_temp_targets_cache", None)
+
+
 def resolve_external_temp_number_targets(
     hass: Any,
     config_entry: Any,
@@ -2256,6 +2279,18 @@ def resolve_external_temp_number_targets(
         return []
 
     climates = climate_entities if climate_entities is not None else get_climate_entities(config_entry)
+    entry_store = _get_entry_domain_data_for_cache(hass, config_entry)
+    cache_key = (tuple(climates), bool(enabled), tuple(manual_entities))
+    now_mono = time_mod.monotonic()
+    if entry_store is not None:
+        cached = entry_store.get("_ext_temp_targets_cache")
+        if isinstance(cached, tuple) and len(cached) == 3:
+            cached_ts, cached_key, cached_targets = cached
+            if (
+                cached_key == cache_key
+                and (now_mono - float(cached_ts)) < float(EXT_TEMP_TARGETS_CACHE_SECONDS)
+            ):
+                return [dict(t) for t in cached_targets]
 
     ent_reg = None
     if hass:
@@ -2443,6 +2478,13 @@ def resolve_external_temp_number_targets(
         matched_cl = dev_to_climate.get(m_dev) if m_dev else (climates[0] if len(climates) == 1 else None)
         lock_key = matched_cl or f"number:{m_id}"
         _add_target(m_id, lock_key, matched_cl, "manual")
+
+    if entry_store is not None and targets:
+        entry_store["_ext_temp_targets_cache"] = (
+            now_mono,
+            cache_key,
+            [dict(t) for t in targets],
+        )
 
     return targets
 

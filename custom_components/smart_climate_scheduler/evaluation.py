@@ -74,7 +74,7 @@ from .helpers import (
 
 _LOGGER = logging.getLogger(__name__)
 
-EVAL_CACHE_TTL = 0.5  # Sekunden Gültigkeit für denselben Update-Zyklus
+EVAL_CACHE_TTL = 3.0  # Sekunden Gültigkeit für denselben Update-Zyklus (explizite Invalidierung bei echten Events)
 
 
 def invalidate_eval_cache(entry_data: dict | None) -> None:

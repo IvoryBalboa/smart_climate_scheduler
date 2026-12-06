@@ -22,6 +22,7 @@ from .helpers import (
     clear_startup_grace_state,
     get_climate_entities,
     get_profiles_and_active,
+    invalidate_external_temp_targets_cache,
     normalize_kickstart_trv_profiles,
     normalize_matrix,
     parse_time,
@@ -734,6 +735,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         clear_trv_retry_timer(unloaded_store)
         clear_trv_ext_temp_timer(unloaded_store)
         clear_event_coalescing_timer(unloaded_store)
+        invalidate_external_temp_targets_cache(unloaded_store)
         if not hass.data[DOMAIN]:
             clear_startup_grace_state(hass)
             hass.services.async_remove(DOMAIN, "set_override")
@@ -752,6 +754,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Update listener when options change."""
     domain_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    invalidate_external_temp_targets_cache(domain_data)
     if domain_data and domain_data.pop("_updating_from_options_data", False):
         # Zwischenschritt beim Speichern im OptionsFlow (entry.data-Sync vor async_create_entry):
         # Kein verfrühter Reload nötig, da direkt anschließend das finale Options-Update lädt.

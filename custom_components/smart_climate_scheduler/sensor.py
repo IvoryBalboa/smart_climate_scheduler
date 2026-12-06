@@ -64,6 +64,7 @@ from .helpers import (
     get_trv_kickstart_profile,
     get_window_delays,
     get_window_sensors,
+    invalidate_external_temp_targets_cache,
     is_hass_starting,
     is_in_startup_grace,
     normalize_kickstart_trv_profiles,
@@ -194,6 +195,22 @@ def _check_heating_active_sensor_status(
         domain_data.pop("_last_burner_debug_missing", None)
 
 
+def _get_ext_temp_sync_lock(domain_data: dict[str, Any]) -> asyncio.Lock:
+    """Liefert ein entkoppeltes Pro-Raum asyncio.Lock exklusiv für den externen Temperatur-Sync."""
+    try:
+        cur_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        cur_loop = None
+    entry = domain_data.get("_ext_temp_sync_lock_entry")
+    if isinstance(entry, tuple) and len(entry) == 2:
+        saved_loop, lock_obj = entry
+        if saved_loop is cur_loop and isinstance(lock_obj, asyncio.Lock):
+            return lock_obj
+    lock_obj = asyncio.Lock()
+    domain_data["_ext_temp_sync_lock_entry"] = (cur_loop, lock_obj)
+    return lock_obj
+
+
 async def async_sync_external_temperature_to_trvs(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -201,7 +218,7 @@ async def async_sync_external_temperature_to_trvs(
     *,
     schedule_ext_temp_fn: Any = None,
 ) -> None:
-    """Synchronisiert den externen Raumsensor auf 0,1 °C genau (inkl. 45-Min-Heartbeat) an TRV-Number-Entitäten."""
+    """Synchronisiert den externen Raumsensor auf 0,1 °C genau (inkl. 45-Min-Heartbeat) parallel an TRV-Number-Entitäten."""
     if not hass or not config_entry:
         return
     if domain_data is None:
@@ -209,72 +226,141 @@ async def async_sync_external_temperature_to_trvs(
     if is_hass_starting(hass):
         return
 
+    sync_lock = _get_ext_temp_sync_lock(domain_data)
+    async with sync_lock:
+        enabled, _ = get_sync_external_temp_config(config_entry)
+        if not enabled:
+            clear_trv_ext_temp_timer(domain_data)
+            return
+
+        room_temp_sensor = get_room_temp_sensor(config_entry)
+        if not room_temp_sensor:
+            clear_trv_ext_temp_timer(domain_data)
+            return
+
+        states_mgr = getattr(hass, "states", None)
+        sensor_st = states_mgr.get(room_temp_sensor) if states_mgr else None
+        raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
+        if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
+            clear_trv_ext_temp_timer(domain_data)
+            return
+
+        try:
+            room_temp_val = float(raw_sensor)
+        except (ValueError, TypeError):
+            return
+        if math.isnan(room_temp_val) or math.isinf(room_temp_val):
+            return
+        if room_temp_val < TRV_EXTERNAL_TEMP_MIN_VALUE or room_temp_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
+            return
+
+        climate_entities = get_climate_entities(config_entry)
+        if not climate_entities:
+            legacy_single = (
+                config_entry.options.get(CONF_CLIMATE_ENTITY)
+                or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
+            )
+            if isinstance(legacy_single, str) and legacy_single.strip():
+                climate_entities = [legacy_single.strip()]
+
+        targets = resolve_external_temp_number_targets(hass, config_entry, climate_entities)
+        if not targets:
+            clear_trv_ext_temp_timer(domain_data)
+            return
+
+        entry_name = getattr(config_entry, "title", None) or config_entry.entry_id
+        now_mono = time_mod.monotonic()
+        now_dt = dt_util.utcnow()
+        if len(targets) > 1:
+            await asyncio.gather(
+                *(
+                    async_dispatch_trv_external_temperature(
+                        hass,
+                        entry_name,
+                        domain_data,
+                        target["lock_id"],
+                        target["number_entity"],
+                        room_temp_val,
+                        climate_id=target.get("climate_entity"),
+                        now_mono=now_mono,
+                        now_dt=now_dt,
+                        logger=_LOGGER,
+                    )
+                    for target in targets
+                ),
+                return_exceptions=True,
+            )
+        else:
+            target = targets[0]
+            await async_dispatch_trv_external_temperature(
+                hass,
+                entry_name,
+                domain_data,
+                target["lock_id"],
+                target["number_entity"],
+                room_temp_val,
+                climate_id=target.get("climate_entity"),
+                now_mono=now_mono,
+                now_dt=now_dt,
+                logger=_LOGGER,
+            )
+
+        delay_sec = get_next_ext_temp_wakeup_delay(
+            domain_data,
+            [t["number_entity"] for t in targets],
+            now_mono=now_mono,
+        )
+        if delay_sec is not None and callable(schedule_ext_temp_fn):
+            schedule_ext_temp_fn(max(1.0, delay_sec))
+        else:
+            clear_trv_ext_temp_timer(domain_data)
+
+
+def _schedule_decoupled_ext_temp_sync(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    domain_data: dict[str, Any],
+    *,
+    schedule_ext_temp_fn: Any = None,
+) -> None:
+    """Startet den externen Temperatur-Sync entkoppelt im Hintergrund ohne das Raum-Lock zu blockieren."""
     enabled, _ = get_sync_external_temp_config(config_entry)
     if not enabled:
         clear_trv_ext_temp_timer(domain_data)
         return
 
-    room_temp_sensor = get_room_temp_sensor(config_entry)
-    if not room_temp_sensor:
-        clear_trv_ext_temp_timer(domain_data)
+    if domain_data.get("_ext_temp_sync_running"):
+        domain_data["_ext_temp_sync_pending"] = True
         return
 
-    states_mgr = getattr(hass, "states", None)
-    sensor_st = states_mgr.get(room_temp_sensor) if states_mgr else None
-    raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
-    if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
-        clear_trv_ext_temp_timer(domain_data)
-        return
+    domain_data["_ext_temp_sync_running"] = True
 
-    try:
-        room_temp_val = float(raw_sensor)
-    except (ValueError, TypeError):
-        return
-    if math.isnan(room_temp_val) or math.isinf(room_temp_val):
-        return
-    if room_temp_val < TRV_EXTERNAL_TEMP_MIN_VALUE or room_temp_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
-        return
+    async def _run_decoupled_ext_temp_sync() -> None:
+        try:
+            while True:
+                domain_data["_ext_temp_sync_pending"] = False
+                await async_sync_external_temperature_to_trvs(
+                    hass,
+                    config_entry,
+                    domain_data,
+                    schedule_ext_temp_fn=schedule_ext_temp_fn,
+                )
+                if not domain_data.get("_ext_temp_sync_pending"):
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            _LOGGER.debug(
+                "Fehler bei entkoppeltem externem Temperatur-Sync [%s]: %s",
+                config_entry.entry_id,
+                err,
+            )
+        finally:
+            domain_data["_ext_temp_sync_running"] = False
+            domain_data.pop("_ext_temp_sync_pending", None)
+            domain_data.pop("_ext_temp_sync_task", None)
 
-    climate_entities = get_climate_entities(config_entry)
-    if not climate_entities:
-        legacy_single = (
-            config_entry.options.get(CONF_CLIMATE_ENTITY)
-            or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-        )
-        if isinstance(legacy_single, str) and legacy_single.strip():
-            climate_entities = [legacy_single.strip()]
-
-    targets = resolve_external_temp_number_targets(hass, config_entry, climate_entities)
-    if not targets:
-        clear_trv_ext_temp_timer(domain_data)
-        return
-
-    entry_name = getattr(config_entry, "title", None) or config_entry.entry_id
-    now_mono = time_mod.monotonic()
-    now_dt = dt_util.utcnow()
-    for target in targets:
-        await async_dispatch_trv_external_temperature(
-            hass,
-            entry_name,
-            domain_data,
-            target["lock_id"],
-            target["number_entity"],
-            room_temp_val,
-            climate_id=target.get("climate_entity"),
-            now_mono=now_mono,
-            now_dt=now_dt,
-            logger=_LOGGER,
-        )
-
-    delay_sec = get_next_ext_temp_wakeup_delay(
-        domain_data,
-        [t["number_entity"] for t in targets],
-        now_mono=now_mono,
-    )
-    if delay_sec is not None and callable(schedule_ext_temp_fn):
-        schedule_ext_temp_fn(max(1.0, delay_sec))
-    else:
-        clear_trv_ext_temp_timer(domain_data)
+    domain_data["_ext_temp_sync_task"] = hass.async_create_task(_run_decoupled_ext_temp_sync())
 
 
 async def async_apply_schedule_to_climate(
@@ -317,12 +403,20 @@ async def async_apply_schedule_to_climate(
             schedule_retry_fn=schedule_retry_fn,
         )
     finally:
-        await async_sync_external_temperature_to_trvs(
-            hass,
-            config_entry,
-            domain_data,
-            schedule_ext_temp_fn=schedule_ext_temp_fn,
-        )
+        if can_schedule_background_task(hass):
+            _schedule_decoupled_ext_temp_sync(
+                hass,
+                config_entry,
+                domain_data,
+                schedule_ext_temp_fn=schedule_ext_temp_fn,
+            )
+        else:
+            await async_sync_external_temperature_to_trvs(
+                hass,
+                config_entry,
+                domain_data,
+                schedule_ext_temp_fn=schedule_ext_temp_fn,
+            )
 
 
 async def _async_apply_schedule_climate_actions(
@@ -457,7 +551,8 @@ async def _async_apply_schedule_climate_actions(
         now_m_win = time_mod.monotonic()
         w_state = domain_data.setdefault("window_state", {})
         saved_modes = w_state.setdefault("saved_hvac_modes", {})
-        for cl_id, st_obj in available_devices:
+
+        async def _handle_window_pause_trv(cl_id: str, st_obj: Any) -> None:
             if was_kickstart and (not active_kick_ids or cl_id in active_kick_ids):
                 attrs = st_obj.attributes or {}
                 cur_set = attrs.get("temperature")
@@ -499,6 +594,15 @@ async def _async_apply_schedule_climate_actions(
                 )
             else:
                 confirm_trv_mode_synced(domain_data, cl_id, "off")
+
+        if len(available_devices) > 1:
+            await asyncio.gather(
+                *(_handle_window_pause_trv(cl_id, st_obj) for cl_id, st_obj in available_devices),
+                return_exceptions=True,
+            )
+        else:
+            cl_id, st_obj = available_devices[0]
+            await _handle_window_pause_trv(cl_id, st_obj)
         next_trv_retry = get_next_trv_retry_at(domain_data, now_m_win)
         if next_trv_retry is not None and callable(schedule_retry_fn):
             schedule_retry_fn(max(1.0, next_trv_retry - now_m_win))
@@ -978,152 +1082,178 @@ async def _async_apply_schedule_climate_actions(
         if window_or_door_open:
             domain_data["is_setting_hvac"] = True
             try:
-                for cl_id, st_obj in available_devices:
-                    if st_obj.state != "off":
-                        await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+                win_open_coros = [
+                    _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+                    for cl_id, st_obj in available_devices
+                    if st_obj.state != "off"
+                ]
+                if len(win_open_coros) > 1:
+                    await asyncio.gather(*win_open_coros, return_exceptions=True)
+                elif win_open_coros:
+                    await win_open_coros[0]
             finally:
                 _schedule_hvac_reset()
         else:
             domain_data["is_setting_hvac"] = True
-            try:
-                for cl_id, st_obj in available_devices:
-                    attrs = st_obj.attributes or {}
-                    cur_act = str(attrs.get("hvac_action") or "").strip().lower()
-                    cur_set = attrs.get("temperature")
-                    cur_set_matches_base = False
-                    if cur_set is not None:
-                        try:
-                            if abs(float(cur_set) - base_target_temp) < 0.05:
-                                cur_set_matches_base = True
-                        except (ValueError, TypeError):
-                            pass
-                    saved_mode = saved_hvac_modes.pop(cl_id, None)
-                    target_mode = saved_mode or get_target_hvac_mode(st_obj)
-                    was_off = str(st_obj.state or "").strip().lower() == "off"
-                    mode_dispatch_ok = True
-                    if was_off:
-                        m_res = await _async_set_direct_hvac(
-                            cl_id,
-                            target_mode,
-                            "Heizbedarf aktiv (Soll-Zustand: heating)",
-                        )
-                        mode_dispatch_ok = bool(m_res.get("ok", True))
-                    else:
-                        confirm_trv_mode_synced(domain_data, cl_id, str(st_obj.state or "").strip().lower())
 
-                    v_state = _ensure_valve_state(cl_id)
-                    if cur_act == "heating":
-                        v_state["settle_until"] = None
-                    prof = _peek_trv_profile(cl_id)
-                    learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
-                    learned_open = round(float(prof.get("open_offset", 0.0) or 0.0), 1)
-                    has_learned_offset = learned_hold > 0.0 or learned_open > 0.0
-                    trv_blocked, _ = is_trv_in_error_or_backoff(domain_data, cl_id, now_mono)
-                    settle_until = v_state.get("settle_until")
-                    settle_elapsed = settle_until is None or now_mono >= float(settle_until)
-                    desired_temp = base_target_temp
-                    temp_log_ctx: str | None = None
-
-                    if v_state.get("active"):
-                        desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
-                        temp_log_ctx = (
-                            f"Kickstart-Phase: probing_open (Stufe {int(v_state.get('step', 0))}, "
-                            f"+{float(v_state.get('current_offset', 0.0) or 0.0):.1f} K)"
-                        )
-                    elif v_state.get("phase") in ("probing_hold", "holding"):
-                        desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
-                        temp_log_ctx = (
-                            f"Kickstart-Phase: {v_state.get('phase')} "
-                            f"(+{float(v_state.get('current_offset', 0.0) or 0.0):.1f} K)"
-                        )
-                    elif (
-                        mode_dispatch_ok
-                        and not trv_blocked
-                        and not v_state.get("done", False)
-                        and (current_temp is None or current_temp < base_target_temp)
-                        and (
-                            (is_opp_deadband and (was_off or cur_act in ("idle", "off")))
-                            or (not was_off and cur_set_matches_base and cur_act in ("idle", "off") and settle_elapsed)
-                            or (was_off and has_learned_offset)
-                        )
-                    ):
-                        s_off = _compute_start_offset(cl_id, v_state)
-                        v_state["phase"] = "probing_open"
-                        v_state["active"] = True
-                        v_state["done"] = False
-                        v_state["step"] = 0
-                        v_state["start_offset"] = s_off
-                        v_state["current_offset"] = s_off
-                        v_state["settle_until"] = None
-                        v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
-                        desired_temp = _boost_temp(s_off)
-                        temp_log_ctx = f"Kickstart-Phase: probing_open (Stufe 0, +{s_off:.1f} K)"
-                        domain_data["opportunistic_kickstart_target"] = base_target_temp
-                    elif (
-                        v_state.get("phase") == "idle"
-                        and cur_act == "heating"
-                        and learned_hold > 0.0
-                    ):
-                        v_state["had_heating"] = True
-                        v_state["done"] = True
-                        v_state["settle_until"] = None
-                        v_state["last_working_offset"] = learned_hold
-                        if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
-                            probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
-                            v_state["phase"] = "probing_hold"
-                            v_state["downward_probing"] = "hold"
-                            v_state["probe_target_offset"] = probe_t
-                            v_state["hold_offset"] = probe_t
-                            v_state["current_offset"] = probe_t
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
-                            desired_temp = _boost_temp(probe_t)
-                            temp_log_ctx = f"Kickstart-Phase: probing_hold (+{probe_t:.1f} K)"
-                        else:
-                            v_state["phase"] = "holding"
-                            v_state["hold_offset"] = learned_hold
-                            v_state["current_offset"] = learned_hold
-                            desired_temp = _boost_temp(learned_hold)
-                            temp_log_ctx = f"Kickstart-Phase: holding (+{learned_hold:.1f} K)"
-                    elif (
-                        mode_dispatch_ok
-                        and not trv_blocked
-                        and desired_temp == base_target_temp
-                        and not is_opp_deadband
-                        and not has_learned_offset
-                        and not cur_set_matches_base
-                        and v_state.get("settle_until") is None
-                    ):
-                        v_state["settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
-
-                    t_res = await _async_sync_direct_temp(
+            async def _apply_active_heating_trv(cl_id: str, st_obj: Any) -> None:
+                attrs = st_obj.attributes or {}
+                cur_act = str(attrs.get("hvac_action") or "").strip().lower()
+                cur_set = attrs.get("temperature")
+                cur_set_matches_base = False
+                if cur_set is not None:
+                    try:
+                        if abs(float(cur_set) - base_target_temp) < 0.05:
+                            cur_set_matches_base = True
+                    except (ValueError, TypeError):
+                        pass
+                saved_mode = saved_hvac_modes.pop(cl_id, None)
+                target_mode = saved_mode or get_target_hvac_mode(st_obj)
+                was_off = str(st_obj.state or "").strip().lower() == "off"
+                mode_dispatch_ok = True
+                if was_off:
+                    m_res = await _async_set_direct_hvac(
                         cl_id,
-                        st_obj,
-                        desired_temp,
-                        log_context=temp_log_ctx,
+                        target_mode,
+                        "Heizbedarf aktiv (Soll-Zustand: heating)",
                     )
-                    if not t_res.get("ok", True) and v_state.get("active") and not v_state.get("had_heating"):
-                        # Fehlgeschlagener Boost-Befehl bricht Kickstart-Eskalation vorläufig zurück, bis TRV wieder erreichbar ist
-                        v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                    mode_dispatch_ok = bool(m_res.get("ok", True))
+                else:
+                    confirm_trv_mode_synced(domain_data, cl_id, str(st_obj.state or "").strip().lower())
+
+                v_state = _ensure_valve_state(cl_id)
+                if cur_act == "heating":
+                    v_state["settle_until"] = None
+                prof = _peek_trv_profile(cl_id)
+                learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
+                learned_open = round(float(prof.get("open_offset", 0.0) or 0.0), 1)
+                has_learned_offset = learned_hold > 0.0 or learned_open > 0.0
+                trv_blocked, _ = is_trv_in_error_or_backoff(domain_data, cl_id, now_mono)
+                settle_until = v_state.get("settle_until")
+                settle_elapsed = settle_until is None or now_mono >= float(settle_until)
+                desired_temp = base_target_temp
+                temp_log_ctx: str | None = None
+
+                if v_state.get("active"):
+                    desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
+                    temp_log_ctx = (
+                        f"Kickstart-Phase: probing_open (Stufe {int(v_state.get('step', 0))}, "
+                        f"+{float(v_state.get('current_offset', 0.0) or 0.0):.1f} K)"
+                    )
+                elif v_state.get("phase") in ("probing_hold", "holding"):
+                    desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
+                    temp_log_ctx = (
+                        f"Kickstart-Phase: {v_state.get('phase')} "
+                        f"(+{float(v_state.get('current_offset', 0.0) or 0.0):.1f} K)"
+                    )
+                elif (
+                    mode_dispatch_ok
+                    and not trv_blocked
+                    and not v_state.get("done", False)
+                    and (current_temp is None or current_temp < base_target_temp)
+                    and (
+                        (is_opp_deadband and (was_off or cur_act in ("idle", "off")))
+                        or (not was_off and cur_set_matches_base and cur_act in ("idle", "off") and settle_elapsed)
+                        or (was_off and has_learned_offset)
+                    )
+                ):
+                    s_off = _compute_start_offset(cl_id, v_state)
+                    v_state["phase"] = "probing_open"
+                    v_state["active"] = True
+                    v_state["done"] = False
+                    v_state["step"] = 0
+                    v_state["start_offset"] = s_off
+                    v_state["current_offset"] = s_off
+                    v_state["settle_until"] = None
+                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                    desired_temp = _boost_temp(s_off)
+                    temp_log_ctx = f"Kickstart-Phase: probing_open (Stufe 0, +{s_off:.1f} K)"
+                    domain_data["opportunistic_kickstart_target"] = base_target_temp
+                elif (
+                    v_state.get("phase") == "idle"
+                    and cur_act == "heating"
+                    and learned_hold > 0.0
+                ):
+                    v_state["had_heating"] = True
+                    v_state["done"] = True
+                    v_state["settle_until"] = None
+                    v_state["last_working_offset"] = learned_hold
+                    if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
+                        probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
+                        v_state["phase"] = "probing_hold"
+                        v_state["downward_probing"] = "hold"
+                        v_state["probe_target_offset"] = probe_t
+                        v_state["hold_offset"] = probe_t
+                        v_state["current_offset"] = probe_t
+                        v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                        desired_temp = _boost_temp(probe_t)
+                        temp_log_ctx = f"Kickstart-Phase: probing_hold (+{probe_t:.1f} K)"
+                    else:
+                        v_state["phase"] = "holding"
+                        v_state["hold_offset"] = learned_hold
+                        v_state["current_offset"] = learned_hold
+                        desired_temp = _boost_temp(learned_hold)
+                        temp_log_ctx = f"Kickstart-Phase: holding (+{learned_hold:.1f} K)"
+                elif (
+                    mode_dispatch_ok
+                    and not trv_blocked
+                    and desired_temp == base_target_temp
+                    and not is_opp_deadband
+                    and not has_learned_offset
+                    and not cur_set_matches_base
+                    and v_state.get("settle_until") is None
+                ):
+                    v_state["settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+
+                t_res = await _async_sync_direct_temp(
+                    cl_id,
+                    st_obj,
+                    desired_temp,
+                    log_context=temp_log_ctx,
+                )
+                if not t_res.get("ok", True) and v_state.get("active") and not v_state.get("had_heating"):
+                    # Fehlgeschlagener Boost-Befehl bricht Kickstart-Eskalation vorläufig zurück, bis TRV wieder erreichbar ist
+                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+
+            try:
+                if len(available_devices) > 1:
+                    await asyncio.gather(
+                        *(_apply_active_heating_trv(cl_id, st_obj) for cl_id, st_obj in available_devices),
+                        return_exceptions=True,
+                    )
+                else:
+                    cl_id, st_obj = available_devices[0]
+                    await _apply_active_heating_trv(cl_id, st_obj)
             finally:
                 _schedule_hvac_reset()
     else:
         domain_data["is_setting_hvac"] = True
+
+        async def _apply_idle_trv(cl_id: str, st_obj: Any) -> None:
+            saved_mode = saved_hvac_modes.pop(cl_id, None)
+            cur_trv_mode = str(getattr(st_obj, "state", "") or "").strip().lower()
+            if cur_trv_mode == "off" and not window_or_door_open:
+                target_mode = saved_mode or get_target_hvac_mode(st_obj)
+                reason = (
+                    "Fenster wieder geschlossen"
+                    if saved_mode
+                    else "Im Heizmodus halten (Hysterese: idle)"
+                )
+                await _async_set_direct_hvac(cl_id, target_mode, reason)
+            else:
+                confirm_trv_mode_synced(domain_data, cl_id, cur_trv_mode)
+            if cur_trv_mode != "off" or not window_or_door_open:
+                await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+
         try:
-            for cl_id, st_obj in available_devices:
-                saved_mode = saved_hvac_modes.pop(cl_id, None)
-                cur_trv_mode = str(getattr(st_obj, "state", "") or "").strip().lower()
-                if cur_trv_mode == "off" and not window_or_door_open:
-                    target_mode = saved_mode or get_target_hvac_mode(st_obj)
-                    reason = (
-                        "Fenster wieder geschlossen"
-                        if saved_mode
-                        else "Im Heizmodus halten (Hysterese: idle)"
-                    )
-                    await _async_set_direct_hvac(cl_id, target_mode, reason)
-                else:
-                    confirm_trv_mode_synced(domain_data, cl_id, cur_trv_mode)
-                if cur_trv_mode != "off" or not window_or_door_open:
-                    await _async_sync_direct_temp(cl_id, st_obj, base_target_temp)
+            if len(available_devices) > 1:
+                await asyncio.gather(
+                    *(_apply_idle_trv(cl_id, st_obj) for cl_id, st_obj in available_devices),
+                    return_exceptions=True,
+                )
+            else:
+                cl_id, st_obj = available_devices[0]
+                await _apply_idle_trv(cl_id, st_obj)
         finally:
             _schedule_hvac_reset()
 
@@ -1748,13 +1878,12 @@ async def async_setup_entry(
         return lock_obj
 
     async def _async_ext_temp_timer_fired() -> None:
-        async with _get_room_apply_lock():
-            await async_sync_external_temperature_to_trvs(
-                hass,
-                config_entry,
-                domain_data,
-                schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
-            )
+        await async_sync_external_temperature_to_trvs(
+            hass,
+            config_entry,
+            domain_data,
+            schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
+        )
         async_write_ha_state_if_enabled(debug_sensor)
 
     def _schedule_trv_ext_temp_timer(delay_sec: float) -> None:
@@ -1920,6 +2049,9 @@ async def async_setup_entry(
         if _unsub_timer is not None:
             _unsub_timer()
             _unsub_timer = None
+        ext_task = domain_data.pop("_ext_temp_sync_task", None)
+        if ext_task is not None and hasattr(ext_task, "done") and not ext_task.done():
+            ext_task.cancel()
 
     config_entry.async_on_unload(_cancel_timer)
 
@@ -2195,6 +2327,7 @@ async def async_setup_entry(
     # Sofort-Abgleich unmittelbar nach vollständigem Home-Assistant-Start (EVENT_HOMEASSISTANT_STARTED)
     async def _async_on_ha_started():
         invalidate_eval_cache(domain_data)
+        invalidate_external_temp_targets_cache(domain_data)
         _ensure_presence_listeners()
         _ensure_ext_temp_number_listeners()
         if outside_weather:
@@ -2208,6 +2341,7 @@ async def async_setup_entry(
     # Nach Ablauf der 90s-Start-Karenzzeit ggf. noch ausstehende Warnungen / Schaltvorgänge prüfen
     async def _async_post_startup_check():
         invalidate_eval_cache(domain_data)
+        invalidate_external_temp_targets_cache(domain_data)
         _ensure_presence_listeners()
         _ensure_ext_temp_number_listeners()
         await _async_apply_schedule_wrapper()
