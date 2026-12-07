@@ -31,6 +31,7 @@ from .helpers import (
     async_write_ha_state_if_enabled,
     get_config_entry_slug,
     get_device_info,
+    get_entry_entities,
     get_ha_language,
     get_localized_slug_suffix,
     reset_opportunistic_kickstart,
@@ -165,8 +166,9 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
         new_options = dict(self.config_entry.options)
         new_options[self._option_key] = target_state
 
-        # Markieren, damit der update_listener keinen unnötigen Plattform-Reload ausführt
+        # Markieren, damit der update_listener keinen Reload oder doppelten Sensor-Sync ausführt
         domain_data["_updating_from_switch"] = True
+        domain_data["_skip_next_update_listener_sync"] = True
 
         if hasattr(self.hass, "config_entries") and hasattr(self.hass.config_entries, "async_update_entry"):
             self.hass.config_entries.async_update_entry(self.config_entry, options=new_options)
@@ -184,10 +186,13 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
         # Evaluierungs-Cache invalidieren
         invalidate_eval_cache(domain_data)
 
-        # Alle zugehörigen Sensoren aktualisieren (nur wenn nicht in Entity Registry deaktiviert)
-        for sensor in self.hass.data.get(f"{DOMAIN}_sensors", []):
-            if getattr(sensor, "config_entry", None) and sensor.config_entry.entry_id == self.config_entry.entry_id:
-                async_write_ha_state_if_enabled(sensor)
+        # Alle zugehörigen Sensoren in O(1) aktualisieren (nur wenn nicht in Entity Registry deaktiviert)
+        for sensor in get_entry_entities(self.hass, self.config_entry.entry_id):
+            async_write_ha_state_if_enabled(sensor)
+
+        resched = domain_data.get("reschedule_target_timer")
+        if callable(resched):
+            resched()
 
         if self._option_key == CONF_OPPORTUNISTIC_HEATING and not target_state:
             reset_opportunistic_kickstart(domain_data)

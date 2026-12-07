@@ -45,11 +45,13 @@ from .helpers import (
     clear_window_debounce_timer,
     compute_room_desired_heating_state,
     evaluate_window_debounce,
+    freeze_state_signature,
     get_climate_entities,
     get_config_entry_slug,
     get_custom_presets,
     get_device_info,
     get_effective_window_open,
+    get_entry_entities,
     get_group_hvac_heating,
     get_ha_language,
     get_localized_slug_suffix,
@@ -70,6 +72,7 @@ from .helpers import (
     normalize_kickstart_trv_profiles,
     normalize_matrix,
     parse_time,
+    register_entry_entities,
     register_startup_grace_callback,
     reset_opportunistic_kickstart,
     resolve_entry_entity_id,
@@ -77,6 +80,7 @@ from .helpers import (
     round_temp_half_up,
     safe_float as _safe_float,
     unregister_startup_grace_callback,
+    write_entity_state_if_changed,
 )
 from .const import (
     CONF_CLIMATE_ENTITY,
@@ -114,6 +118,7 @@ from .const import (
     KICKSTART_STEP_INCREMENT,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
+    TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS,
     TRV_EXTERNAL_TEMP_MAX_VALUE,
     TRV_EXTERNAL_TEMP_MIN_VALUE,
 )
@@ -336,6 +341,139 @@ async def async_sync_external_temperature_to_trvs(
             clear_trv_ext_temp_timer(domain_data)
 
 
+def _can_skip_ext_temp_sync_task(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    domain_data: dict[str, Any],
+    *,
+    schedule_ext_temp_fn: Any = None,
+) -> bool:
+    """Vorab-Filter: Vermeidet unnötige Hintergrund-Tasks wenn Temperatur, Ziel & Heartbeat unverändert sind."""
+    if is_hass_starting(hass):
+        return True
+
+    room_temp_sensor = get_room_temp_sensor(config_entry)
+    if not room_temp_sensor:
+        clear_trv_ext_temp_timer(domain_data)
+        return True
+
+    states_mgr = getattr(hass, "states", None)
+    sensor_st = states_mgr.get(room_temp_sensor) if states_mgr else None
+    raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
+    if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
+        clear_trv_ext_temp_timer(domain_data)
+        return True
+
+    try:
+        room_temp_val = float(raw_sensor)
+    except (ValueError, TypeError):
+        return True
+    if math.isnan(room_temp_val) or math.isinf(room_temp_val):
+        return True
+    if room_temp_val < TRV_EXTERNAL_TEMP_MIN_VALUE or room_temp_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
+        return True
+
+    climate_entities = get_climate_entities(config_entry)
+    if not climate_entities:
+        legacy_single = (
+            config_entry.options.get(CONF_CLIMATE_ENTITY)
+            or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
+        )
+        if isinstance(legacy_single, str) and legacy_single.strip():
+            climate_entities = [legacy_single.strip()]
+
+    targets = resolve_external_temp_number_targets(hass, config_entry, climate_entities)
+    if not targets:
+        clear_trv_ext_temp_timer(domain_data)
+        return True
+
+    dispatch_store = domain_data.get("_trv_ext_temp_dispatch")
+    if not isinstance(dispatch_store, dict) or not dispatch_store:
+        return False
+
+    now_mono = time_mod.monotonic()
+    raw_round = round_temp_half_up(room_temp_val)
+
+    for target in targets:
+        nid = target["number_entity"]
+        st = dispatch_store.get(nid)
+        if not isinstance(st, dict) or not st.get("last_seen_available", True):
+            return False
+        if (
+            st.get("awaiting_confirm")
+            or int(st.get("retry_count", 0) or 0) > 0
+            or st.get("max_retries_reached")
+            or st.get("next_retry_at") is not None
+        ):
+            return False
+
+        last_success_ts = st.get("last_success_ts")
+        if last_success_ts is None or (now_mono - float(last_success_ts)) >= float(TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS):
+            return False
+
+        num_state = states_mgr.get(nid) if states_mgr else None
+        raw_num_st = str(getattr(num_state, "state", "") or "").strip().lower() if num_state else ""
+        if not num_state or raw_num_st in ("unavailable", "unknown", "none", ""):
+            return False
+
+        cid = target.get("climate_entity")
+        climate_state = states_mgr.get(cid) if (states_mgr and cid) else None
+        if cid is not None:
+            raw_clim_st = str(getattr(climate_state, "state", "") or "").strip().lower() if climate_state else ""
+            if not climate_state or raw_clim_st in ("unavailable", "unknown", "none", ""):
+                return False
+
+        desired_val = raw_round
+        num_attrs = getattr(num_state, "attributes", None) or {}
+        try:
+            if num_attrs.get("min") is not None:
+                f_min = float(num_attrs["min"])
+                if not math.isnan(f_min) and not math.isinf(f_min):
+                    desired_val = max(f_min, desired_val)
+        except (ValueError, TypeError):
+            pass
+        try:
+            if num_attrs.get("max") is not None:
+                f_max = float(num_attrs["max"])
+                if not math.isnan(f_max) and not math.isinf(f_max):
+                    desired_val = min(f_max, desired_val)
+        except (ValueError, TypeError):
+            pass
+        desired_round = round_temp_half_up(desired_val)
+
+        prev_target = st.get("target_temp")
+        if prev_target is None or abs(float(prev_target) - desired_round) >= 0.05:
+            return False
+
+        raw_cur = (
+            (getattr(climate_state, "attributes", None) or {}).get("current_temperature")
+            if cid is not None
+            else getattr(num_state, "state", None)
+        )
+        if raw_cur is None:
+            return False
+        try:
+            f_cur = float(raw_cur)
+            if math.isnan(f_cur) or math.isinf(f_cur):
+                return False
+            cur_round = round_temp_half_up(f_cur)
+        except (ValueError, TypeError):
+            return False
+        if cur_round != desired_round:
+            return False
+
+    if domain_data.get("_trv_ext_temp_timer_handle") is None and callable(schedule_ext_temp_fn):
+        delay_sec = get_next_ext_temp_wakeup_delay(
+            domain_data,
+            [t["number_entity"] for t in targets],
+            now_mono=now_mono,
+        )
+        if delay_sec is not None:
+            schedule_ext_temp_fn(max(1.0, delay_sec))
+
+    return True
+
+
 def _schedule_decoupled_ext_temp_sync(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -347,6 +485,14 @@ def _schedule_decoupled_ext_temp_sync(
     enabled, _ = get_sync_external_temp_config(config_entry)
     if not enabled:
         clear_trv_ext_temp_timer(domain_data)
+        return
+
+    if _can_skip_ext_temp_sync_task(
+        hass,
+        config_entry,
+        domain_data,
+        schedule_ext_temp_fn=schedule_ext_temp_fn,
+    ):
         return
 
     if domain_data.get("_ext_temp_sync_running"):
@@ -1417,13 +1563,17 @@ async def async_setup_entry(
     debug_sensor = SmartClimateSchedulerDebugSensor(config_entry, main_sensor, hass=hass)
 
     domain_data["main_sensor"] = main_sensor
-    sensors = hass.data.setdefault(f"{DOMAIN}_sensors", [])
-    sensors.extend([main_sensor, heating_rate_sensor, cooling_rate_sensor, next_action_sensor, debug_sensor])
+    register_entry_entities(
+        hass,
+        config_entry.entry_id,
+        [main_sensor, heating_rate_sensor, cooling_rate_sensor, next_action_sensor, debug_sensor],
+    )
 
     async_add_entities([main_sensor, heating_rate_sensor, cooling_rate_sensor, next_action_sensor, debug_sensor], True)
 
-    # Entity-Registry Deaktivierung/Aktivierung für die Raten- und Binär-Sensoren synchronisieren
-    await async_sync_entity_registry_disabled(hass, config_entry)
+    # Entity-Registry Deaktivierung/Aktivierung synchronisieren (entfällt hier, wenn __init__ am Ende einmal zentral synchronisiert)
+    if not domain_data.get("_defer_registry_sync"):
+        await async_sync_entity_registry_disabled(hass, config_entry)
 
     climate_entities = get_climate_entities(config_entry)
     climate_entity = climate_entities[0] if climate_entities else (
@@ -1797,12 +1947,11 @@ async def async_setup_entry(
                             async_write_ha_state_if_enabled(main_sensor)
 
     def _async_update_all_entities(*, invalidate_cache: bool = True):
-        """Triggert ein sofortiges Update aller registrierten Entitäten dieses Entrys."""
+        """Triggert ein sofortiges Update aller registrierten Entitäten dieses Entrys in O(1)."""
         if invalidate_cache:
             invalidate_eval_cache(domain_data)
-        for ent in hass.data.get(f"{DOMAIN}_sensors", []):
-            if getattr(ent, "config_entry", None) and ent.config_entry.entry_id == config_entry.entry_id:
-                async_write_ha_state_if_enabled(ent)
+        for ent in get_entry_entities(hass, config_entry.entry_id):
+            async_write_ha_state_if_enabled(ent)
 
     async def _async_window_debounce_fired() -> None:
         invalidate_eval_cache(domain_data)
@@ -2553,6 +2702,15 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
             "next_slot": next_slot,
         }
 
+    def _state_write_signature(self) -> Any:
+        return freeze_state_signature(
+            (self.available, self.native_value, self.extra_state_attributes, tuple(self.options))
+        )
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Sensorzustand nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
+
 
 class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
     """Live-Sensor für die gemessene und gelernte Aufheizrate in K/h (Version 2.0)."""
@@ -2655,6 +2813,13 @@ class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
             "averages": domain_data.get("averages", {}),
             "average": clean_avg,
         }
+
+    def _state_write_signature(self) -> Any:
+        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Heizraten-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
 
 
 class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
@@ -2759,6 +2924,13 @@ class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
             "average": clean_avg,
         }
 
+    def _state_write_signature(self) -> Any:
+        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Abkühlraten-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
+
 
 class SmartClimateSchedulerNextActionSensor(SensorEntity):
     """Sensor für die nächste geplante Aktion des Zeitplans (Version 2.3.2)."""
@@ -2803,4 +2975,11 @@ class SmartClimateSchedulerNextActionSensor(SensorEntity):
         if isinstance(next_action, dict):
             return {"time": next_action.get("time")}
         return {"time": None}
+
+    def _state_write_signature(self) -> Any:
+        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Nächste-Aktion-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
 

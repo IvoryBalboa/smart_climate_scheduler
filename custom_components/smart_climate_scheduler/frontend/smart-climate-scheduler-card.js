@@ -1265,7 +1265,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
       this._render();
     }
     try {
-      const payload = { type: `${DOMAIN}/get_schedule` };
+      const payload = {
+        type: `${DOMAIN}/get_schedule`,
+        include_available_rooms: false,
+      };
       const targetEntryId = this._config?.config_entry || this._config?.entry_id;
       if (targetEntryId) {
         payload.config_entry = targetEntryId;
@@ -1468,6 +1471,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
         type: `${DOMAIN}/set_climate_mode`,
         entry_id: this._data.entry_id,
         hvac_mode: hvacMode,
+        include_available_rooms: false,
       });
       if (res && res.entry_id) {
         this._data = res;
@@ -3821,25 +3825,49 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       this._render();
     }
     try {
-      const listRes = await this._hass.callWS({ type: `${DOMAIN}/list_entries` });
-      const allEntries = Array.isArray(listRes?.entries) ? listRes.entries : [];
       const configuredIds = Array.isArray(this._config?.rooms)
         ? this._config.rooms.filter(Boolean)
         : [];
-      const targetEntries = configuredIds.length > 0
-        ? configuredIds
-            .map((id) => allEntries.find((e) => e.entry_id === id))
-            .filter(Boolean)
-        : allEntries;
+      let roomsLoaded = false;
+      try {
+        const overviewPayload = { type: `${DOMAIN}/get_overview` };
+        if (configuredIds.length > 0) {
+          overviewPayload.entry_ids = configuredIds;
+        }
+        const ovRes = await this._hass.callWS(overviewPayload);
+        if (Array.isArray(ovRes?.rooms)) {
+          this._roomsData = ovRes.rooms.filter(Boolean);
+          roomsLoaded = true;
+        }
+      } catch (ovErr) {
+        const errCode = String(ovErr?.code || "").toLowerCase();
+        if (errCode && errCode !== "unknown_command") {
+          throw ovErr;
+        }
+      }
 
-      const results = await Promise.all(
-        targetEntries.map((entry) =>
-          this._hass
-            .callWS({ type: `${DOMAIN}/get_schedule`, config_entry: entry.entry_id })
-            .catch(() => null)
-        )
-      );
-      this._roomsData = results.filter(Boolean);
+      if (!roomsLoaded) {
+        const listRes = await this._hass.callWS({ type: `${DOMAIN}/list_entries` });
+        const allEntries = Array.isArray(listRes?.entries) ? listRes.entries : [];
+        const targetEntries = configuredIds.length > 0
+          ? configuredIds
+              .map((id) => allEntries.find((e) => e.entry_id === id))
+              .filter(Boolean)
+          : allEntries;
+
+        const results = await Promise.all(
+          targetEntries.map((entry) =>
+            this._hass
+              .callWS({
+                type: `${DOMAIN}/get_schedule`,
+                config_entry: entry.entry_id,
+                include_available_rooms: false,
+              })
+              .catch(() => null)
+          )
+        );
+        this._roomsData = results.filter(Boolean);
+      }
       this._error = null;
     } catch (err) {
       this._error = err?.message || String(err || "Error loading rooms");
@@ -4040,6 +4068,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         type: `${DOMAIN}/set_climate_mode`,
         entry_id: room.entry_id,
         hvac_mode: hvacMode,
+        include_available_rooms: false,
       });
       if (updated && updated.entry_id) {
         this._roomsData = this._roomsData.map((r) => (r.entry_id === entryId ? updated : r));

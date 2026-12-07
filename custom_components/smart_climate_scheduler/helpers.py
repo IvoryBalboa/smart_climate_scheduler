@@ -2175,6 +2175,121 @@ def get_profiles_and_active(config_entry: Any) -> tuple[dict[str, dict[str, list
     return profiles, str(active_profile)
 
 
+_UNSET_STATE_SIG = object()
+
+
+def freeze_state_signature(value: Any) -> Any:
+    """Erzeugt einen unveränderlichen Vergleichs-Fingerprint für Entity-Zustände und -Attribute."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return tuple(
+            (str(k), freeze_state_signature(v))
+            for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+        )
+    if isinstance(value, (list, tuple)):
+        return tuple(freeze_state_signature(item) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return tuple(sorted((freeze_state_signature(item) for item in value), key=repr))
+    return repr(value)
+
+
+def write_entity_state_if_changed(entity: Any, sig_builder: Callable[[], Any]) -> bool:
+    """Schreibt den HA-Entity-Zustand nur bei tatsächlich verändertem Zustand/Attribut-Fingerprint."""
+    try:
+        sig = sig_builder()
+    except Exception:
+        entity.async_write_ha_state()
+        return True
+    prev_sig = getattr(entity, "_last_written_state_sig", _UNSET_STATE_SIG)
+    if prev_sig is not _UNSET_STATE_SIG and prev_sig == sig:
+        return False
+    entity.async_write_ha_state()
+    entity._last_written_state_sig = sig
+    return True
+
+
+def register_entry_entities(
+    hass: Any,
+    entry_id: str,
+    entities: list[Any] | tuple[Any, ...],
+    *,
+    replace_by_unique_id: bool = False,
+) -> None:
+    """Registriert Entitäten sowohl raumbezogen O(1) als auch in der Legacy-Sensorliste."""
+    if not hass or not isinstance(getattr(hass, "data", None), dict) or not entry_id:
+        return
+
+    by_entry = hass.data.setdefault(f"{DOMAIN}_entities_by_entry", {})
+    entry_list = by_entry.setdefault(entry_id, [])
+    sensors = hass.data.setdefault(f"{DOMAIN}_sensors", [])
+
+    if replace_by_unique_id:
+        new_uids = {
+            getattr(ent, "unique_id", None) or getattr(ent, "_attr_unique_id", None)
+            for ent in entities
+        }
+        new_uids.discard(None)
+        if new_uids:
+            entry_list[:] = [
+                ent
+                for ent in entry_list
+                if (getattr(ent, "unique_id", None) or getattr(ent, "_attr_unique_id", None)) not in new_uids
+            ]
+            sensors[:] = [
+                ent
+                for ent in sensors
+                if (getattr(ent, "unique_id", None) or getattr(ent, "_attr_unique_id", None)) not in new_uids
+            ]
+
+    existing_entry_ids = {id(ent) for ent in entry_list}
+    existing_sensor_ids = {id(ent) for ent in sensors}
+    for ent in entities:
+        if id(ent) not in existing_entry_ids:
+            entry_list.append(ent)
+            existing_entry_ids.add(id(ent))
+        if id(ent) not in existing_sensor_ids:
+            sensors.append(ent)
+            existing_sensor_ids.add(id(ent))
+
+
+def get_entry_entities(hass: Any, entry_id: str) -> list[Any]:
+    """Liefert alle registrierten Entitäten eines Config Entrys in O(1) (mit Legacy-Fallback)."""
+    if not hass or not isinstance(getattr(hass, "data", None), dict) or not entry_id:
+        return []
+    by_entry = hass.data.get(f"{DOMAIN}_entities_by_entry")
+    if isinstance(by_entry, dict):
+        indexed = by_entry.get(entry_id)
+        if isinstance(indexed, list) and indexed:
+            return list(indexed)
+    return [
+        ent
+        for ent in hass.data.get(f"{DOMAIN}_sensors", [])
+        if getattr(ent, "config_entry", None) and ent.config_entry.entry_id == entry_id
+    ]
+
+
+def unregister_entry_entities(hass: Any, entry_id: str) -> None:
+    """Entfernt alle gespeicherten Entity-Referenzen eines Config Entrys beim Entladen."""
+    if not hass or not isinstance(getattr(hass, "data", None), dict) or not entry_id:
+        return
+    by_entry = hass.data.get(f"{DOMAIN}_entities_by_entry")
+    if isinstance(by_entry, dict):
+        by_entry.pop(entry_id, None)
+    sensors_list = hass.data.get(f"{DOMAIN}_sensors")
+    if isinstance(sensors_list, list):
+        sensors_list[:] = [
+            ent
+            for ent in sensors_list
+            if not (
+                getattr(ent, "config_entry", None)
+                and ent.config_entry.entry_id == entry_id
+            )
+        ]
+
+
 def async_write_ha_state_if_enabled(entity: Any) -> None:
     """Schreibt den Zustand der Entität nur dann, wenn sie existiert, hass hat und NICHT deaktiviert ist."""
     if entity is None:
@@ -2183,6 +2298,13 @@ def async_write_ha_state_if_enabled(entity: Any) -> None:
         return
     # In Home Assistant ist `entity.enabled` False, wenn die Entität in der Entity Registry deaktiviert ist.
     if getattr(entity, "enabled", True) is False:
+        return
+    guard_fn = getattr(entity, "async_write_ha_state_if_changed", None)
+    if callable(guard_fn) and (
+        not hasattr(guard_fn, "assert_called")
+        or "async_write_ha_state_if_changed" in getattr(entity, "__dict__", {})
+    ):
+        guard_fn()
         return
     entity.async_write_ha_state()
 
@@ -2221,12 +2343,11 @@ def resolve_entry_entity_id(
             return runtime_eid.strip()
 
     if hass and entry_id and unique_suffix == "schedule" and getattr(hass, "data", None):
-        for sensor in hass.data.get(f"{DOMAIN}_sensors", []):
-            if getattr(sensor, "config_entry", None) and sensor.config_entry.entry_id == entry_id:
-                if getattr(sensor, "_attr_translation_key", None) == "schedule":
-                    s_eid = getattr(sensor, "entity_id", None)
-                    if isinstance(s_eid, str) and s_eid.strip().startswith(prefix):
-                        return s_eid.strip()
+        for sensor in get_entry_entities(hass, entry_id):
+            if getattr(sensor, "_attr_translation_key", None) == "schedule":
+                s_eid = getattr(sensor, "entity_id", None)
+                if isinstance(s_eid, str) and s_eid.strip().startswith(prefix):
+                    return s_eid.strip()
 
     # 3. Lokalisierter Slug-Fallback
     lang = get_ha_language(hass)

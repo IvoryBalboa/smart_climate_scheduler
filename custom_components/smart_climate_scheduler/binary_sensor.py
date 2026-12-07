@@ -26,10 +26,13 @@ from .const import (
 from .evaluation import evaluate_state
 from .helpers import (
     async_sync_entity_registry_disabled,
+    freeze_state_signature,
     get_config_entry_slug,
     get_device_info,
     get_ha_language,
     get_localized_slug_suffix,
+    register_entry_entities,
+    write_entity_state_if_changed,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,11 +52,15 @@ async def async_setup_entry(
     if isinstance(domain_data, dict):
         domain_data["anomaly_binary_sensor"] = anomaly_binary
 
-    sensors = hass.data.setdefault(f"{DOMAIN}_sensors", [])
-    sensors.extend([preheat_binary, cooldown_binary, anomaly_binary])
+    register_entry_entities(
+        hass,
+        config_entry.entry_id,
+        [preheat_binary, cooldown_binary, anomaly_binary],
+    )
 
     async_add_entities([preheat_binary, cooldown_binary, anomaly_binary], True)
-    await async_sync_entity_registry_disabled(hass, config_entry)
+    if not (isinstance(domain_data, dict) and domain_data.get("_defer_registry_sync")):
+        await async_sync_entity_registry_disabled(hass, config_entry)
 
 
 class SmartClimateSchedulerPreheatBinarySensor(BinarySensorEntity):
@@ -117,6 +124,13 @@ class SmartClimateSchedulerPreheatBinarySensor(BinarySensorEntity):
             "effective_rate_k_h": preheat.get("effective_rate_k_h"),
         }
 
+    def _state_write_signature(self) -> object:
+        return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Preheat-Binary-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
+
 
 class SmartClimateSchedulerCooldownBinarySensor(BinarySensorEntity):
     """Binary-Sensor für den aktiven Zustand des vorzeitigen Abkühlens (Cooldown)."""
@@ -179,6 +193,13 @@ class SmartClimateSchedulerCooldownBinarySensor(BinarySensorEntity):
             "effective_loss_rate_k_h": cooldown.get("effective_loss_rate_k_h"),
             "target_preset": cooldown.get("target_preset"),
         }
+
+    def _state_write_signature(self) -> object:
+        return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Cooldown-Binary-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
 
 
 class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
@@ -263,4 +284,11 @@ class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
             "thermostat_heating": snap.get("thermostat_heating", False),
             "window_open": snap.get("window_open", False),
         }
+
+    def _state_write_signature(self) -> object:
+        return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Anomalie-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
 

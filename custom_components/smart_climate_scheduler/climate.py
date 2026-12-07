@@ -1,6 +1,7 @@
 """Climate-Plattform (verpflichtender Raum-Wrapper) für Smart Climate Scheduler (Version 4.0.0)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from typing import Any
@@ -29,15 +30,19 @@ from .helpers import (
     async_write_ha_state_if_enabled,
     can_schedule_background_task,
     compute_room_desired_heating_state,
+    freeze_state_signature,
     get_climate_entities,
     get_config_entry_slug,
     get_custom_presets,
     get_device_info,
+    get_entry_entities,
     get_preset_temperature,
     get_profiles_and_active,
     get_target_hvac_mode,
+    register_entry_entities,
     reset_opportunistic_kickstart,
     resolve_preset_key,
+    write_entity_state_if_changed,
 )
 from .timeline import get_next_regular_slot_start
 from .trv_dispatch import (
@@ -93,16 +98,12 @@ async def async_setup_entry(
     entity = SmartClimateSchedulerClimate(hass, config_entry)
     domain_data["climate_entity"] = entity
 
-    sensors = hass.data.setdefault(f"{DOMAIN}_sensors", [])
-    sensors[:] = [
-        ent
-        for ent in sensors
-        if not (
-            getattr(ent, "unique_id", None) == entity.unique_id
-            or getattr(ent, "_attr_unique_id", None) == entity.unique_id
-        )
-    ]
-    sensors.append(entity)
+    register_entry_entities(
+        hass,
+        config_entry.entry_id,
+        [entity],
+        replace_by_unique_id=True,
+    )
 
     async_add_entities([entity], True)
 
@@ -168,9 +169,8 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         if callable(update_all):
             update_all()
         else:
-            for ent in self.hass.data.get(f"{DOMAIN}_sensors", []):
-                if getattr(ent, "config_entry", None) and ent.config_entry.entry_id == self.config_entry.entry_id:
-                    async_write_ha_state_if_enabled(ent)
+            for ent in get_entry_entities(self.hass, self.config_entry.entry_id):
+                async_write_ha_state_if_enabled(ent)
             async_write_ha_state_if_enabled(self)
 
         resched = domain_data.get("reschedule_target_timer")
@@ -385,24 +385,62 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             )
 
     async def _async_turn_off_physical_trvs(self) -> None:
-        """Schaltet alle erreichbaren physischen Thermostate des Raums auf 'off'."""
+        """Schaltet alle erreichbaren physischen Thermostate des Raums parallel auf 'off'."""
         climate_entities = get_climate_entities(self.config_entry)
         domain_data = self._get_domain_data()
         entry_name = getattr(self.config_entry, "title", None) or self.config_entry.entry_id
         states_mgr = getattr(self.hass, "states", None)
+        trvs_to_turn_off: list[str] = []
         for cl_id in climate_entities:
             st_obj = states_mgr.get(cl_id) if states_mgr else None
             if not st_obj or st_obj.state in ("unavailable", "unknown", "None", None):
                 continue
             if str(st_obj.state).lower() != "off":
-                await async_dispatch_trv_hvac_mode(
-                    self.hass,
-                    entry_name,
-                    domain_data,
-                    cl_id,
-                    "off",
-                    reason_text="Raumthermostat ausgeschaltet",
-                )
+                trvs_to_turn_off.append(cl_id)
+
+        if not trvs_to_turn_off:
+            return
+        if len(trvs_to_turn_off) > 1:
+            await asyncio.gather(
+                *(
+                    async_dispatch_trv_hvac_mode(
+                        self.hass,
+                        entry_name,
+                        domain_data,
+                        cl_id,
+                        "off",
+                        reason_text="Raumthermostat ausgeschaltet",
+                    )
+                    for cl_id in trvs_to_turn_off
+                ),
+                return_exceptions=True,
+            )
+        else:
+            await async_dispatch_trv_hvac_mode(
+                self.hass,
+                entry_name,
+                domain_data,
+                trvs_to_turn_off[0],
+                "off",
+                reason_text="Raumthermostat ausgeschaltet",
+            )
+
+    def _state_write_signature(self) -> Any:
+        return freeze_state_signature(
+            (
+                self.available,
+                self.hvac_mode,
+                self.hvac_action,
+                self.native_current_temperature,
+                self.native_target_temperature,
+                self.preset_mode,
+                self.extra_state_attributes,
+            )
+        )
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Climate-Zustand nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode | str) -> None:
         """Wechselt zwischen AUTO (Zeitplan), HEAT (Manuell) und OFF (Aus)."""

@@ -1,6 +1,7 @@
 """Frontend static hosting, JS resource registration, and WebSocket API for the Timeline Lovelace Card."""
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import inspect
@@ -172,7 +173,13 @@ def _resolve_target_entry(hass: Any, entry_id: str | None = None, entity_id: str
     return entry_obj, domain_data
 
 
-def _build_schedule_payload(hass: Any, entry_obj: Any, domain_data: dict | None) -> dict[str, Any]:
+def _build_schedule_payload(
+    hass: Any,
+    entry_obj: Any,
+    domain_data: dict | None,
+    *,
+    include_available_rooms: bool = True,
+) -> dict[str, Any]:
     """Assemble full schedule, live status, and linked entity metadata for the Lovelace card."""
     lang = get_ha_language(hass)
     schedule_entity_id = resolve_entry_entity_id(
@@ -308,32 +315,12 @@ def _build_schedule_payload(hass: Any, entry_obj: Any, domain_data: dict | None)
     win_pending_action = w_state.get("pending_action") if isinstance(w_state, dict) else None
     win_pending_until = w_state.get("pending_until") if isinstance(w_state, dict) else None
 
-    # List all configured rooms so users/editor can switch or inspect
-    available_rooms: list[dict[str, Any]] = []
-    for eid, ddata in hass.data.get(DOMAIN, {}).items():
-        if not isinstance(ddata, dict) or eid.startswith("_"):
-            continue
-        ce = hass.config_entries.async_get_entry(eid)
-        if ce:
-            r_sched = resolve_entry_entity_id(
-                hass,
-                ce,
-                "sensor",
-                "schedule",
-                runtime_key="main_sensor",
-            )
-            available_rooms.append(
-                {
-                    "entry_id": eid,
-                    "name": ce.title or ce.data.get("name") or eid,
-                    "entity_id": r_sched,
-                    "climate_entities": get_climate_entities(ce),
-                }
-            )
+    # List all configured rooms only when requested (avoid N*N fan-out in overview/bulk calls)
+    available_rooms: list[dict[str, Any]] = _list_available_rooms(hass) if include_available_rooms else []
 
     anomaly_snap = evaluate_and_update_anomaly(hass, entry_obj, domain_data)
 
-    return {
+    payload: dict[str, Any] = {
         "entry_id": entry_obj.entry_id,
         "room_name": entry_obj.title or entry_obj.data.get("name") or entry_obj.entry_id,
         "language": lang,
@@ -380,8 +367,10 @@ def _build_schedule_payload(hass: Any, entry_obj: Any, domain_data: dict | None)
         "overrides": overrides,
         "heating_rate": debug_info.get("heating_rate") if isinstance(debug_info, dict) else None,
         "cooling_rate": debug_info.get("cooling_rate") if isinstance(debug_info, dict) else None,
-        "available_rooms": available_rooms,
     }
+    if include_available_rooms:
+        payload["available_rooms"] = available_rooms
+    return payload
 
 
 async def _async_persist_profiles_and_apply(
@@ -399,6 +388,7 @@ async def _async_persist_profiles_and_apply(
 
     if isinstance(domain_data, dict):
         domain_data["_updating_from_card"] = True
+        domain_data["_skip_next_update_listener_sync"] = True
         invalidate_eval_cache(domain_data)
 
     hass.config_entries.async_update_entry(entry_obj, options=new_options)
@@ -469,7 +459,46 @@ async def async_ws_get_schedule(hass: Any, msg: dict[str, Any]) -> tuple[dict[st
     )
     if not entry_obj:
         return None, ("not_found", "Smart Climate Scheduler room entry not found")
-    return _build_schedule_payload(hass, entry_obj, domain_data), None
+    include_rooms = bool(msg.get("include_available_rooms", True))
+    return _build_schedule_payload(
+        hass,
+        entry_obj,
+        domain_data,
+        include_available_rooms=include_rooms,
+    ), None
+
+
+async def async_ws_get_overview(hass: Any, msg: dict[str, Any] | None = None) -> tuple[dict[str, Any], None]:
+    """Return overview payloads for multiple (or all) rooms in a single WebSocket roundtrip."""
+    if not hass:
+        return {"rooms": []}, None
+    msg = msg or {}
+    domain_entries = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+
+    raw_entry_ids = msg.get("entry_ids")
+    target_entries: list[tuple[Any, dict | None]] = []
+    if isinstance(raw_entry_ids, list) and raw_entry_ids:
+        for raw_eid in raw_entry_ids:
+            eid = str(raw_eid or "").strip()
+            if not eid or eid.startswith("_"):
+                continue
+            ce, ddata = _resolve_target_entry(hass, entry_id=eid)
+            if ce:
+                target_entries.append((ce, ddata))
+    else:
+        for eid, ddata in domain_entries.items():
+            if not isinstance(ddata, dict) or str(eid).startswith("_"):
+                continue
+            ce = hass.config_entries.async_get_entry(eid)
+            if ce:
+                target_entries.append((ce, ddata))
+        target_entries.sort(key=lambda item: str(item[0].title or item[0].data.get("name") or item[0].entry_id).lower())
+
+    rooms = [
+        _build_schedule_payload(hass, ce, ddata, include_available_rooms=False)
+        for ce, ddata in target_entries
+    ]
+    return {"rooms": rooms}, None
 
 
 async def async_ws_save_day_slots(hass: Any, msg: dict[str, Any]) -> tuple[dict[str, Any] | None, tuple[str, str] | None]:
@@ -621,6 +650,8 @@ async def _async_apply_mode_for_entry(
     entry_obj: Any,
     domain_data: dict | None,
     hvac_mode: str,
+    *,
+    include_available_rooms: bool = True,
 ) -> dict[str, Any]:
     """Set HVAC mode ('auto', 'heat', 'off') for a single ConfigEntry."""
     if not isinstance(domain_data, dict):
@@ -669,6 +700,7 @@ async def _async_apply_mode_for_entry(
         if mode_str == "off":
             states_mgr = getattr(hass, "states", None)
             entry_name = getattr(entry_obj, "title", None) or entry_obj.entry_id
+            trvs_to_turn_off: list[str] = []
             for cl_id in get_climate_entities(entry_obj):
                 st_obj = states_mgr.get(cl_id) if states_mgr else None
                 if st_obj and str(getattr(st_obj, "state", "") or "").lower() not in (
@@ -678,20 +710,42 @@ async def _async_apply_mode_for_entry(
                     "none",
                     "",
                 ):
-                    await async_dispatch_trv_hvac_mode(
-                        hass,
-                        entry_name,
-                        domain_data,
-                        cl_id,
-                        "off",
-                        reason_text="UI-Modus auf 'off' gesetzt",
-                    )
+                    trvs_to_turn_off.append(cl_id)
+            if len(trvs_to_turn_off) > 1:
+                await asyncio.gather(
+                    *(
+                        async_dispatch_trv_hvac_mode(
+                            hass,
+                            entry_name,
+                            domain_data,
+                            cl_id,
+                            "off",
+                            reason_text="UI-Modus auf 'off' gesetzt",
+                        )
+                        for cl_id in trvs_to_turn_off
+                    ),
+                    return_exceptions=True,
+                )
+            elif len(trvs_to_turn_off) == 1:
+                await async_dispatch_trv_hvac_mode(
+                    hass,
+                    entry_name,
+                    domain_data,
+                    trvs_to_turn_off[0],
+                    "off",
+                    reason_text="UI-Modus auf 'off' gesetzt",
+                )
 
         update_all = domain_data.get("update_all_entities")
         if callable(update_all):
             update_all()
 
-    return _build_schedule_payload(hass, entry_obj, domain_data)
+    return _build_schedule_payload(
+        hass,
+        entry_obj,
+        domain_data,
+        include_available_rooms=include_available_rooms,
+    )
 
 
 async def async_ws_set_climate_mode(hass: Any, msg: dict[str, Any]) -> tuple[dict[str, Any] | None, tuple[str, str] | None]:
@@ -706,14 +760,41 @@ async def async_ws_set_climate_mode(hass: Any, msg: dict[str, Any]) -> tuple[dic
         if not target_ids:
             return None, ("invalid_targets", "entry_ids must be a non-empty list")
 
-        payloads: list[dict[str, Any]] = []
+        resolved_targets: list[tuple[Any, dict | None]] = []
         for eid in target_ids:
             entry_obj, domain_data = _resolve_target_entry(hass, entry_id=eid)
             if entry_obj:
-                payloads.append(await _async_apply_mode_for_entry(hass, entry_obj, domain_data, hvac_mode))
+                resolved_targets.append((entry_obj, domain_data))
 
-        if not payloads:
+        if not resolved_targets:
             return None, ("not_found", "No matching Smart Climate Scheduler room entries found")
+
+        if len(resolved_targets) > 1:
+            payloads = list(
+                await asyncio.gather(
+                    *(
+                        _async_apply_mode_for_entry(
+                            hass,
+                            entry_obj,
+                            domain_data,
+                            hvac_mode,
+                            include_available_rooms=False,
+                        )
+                        for entry_obj, domain_data in resolved_targets
+                    )
+                )
+            )
+        else:
+            entry_obj, domain_data = resolved_targets[0]
+            payloads = [
+                await _async_apply_mode_for_entry(
+                    hass,
+                    entry_obj,
+                    domain_data,
+                    hvac_mode,
+                    include_available_rooms=False,
+                )
+            ]
         return {"rooms": payloads, "updated_count": len(payloads)}, None
 
     entry_obj, domain_data = _resolve_target_entry(
@@ -724,7 +805,14 @@ async def async_ws_set_climate_mode(hass: Any, msg: dict[str, Any]) -> tuple[dic
     if not entry_obj:
         return None, ("not_found", "Smart Climate Scheduler room entry not found")
 
-    payload = await _async_apply_mode_for_entry(hass, entry_obj, domain_data, hvac_mode)
+    include_rooms = bool(msg.get("include_available_rooms", True))
+    payload = await _async_apply_mode_for_entry(
+        hass,
+        entry_obj,
+        domain_data,
+        hvac_mode,
+        include_available_rooms=include_rooms,
+    )
     return payload, None
 
 
@@ -784,6 +872,7 @@ async def async_ws_save_custom_presets(
 
     if isinstance(domain_data, dict):
         domain_data["_updating_from_card"] = True
+        domain_data["_skip_next_update_listener_sync"] = True
         invalidate_eval_cache(domain_data)
 
     hass.config_entries.async_update_entry(entry_obj, data=new_data, options=new_options)
@@ -871,6 +960,7 @@ async def async_register_frontend_and_ws(hass: Any) -> None:
                 vol.Optional("config_entry"): str,
                 vol.Optional("entry_id"): str,
                 vol.Optional("entity_id"): str,
+                vol.Optional("include_available_rooms"): bool,
             }
         )
         @websocket_api.async_response
@@ -880,6 +970,17 @@ async def async_register_frontend_and_ws(hass: Any) -> None:
                 connection.send_error(msg["id"], err[0], err[1])
             else:
                 connection.send_result(msg["id"], res)
+
+        @websocket_api.websocket_command(
+            {
+                vol.Required("type"): f"{DOMAIN}/get_overview",
+                vol.Optional("entry_ids"): list,
+            }
+        )
+        @websocket_api.async_response
+        async def _ws_get_overview(hass_obj, connection, msg):
+            res, _ = await async_ws_get_overview(hass_obj, msg)
+            connection.send_result(msg["id"], res)
 
         @websocket_api.websocket_command(
             {
@@ -965,6 +1066,7 @@ async def async_register_frontend_and_ws(hass: Any) -> None:
                 vol.Optional("entry_id"): str,
                 vol.Optional("entity_id"): str,
                 vol.Optional("entry_ids"): list,
+                vol.Optional("include_available_rooms"): bool,
             }
         )
         @websocket_api.async_response
@@ -994,6 +1096,7 @@ async def async_register_frontend_and_ws(hass: Any) -> None:
 
         websocket_api.async_register_command(hass, _ws_list_entries)
         websocket_api.async_register_command(hass, _ws_get_schedule)
+        websocket_api.async_register_command(hass, _ws_get_overview)
         websocket_api.async_register_command(hass, _ws_save_day_slots)
         websocket_api.async_register_command(hass, _ws_copy_day_slots)
         websocket_api.async_register_command(hass, _ws_manage_profile)

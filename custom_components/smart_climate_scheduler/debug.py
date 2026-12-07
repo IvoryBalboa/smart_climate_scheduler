@@ -14,6 +14,7 @@ from .const import (
 )
 from .evaluation import evaluate_state
 from .helpers import (
+    freeze_state_signature,
     get_config_entry_slug,
     get_device_info,
     get_ha_language,
@@ -22,6 +23,7 @@ from .helpers import (
     get_room_temp_sensor,
     get_sync_external_temp_config,
     resolve_external_temp_number_targets,
+    write_entity_state_if_changed,
 )
 
 
@@ -146,3 +148,10 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             "external_temp_sync": ext_sync_diag,
             **debug_info,
         }
+
+    def _state_write_signature(self) -> object:
+        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Diagnose-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)

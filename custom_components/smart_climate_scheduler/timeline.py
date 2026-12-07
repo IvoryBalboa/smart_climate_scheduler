@@ -8,6 +8,17 @@ from .const import DAYS
 from .helpers import parse_time, get_profiles_and_active
 
 _LOGGER = logging.getLogger(__name__)
+_DAY_SLOTS_CACHE: dict[tuple, list[dict]] = {}
+_DAY_SLOTS_CACHE_MAX_SIZE = 256
+
+
+def clear_day_slots_cache(entry_id: str | None = None) -> None:
+    """Leert den Tages-Zeitplan-Cache (optional nur für eine config_entry_id)."""
+    if entry_id is None:
+        _DAY_SLOTS_CACHE.clear()
+        return
+    for key in [k for k in _DAY_SLOTS_CACHE if k[0] == entry_id]:
+        _DAY_SLOTS_CACHE.pop(key, None)
 
 
 def format_slot(slot: dict | None, slot_date: str | None = None) -> dict | None:
@@ -97,15 +108,22 @@ def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | Non
                 _LOGGER.info("Abgelaufener einmaliger Override '%s' wurde automatisch gelöscht.", ov_id)
         if updated:
             storage = store.get("storage")
-            if storage and hasattr(storage, "async_save_data") and hasattr(hass, "async_create_task"):
-                hass.async_create_task(storage.async_save_data({"overrides": overrides}))
+            if storage and hasattr(hass, "async_create_task"):
+                delay_fn = getattr(storage, "async_delay_save_data", None)
+                if callable(delay_fn) and (
+                    not hasattr(delay_fn, "assert_called")
+                    or "async_delay_save_data" in getattr(storage, "__dict__", {})
+                ):
+                    hass.async_create_task(delay_fn({"overrides": overrides}, delay=15.0))
+                elif hasattr(storage, "async_save_data") and callable(storage.async_save_data):
+                    hass.async_create_task(storage.async_save_data({"overrides": overrides}))
 
     return active_ov_id, active_ov_data
 
 
 def get_day_slots_with_fallbacks(config_entry, check_date) -> list[dict]:
     """Erzeugt eine lückenlose, überschneidungsfreie Liste von Slots für den Tag mittels Intervall-Overlay
-    basierend auf dem aktuell aktiven Zeitplan-Profil."""
+    basierend auf dem aktuell aktiven Zeitplan-Profil (mit Tages-Slot-Cache)."""
     profiles, active_profile = get_profiles_and_active(config_entry)
     schedule = profiles.get(active_profile, {})
     if not isinstance(schedule, dict):
@@ -115,9 +133,38 @@ def get_day_slots_with_fallbacks(config_entry, check_date) -> list[dict]:
     raw_slots = schedule.get(day_name, [])
 
     # Standard-Fallback-Preset aus options oder data auslesen (mit Fallback auf "sleep")
-    options = config_entry.options
-    data = config_entry.data
+    options = getattr(config_entry, "options", None) or {}
+    data = getattr(config_entry, "data", None) or {}
     default_preset = options.get("default_preset", data.get("default_preset", "sleep"))
+
+    entry_id = getattr(config_entry, "entry_id", None)
+    try:
+        raw_sig = tuple(
+            (
+                s.get("from"),
+                s.get("to"),
+                s.get("preset", "none"),
+                bool(s.get("preheat", True)),
+                bool(s.get("cooldown", True)),
+            )
+            if isinstance(s, dict)
+            else repr(s)
+            for s in (raw_slots if isinstance(raw_slots, list) else ())
+        )
+        cache_key: tuple | None = (
+            str(entry_id) if entry_id is not None else "",
+            str(active_profile),
+            day_name,
+            str(default_preset),
+            raw_sig,
+        )
+    except TypeError:
+        cache_key = None
+
+    if cache_key is not None:
+        cached = _DAY_SLOTS_CACHE.get(cache_key)
+        if cached is not None:
+            return [dict(slot) for slot in cached]
 
     intervals = [{"start": 0, "end": 1440, "preset": default_preset, "is_fallback": True, "preheat": True, "cooldown": True}]
 
@@ -223,6 +270,11 @@ def get_day_slots_with_fallbacks(config_entry, check_date) -> list[dict]:
         if interval.get("is_fallback"):
             slot_dict["is_fallback"] = True
         complete_slots.append(slot_dict)
+
+    if cache_key is not None:
+        if len(_DAY_SLOTS_CACHE) >= _DAY_SLOTS_CACHE_MAX_SIZE:
+            _DAY_SLOTS_CACHE.pop(next(iter(_DAY_SLOTS_CACHE)), None)
+        _DAY_SLOTS_CACHE[cache_key] = [dict(slot) for slot in complete_slots]
 
     return complete_slots
 

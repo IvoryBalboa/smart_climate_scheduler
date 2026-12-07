@@ -21,6 +21,7 @@ from .helpers import (
     clear_event_coalescing_timer,
     clear_startup_grace_state,
     get_climate_entities,
+    get_entry_entities,
     get_profiles_and_active,
     invalidate_external_temp_targets_cache,
     invalidate_weather_forecast_cache,
@@ -29,9 +30,11 @@ from .helpers import (
     parse_time,
     reset_opportunistic_kickstart,
     safe_float as _safe_float,
+    unregister_entry_entities,
 )
 from .evaluation import invalidate_eval_cache
 from .frontend_api import async_register_frontend_and_ws
+from .timeline import clear_day_slots_cache
 from .trv_dispatch import clear_trv_ext_temp_timer, clear_trv_retry_timer, reset_trv_dispatch_state
 from .zones import clear_shared_zone_cache
 
@@ -197,9 +200,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             stored_data.get("kickstart_trv_profiles")
         ),
         "anomaly_state": {},
+        "_defer_registry_sync": True,
     }
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    finally:
+        entry_store = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if isinstance(entry_store, dict):
+            entry_store.pop("_defer_registry_sync", None)
     await async_sync_device_registry_version(hass, entry)
     await async_sync_entity_registry_disabled(hass, entry)
     await async_register_frontend_and_ws(hass)
@@ -681,9 +690,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _write_entry_entities_and_reschedule(hass: HomeAssistant, entry_id: str, entry_data: Any) -> None:
-    for sensor in hass.data.get(f"{DOMAIN}_sensors", []):
-        if getattr(sensor, "config_entry", None) and sensor.config_entry.entry_id == entry_id:
-            async_write_ha_state_if_enabled(sensor)
+    for sensor in get_entry_entities(hass, entry_id):
+        async_write_ha_state_if_enabled(sensor)
     if isinstance(entry_data, dict):
         resched = entry_data.get("reschedule_target_timer")
         if callable(resched):
@@ -723,16 +731,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        sensors_list = hass.data.get(f"{DOMAIN}_sensors")
-        if isinstance(sensors_list, list):
-            sensors_list[:] = [
-                ent
-                for ent in sensors_list
-                if not (
-                    getattr(ent, "config_entry", None)
-                    and ent.config_entry.entry_id == entry.entry_id
-                )
-            ]
+        unregister_entry_entities(hass, entry.entry_id)
+        clear_day_slots_cache(entry.entry_id)
         unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
         if isinstance(unloaded_store, dict):
             storage = unloaded_store.get("storage")
@@ -750,6 +750,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             clear_startup_grace_state(hass)
             invalidate_weather_forecast_cache(hass)
             clear_shared_zone_cache(hass)
+            clear_day_slots_cache()
             hass.services.async_remove(DOMAIN, "set_override")
             hass.services.async_remove(DOMAIN, "remove_override")
             hass.services.async_remove(DOMAIN, "set_schedule_profile")
@@ -775,8 +776,10 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
         domain_data.pop("_updating_from_switch", False)
         or domain_data.pop("_updating_from_card", False)
     ):
-        # Optionen wurden durch Options-Switch oder Timeline-Karte geändert:
-        # Kein störender Plattform-Reload nötig, sofortiges Update der Sensoren und Schalter
+        # Optionen wurden durch Options-Switch, Profil-Select oder Timeline-Karte geändert:
+        # Kein Plattform-Reload nötig; falls der Aufrufer bereits aktualisiert hat, doppelten Durchlauf sparen.
+        if domain_data.pop("_skip_next_update_listener_sync", False):
+            return
         await async_sync_entity_registry_disabled(hass, entry)
         await _async_update_sensors(hass, entry.entry_id)
         return

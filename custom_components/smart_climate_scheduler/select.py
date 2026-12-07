@@ -84,9 +84,10 @@ class SmartClimateSchedulerProfileSelect(SelectEntity):
 
         _LOGGER.info("Schedule profile for '%s' switched: %s -> %s", self.entity_id, current_profile, option)
 
-        # 1. Update config entry options without triggering integration reload
+        # 1. Update config entry options without triggering integration reload or duplicate listener sync
         domain_data = self.hass.data.setdefault(DOMAIN, {}).setdefault(self.config_entry.entry_id, {})
         domain_data["_updating_from_switch"] = True
+        domain_data["_skip_next_update_listener_sync"] = True
 
         new_options = dict(self.config_entry.options)
         new_options["active_profile"] = option
