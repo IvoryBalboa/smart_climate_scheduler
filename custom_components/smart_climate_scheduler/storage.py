@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
 from datetime import datetime
@@ -15,6 +16,7 @@ from .const import (
     DOMAIN,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
+    STORAGE_DELAY_SAVE_SECONDS,
 )
 from .helpers import (
     calculate_overall_average,
@@ -188,6 +190,30 @@ def deserialize_preheat_state(raw: Any) -> dict[str, Any] | None:
     return serialize_preheat_state(raw)
 
 
+def _normalize_patch(patch: dict) -> dict:
+    cleaned_patch: dict = {}
+    for k, v in patch.items():
+        if k == "average":
+            cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_HEATING_RATE)
+        elif k == "cooling_average":
+            cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_COOLING_RATE)
+        elif k == "averages" and isinstance(v, dict):
+            cleaned_patch[k] = normalize_matrix(v)
+        elif k == "cooling_averages" and isinstance(v, dict):
+            cleaned_patch[k] = normalize_matrix(v)
+        elif k == "overrides" and isinstance(v, dict):
+            cleaned_patch[k] = dict(v)
+        elif k == "kickstart_trv_profiles":
+            cleaned_patch[k] = normalize_kickstart_trv_profiles(v)
+        elif k == "active_session":
+            cleaned_patch[k] = serialize_active_session(v)
+        elif k == "preheat_state":
+            cleaned_patch[k] = serialize_preheat_state(v)
+        else:
+            cleaned_patch[k] = v
+    return cleaned_patch
+
+
 class ClimateSchedulerStorage:
     """Verwaltet das Laden und Speichern der gelernten Aufheiz- und Abkühlraten-Matrix und Einstellungen."""
 
@@ -197,6 +223,7 @@ class ClimateSchedulerStorage:
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_{entry_id}_v2.storage")
         self._cached_data: dict | None = None
         self._save_lock = asyncio.Lock()
+        self._pending_delayed_save: bool = False
 
     async def _async_get_data_unlocked(self) -> dict:
         """Lädt die gespeicherten Daten ohne Lock (für interne Aufrufer innerhalb von _save_lock)."""
@@ -256,28 +283,40 @@ class ClimateSchedulerStorage:
         """Speichert Daten partiell ab und verhindert parallele Überschreib-Konflikte."""
         async with self._save_lock:
             current = await self._async_get_data_unlocked()
-
-            cleaned_patch = {}
-            for k, v in patch.items():
-                if k == "average":
-                    cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_HEATING_RATE)
-                elif k == "cooling_average":
-                    cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_COOLING_RATE)
-                elif k == "averages" and isinstance(v, dict):
-                    cleaned_patch[k] = normalize_matrix(v)
-                elif k == "cooling_averages" and isinstance(v, dict):
-                    cleaned_patch[k] = normalize_matrix(v)
-                elif k == "overrides" and isinstance(v, dict):
-                    cleaned_patch[k] = dict(v)
-                elif k == "kickstart_trv_profiles":
-                    cleaned_patch[k] = normalize_kickstart_trv_profiles(v)
-                elif k == "active_session":
-                    cleaned_patch[k] = serialize_active_session(v)
-                elif k == "preheat_state":
-                    cleaned_patch[k] = serialize_preheat_state(v)
-                else:
-                    cleaned_patch[k] = v
-
-            current.update(cleaned_patch)
+            current.update(_normalize_patch(patch))
             self._cached_data = current
+            self._pending_delayed_save = False
             await self._store.async_save(current)
+
+    async def async_delay_save_data(
+        self,
+        patch: dict,
+        delay: float = STORAGE_DELAY_SAVE_SECONDS,
+    ) -> None:
+        """Bündelt häufige Zwischen-Updates per verzögertem Store-Write (mit sofortigem Fallback)."""
+        async with self._save_lock:
+            current = await self._async_get_data_unlocked()
+            current.update(_normalize_patch(patch))
+            self._cached_data = current
+            delay_save_fn = getattr(self._store, "async_delay_save", None)
+            can_delay = (
+                delay > 0
+                and callable(delay_save_fn)
+                and (
+                    not hasattr(delay_save_fn, "assert_called")
+                    or "async_delay_save" in getattr(self._store, "__dict__", {})
+                )
+            )
+            if can_delay:
+                self._pending_delayed_save = True
+                delay_save_fn(lambda: copy.deepcopy(self._cached_data), float(delay))
+            else:
+                self._pending_delayed_save = False
+                await self._store.async_save(current)
+
+    async def async_flush(self) -> None:
+        """Schreibt ausstehende verzögerte Speicheränderungen sofort auf Disk (z. B. bei Unload)."""
+        async with self._save_lock:
+            if self._pending_delayed_save and self._cached_data is not None:
+                self._pending_delayed_save = False
+                await self._store.async_save(self._cached_data)

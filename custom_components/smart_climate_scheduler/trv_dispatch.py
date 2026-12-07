@@ -455,7 +455,14 @@ async def async_dispatch_trv_temperature(
 
         prev_target = st.get("temp_target")
         if prev_target is None or abs(float(prev_target) - desired_round) >= 0.05:
-            _reset_temp_tracking(st, desired_round)
+            has_transport_error = bool(st.get("last_error")) and (
+                bool(st.get("temp_max_retries_reached"))
+                or int(st.get("temp_retry_count", 0) or 0) > 0
+            )
+            if has_transport_error:
+                st["temp_target"] = desired_round
+            else:
+                _reset_temp_tracking(st, desired_round)
 
         is_half_open_probe = False
         if st.get("temp_max_retries_reached"):

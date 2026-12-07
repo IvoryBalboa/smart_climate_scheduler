@@ -57,6 +57,7 @@ from .const import (
     MIN_TARGET_TEMP,
     STARTUP_GRACE_SECONDS,
     VERSION,
+    WEATHER_FORECAST_CACHE_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -1553,8 +1554,48 @@ def parse_datetime(dt_val: Any) -> datetime | None:
         return None
 
 
-async def async_get_hourly_forecast(hass, weather_entity: str | None) -> list[dict]:
-    """Ermittelt die stündliche Wettervorhersage (modern per weather.get_forecasts oder Attribut)."""
+def _get_shared_weather_forecast_stores(hass: Any) -> tuple[dict[str, tuple[float, list[dict]]] | None, dict[str, asyncio.Lock] | None]:
+    """Liefert den zentralen Vorhersage-Cache und per-Entität-Locks unter hass.data[DOMAIN]."""
+    hass_data = getattr(hass, "data", None) if hass else None
+    if not isinstance(hass_data, dict):
+        return None, None
+    domain_root = hass_data.setdefault(DOMAIN, {})
+    if not isinstance(domain_root, dict):
+        return None, None
+    cache = domain_root.setdefault("_shared_weather_forecast_cache", {})
+    locks = domain_root.setdefault("_shared_weather_forecast_locks", {})
+    if not isinstance(cache, dict) or not isinstance(locks, dict):
+        return None, None
+    return cache, locks
+
+
+def invalidate_weather_forecast_cache(hass: Any, weather_entity: str | None = None) -> None:
+    """Invalidiert den gemeinsamen Wettervorhersage-Cache (einzeln oder komplett)."""
+    hass_data = getattr(hass, "data", None) if hass else None
+    if not isinstance(hass_data, dict):
+        return
+    domain_root = hass_data.get(DOMAIN)
+    if not isinstance(domain_root, dict):
+        return
+    cache = domain_root.get("_shared_weather_forecast_cache")
+    if isinstance(cache, dict):
+        if weather_entity:
+            cache.pop(weather_entity, None)
+        else:
+            cache.clear()
+    if not weather_entity:
+        domain_root.pop("_shared_weather_forecast_cache", None)
+        domain_root.pop("_shared_weather_forecast_locks", None)
+
+
+async def async_get_hourly_forecast(
+    hass,
+    weather_entity: str | None,
+    *,
+    force_refresh: bool = False,
+    now_mono: float | None = None,
+) -> list[dict]:
+    """Ermittelt die stündliche Wettervorhersage (modern per weather.get_forecasts oder Attribut) mit zentralem Cache."""
     if not hass or not weather_entity:
         return []
 
@@ -1570,47 +1611,79 @@ async def async_get_hourly_forecast(hass, weather_entity: str | None) -> list[di
             )
             return []
 
-    forecast_items = []
+    cache, locks = _get_shared_weather_forecast_stores(hass)
+    cur_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
 
-    # 1. Moderner Weg: weather.get_forecasts Service Call (Home Assistant 2023.12+)
-    try:
-        if hasattr(hass, "services") and hass.services.has_service("weather", "get_forecasts"):
-            res = await hass.services.async_call(
-                "weather",
-                "get_forecasts",
-                {"entity_id": weather_entity, "type": "hourly"},
-                blocking=True,
-                return_response=True,
-            )
-            if isinstance(res, dict) and weather_entity in res:
-                raw_fc = res[weather_entity].get("forecast")
-                if isinstance(raw_fc, list):
-                    forecast_items = raw_fc
-    except Exception as e:
-        _LOGGER.debug("weather.get_forecasts Service Call fehlgeschlagen für %s: %s", weather_entity, e)
+    if cache is not None and not force_refresh:
+        cached_entry = cache.get(weather_entity)
+        if isinstance(cached_entry, tuple) and len(cached_entry) == 2:
+            cached_mono, cached_list = cached_entry
+            if (cur_mono - float(cached_mono)) < WEATHER_FORECAST_CACHE_SECONDS:
+                return list(cached_list)
 
-    # 2. Abwärtskompatibler Fallback: Attribut 'forecast' des Wetter-States
-    if not forecast_items and hasattr(hass, "states"):
-        st = hass.states.get(weather_entity)
-        if st and isinstance(st.attributes.get("forecast"), list):
-            forecast_items = st.attributes.get("forecast", [])
+    async def _fetch_once() -> list[dict]:
+        forecast_items = []
 
-    parsed_forecast = []
-    for item in forecast_items:
-        if not isinstance(item, dict):
-            continue
-        dt = parse_datetime(item.get("datetime"))
-        temp = item.get("temperature")
-        if dt is not None and temp is not None:
-            try:
-                parsed_forecast.append({
-                    "datetime": dt,
-                    "temperature": float(temp),
-                })
-            except (ValueError, TypeError):
+        # 1. Moderner Weg: weather.get_forecasts Service Call (Home Assistant 2023.12+)
+        try:
+            if hasattr(hass, "services") and hass.services.has_service("weather", "get_forecasts"):
+                res = await hass.services.async_call(
+                    "weather",
+                    "get_forecasts",
+                    {"entity_id": weather_entity, "type": "hourly"},
+                    blocking=True,
+                    return_response=True,
+                )
+                if isinstance(res, dict) and weather_entity in res:
+                    raw_fc = res[weather_entity].get("forecast")
+                    if isinstance(raw_fc, list):
+                        forecast_items = raw_fc
+        except Exception as e:
+            _LOGGER.debug("weather.get_forecasts Service Call fehlgeschlagen für %s: %s", weather_entity, e)
+
+        # 2. Abwärtskompatibler Fallback: Attribut 'forecast' des Wetter-States
+        if not forecast_items and hasattr(hass, "states"):
+            st = hass.states.get(weather_entity)
+            if st and isinstance(st.attributes.get("forecast"), list):
+                forecast_items = st.attributes.get("forecast", [])
+
+        parsed_forecast = []
+        for item in forecast_items:
+            if not isinstance(item, dict):
                 continue
+            dt = parse_datetime(item.get("datetime"))
+            temp = item.get("temperature")
+            if dt is not None and temp is not None:
+                try:
+                    parsed_forecast.append({
+                        "datetime": dt,
+                        "temperature": float(temp),
+                    })
+                except (ValueError, TypeError):
+                    continue
 
-    return parsed_forecast
+        if cache is not None and parsed_forecast:
+            store_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
+            cache[weather_entity] = (store_mono, list(parsed_forecast))
+
+        return parsed_forecast
+
+    if locks is not None:
+        lock = locks.get(weather_entity)
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[weather_entity] = lock
+        async with lock:
+            if cache is not None and not force_refresh:
+                check_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
+                cached_entry = cache.get(weather_entity)
+                if isinstance(cached_entry, tuple) and len(cached_entry) == 2:
+                    cached_mono, cached_list = cached_entry
+                    if (check_mono - float(cached_mono)) < WEATHER_FORECAST_CACHE_SECONDS:
+                        return list(cached_list)
+            return await _fetch_once()
+
+    return await _fetch_once()
 
 
 def get_forecast_temperature_for_window(

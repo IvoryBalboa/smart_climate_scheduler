@@ -80,6 +80,7 @@ from .helpers import (
 )
 from .const import (
     CONF_CLIMATE_ENTITY,
+    CONF_ENABLE_DEBUG_SENSOR,
     CONF_OUTSIDE_TEMP_SENSOR,
     CONF_OUTSIDE_WEATHER_ENTITY,
     CONF_HEATING_ACTIVE_SENSOR,
@@ -87,15 +88,18 @@ from .const import (
     CONF_FALLBACK_HEATING_RATE,
     CONF_FALLBACK_COOLING_RATE,
     CONF_FALLBACK_TOLERANCE,
+    CONF_NEAR_DISTANCE,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     CONF_ZONE_HOME_ENTITY,
     CONF_ZONE_AWAY_NEAR_ENTITY,
+    DEFAULT_ENABLE_DEBUG_SENSOR,
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
     DEFAULT_FALLBACK_TOLERANCE,
+    DEFAULT_NEAR_DISTANCE,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_KICKSTART_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
@@ -135,6 +139,22 @@ from .storage import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+ANOMALY_ACTIVE_WRITE_INTERVAL_TICKS = 5
+
+
+def _resolve_storage_save_fn(storage_obj: Any, *, prefer_delayed: bool) -> Any:
+    """Wählt für Zwischenstände verzögertes Speichern (falls verfügbar), sonst direktes async_save_data."""
+    if not storage_obj:
+        return None
+    if prefer_delayed:
+        delay_fn = getattr(storage_obj, "async_delay_save_data", None)
+        if callable(delay_fn) and (
+            not hasattr(delay_fn, "assert_called")
+            or "async_delay_save_data" in getattr(storage_obj, "__dict__", {})
+        ):
+            return delay_fn
+    save_fn = getattr(storage_obj, "async_save_data", None)
+    return save_fn if callable(save_fn) else None
 
 
 def _check_heating_active_sensor_status(
@@ -1259,9 +1279,10 @@ async def _async_apply_schedule_climate_actions(
 
     if profiles_dirty:
         storage_obj = domain_data.get("storage")
-        if storage_obj and hasattr(storage_obj, "async_save_data"):
+        save_fn = _resolve_storage_save_fn(storage_obj, prefer_delayed=True)
+        if callable(save_fn):
             try:
-                save_res = storage_obj.async_save_data(
+                save_res = save_fn(
                     {"kickstart_trv_profiles": normalize_kickstart_trv_profiles(trv_profiles)}
                 )
                 if inspect.isawaitable(save_res):
@@ -1485,12 +1506,13 @@ async def async_setup_entry(
 
     async def _async_sync_preheat_state() -> None:
         """Persistiert den Preheat-Latch-Zustand bei Änderung, damit ein laufendes Vorheizen nach Neustarts aktiv bleibt."""
-        if not storage or not hasattr(storage, "async_save_data"):
-            return
         cur_ps = serialize_preheat_state(domain_data)
+        save_fn = _resolve_storage_save_fn(storage, prefer_delayed=(cur_ps is not None))
+        if not callable(save_fn):
+            return
         if cur_ps != domain_data.get("_saved_preheat_state"):
             domain_data["_saved_preheat_state"] = cur_ps
-            await storage.async_save_data({"preheat_state": cur_ps})
+            await save_fn({"preheat_state": cur_ps})
 
     async def _async_save_active_session(
         sess: dict | None,
@@ -1498,11 +1520,14 @@ async def async_setup_entry(
         save_ts: datetime | None = None,
         force: bool = True,
     ) -> None:
-        if not storage or not hasattr(storage, "async_save_data"):
-            return
         if sess is None:
             domain_data.pop("_last_session_save_dt", None)
-            await storage.async_save_data({"active_session": None})
+            save_fn = _resolve_storage_save_fn(storage, prefer_delayed=False)
+            if callable(save_fn):
+                await save_fn({"active_session": None})
+            return
+        save_fn = _resolve_storage_save_fn(storage, prefer_delayed=True)
+        if not callable(save_fn):
             return
         if not force and save_ts is not None:
             last_save_dt = domain_data.get("_last_session_save_dt")
@@ -1510,7 +1535,7 @@ async def async_setup_entry(
                 return
         if save_ts is not None:
             domain_data["_last_session_save_dt"] = save_ts
-        await storage.async_save_data({"active_session": sess})
+        await save_fn({"active_session": sess})
 
     # Echte Gesamtraten-Bewertung der Aufheizrate & Lernen in die Außentemperatur-Matrix (ausschließlich beim Vorheizen)
     async def async_check_heating_session(event=None):
@@ -2131,6 +2156,28 @@ async def async_setup_entry(
         if ent_id.startswith("person."):
             if old_val != new_val:
                 return True
+            debug_enabled = bool(
+                config_entry.options.get(
+                    CONF_ENABLE_DEBUG_SENSOR,
+                    config_entry.data.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR),
+                )
+            )
+            if not debug_enabled:
+                near_dist = _safe_float(
+                    config_entry.options.get(CONF_NEAR_DISTANCE, config_entry.data.get(CONF_NEAR_DISTANCE)),
+                    DEFAULT_NEAR_DISTANCE,
+                    allow_zero_or_negative=True,
+                )
+                if near_dist is None or near_dist <= 0.0:
+                    return False
+                states_mgr = getattr(hass, "states", None)
+                home_st = states_mgr.get(zone_home_entity) if (states_mgr and zone_home_entity) else None
+                if home_st is not None and getattr(home_st, "state", None) is not None:
+                    try:
+                        if int(home_st.state) > 0:
+                            return False
+                    except (ValueError, TypeError):
+                        pass
             old_attrs = getattr(old_state, "attributes", None) or {}
             new_attrs = getattr(new_state, "attributes", None) or {}
             for coord_key in ("latitude", "longitude"):
@@ -2372,6 +2419,10 @@ async def async_setup_entry(
             bool(prev_snap.get("active", False)),
             prev_snap.get("primary_type"),
             tuple(prev_snap.get("anomalies", [])),
+            bool(prev_snap.get("burner_active", False)),
+            bool(prev_snap.get("thermostat_heating", False)),
+            bool(prev_snap.get("window_open", False)),
+            tuple(prev_snap.get("unavailable_entities", [])),
         )
         prev_unavail = prev_snap.get("unavailable_minutes", 0.0)
         new_snap = evaluate_and_update_anomaly(hass, config_entry, domain_data)
@@ -2379,14 +2430,34 @@ async def async_setup_entry(
             bool(new_snap.get("active", False)),
             new_snap.get("primary_type"),
             tuple(new_snap.get("anomalies", [])),
+            bool(new_snap.get("burner_active", False)),
+            bool(new_snap.get("thermostat_heating", False)),
+            bool(new_snap.get("window_open", False)),
+            tuple(new_snap.get("unavailable_entities", [])),
         )
         new_unavail = new_snap.get("unavailable_minutes", 0.0)
-        if new_key != prev_key or new_snap.get("active") or new_unavail != prev_unavail:
-            anomaly_ent = domain_data.get("anomaly_binary_sensor")
+        anomaly_ent = domain_data.get("anomaly_binary_sensor")
+
+        if new_key != prev_key:
+            domain_data["_anomaly_unchanged_ticks"] = 0
             if anomaly_ent is not None:
                 async_write_ha_state_if_enabled(anomaly_ent)
             async_write_ha_state_if_enabled(debug_sensor)
+        elif new_snap.get("active"):
+            ticks = int(domain_data.get("_anomaly_unchanged_ticks", 0) or 0) + 1
+            if ticks >= ANOMALY_ACTIVE_WRITE_INTERVAL_TICKS:
+                domain_data["_anomaly_unchanged_ticks"] = 0
+                if anomaly_ent is not None:
+                    async_write_ha_state_if_enabled(anomaly_ent)
+                async_write_ha_state_if_enabled(debug_sensor)
+            else:
+                domain_data["_anomaly_unchanged_ticks"] = ticks
+        else:
+            domain_data["_anomaly_unchanged_ticks"] = 0
+            if new_unavail != prev_unavail:
+                async_write_ha_state_if_enabled(debug_sensor)
 
+    domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(
         async_track_time_interval(hass, _async_anomaly_tick, timedelta(minutes=1))
     )

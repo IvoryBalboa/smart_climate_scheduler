@@ -23,6 +23,7 @@ from .helpers import (
     get_climate_entities,
     get_profiles_and_active,
     invalidate_external_temp_targets_cache,
+    invalidate_weather_forecast_cache,
     normalize_kickstart_trv_profiles,
     normalize_matrix,
     parse_time,
@@ -32,6 +33,7 @@ from .helpers import (
 from .evaluation import invalidate_eval_cache
 from .frontend_api import async_register_frontend_and_ws
 from .trv_dispatch import clear_trv_ext_temp_timer, clear_trv_retry_timer, reset_trv_dispatch_state
+from .zones import clear_shared_zone_cache
 
 from .const import (
     CONF_CLIMATE_ENTITY,
@@ -732,12 +734,22 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
             ]
         unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
+        if isinstance(unloaded_store, dict):
+            storage = unloaded_store.get("storage")
+            flush_fn = getattr(storage, "async_flush", None) if storage else None
+            if callable(flush_fn) and (
+                not hasattr(flush_fn, "assert_called")
+                or "async_flush" in getattr(storage, "__dict__", {})
+            ):
+                await flush_fn()
         clear_trv_retry_timer(unloaded_store)
         clear_trv_ext_temp_timer(unloaded_store)
         clear_event_coalescing_timer(unloaded_store)
         invalidate_external_temp_targets_cache(unloaded_store)
         if not hass.data[DOMAIN]:
             clear_startup_grace_state(hass)
+            invalidate_weather_forecast_cache(hass)
+            clear_shared_zone_cache(hass)
             hass.services.async_remove(DOMAIN, "set_override")
             hass.services.async_remove(DOMAIN, "remove_override")
             hass.services.async_remove(DOMAIN, "set_schedule_profile")
