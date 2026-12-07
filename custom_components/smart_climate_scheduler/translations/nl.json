@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "TRV-kickstart-leren resetten",
+      "description": "Reset de geleerde kickstart-openings- en houd-offsets per thermostaatkraan voor de geselecteerde kamer.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "Smart Climate Scheduler kamer"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Handmatige opwarmsnelheid instellen",
       "description": "Stelt handmatig de gemiddelde opwarmsnelheid (K/h) in voor deze kamer.",

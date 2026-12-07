@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "Reset TRV Kickstarter Learning",
+      "description": "Resets learned per-TRV kickstarter opening and holding offsets for the selected room.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Smart Climate Scheduler room"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Set Manual Heating Rate",
       "description": "Manually sets the overall average heating rate (in K/h) for this room.",

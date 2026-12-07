@@ -872,7 +872,14 @@ async def async_dispatch_trv_external_temperature(
 
         prev_target = st.get("target_temp")
         if prev_target is not None and abs(float(prev_target) - desired_round) >= 0.05:
-            _reset_ext_temp_tracking(st, desired_round)
+            has_transport_error = bool(st.get("last_error")) and (
+                bool(st.get("max_retries_reached"))
+                or int(st.get("retry_count", 0) or 0) > 0
+            )
+            if has_transport_error:
+                st["target_temp"] = desired_round
+            else:
+                _reset_ext_temp_tracking(st, desired_round)
         else:
             st["target_temp"] = desired_round
 

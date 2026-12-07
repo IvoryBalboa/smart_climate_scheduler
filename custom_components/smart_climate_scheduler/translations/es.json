@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "Restablecer aprendizaje Kickstart de TRV",
+      "description": "Restablece los offsets de apertura y mantenimiento Kickstart aprendidos por válvula para la estancia seleccionada.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Estancia de Smart Climate Scheduler"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Establecer tasa de calentamiento manual",
       "description": "Establece manualmente la tasa media de calentamiento (en K/h) para esta habitación.",

@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "Réinitialiser l'apprentissage Kickstart des TRV",
+      "description": "Réinitialise les décalages d'ouverture et de maintien Kickstart appris par vanne pour la pièce sélectionnée.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Pièce Smart Climate Scheduler"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Définir manuellement le taux de chauffe",
       "description": "Définit manuellement le taux moyen de chauffe (en K/h) pour cette pièce.",

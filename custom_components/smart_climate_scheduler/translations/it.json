@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "Ripristina apprendimento Kickstart TRV",
+      "description": "Ripristina gli offset di apertura e mantenimento Kickstart appresi per singola valvola nella stanza selezionata.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Stanza Smart Climate Scheduler"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Imposta manualmente tasso di riscaldamento",
       "description": "Imposta manualmente la media del tasso di riscaldamento per la stanza.",

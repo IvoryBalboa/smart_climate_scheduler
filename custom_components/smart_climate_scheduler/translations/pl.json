@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "Zresetuj uczenie Kickstart TRV",
+      "description": "Resetuje nauczone przesunięcia otwarcia i podtrzymania Kickstart dla poszczególnych zaworów w wybranym pomieszczeniu.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Pomieszczenie Smart Climate Scheduler"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Ustaw ręczną prędkość nagrzewania",
       "description": "Ręcznie ustawia średnią prędkość nagrzewania dla pokoju.",

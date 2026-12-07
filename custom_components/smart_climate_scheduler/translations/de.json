@@ -419,6 +419,16 @@
         }
       }
     },
+    "reset_kickstart_learning": {
+      "name": "TRV-Kickstart-Lernen zurücksetzen",
+      "description": "Setzt die gelernten Pro-Ventil-Kickstart-Öffnungs- und Halte-Offsets für den ausgewählten Raum zurück.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Smart Climate Scheduler Raum"
+        }
+      }
+    },
     "set_manual_heating_rate": {
       "name": "Aufheizrate manuell setzen",
       "description": "Setzt den Gesamt-Durchschnitt der Aufheizrate (in K/h) manuell für diesen Raum.",
