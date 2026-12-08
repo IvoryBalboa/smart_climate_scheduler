@@ -1734,6 +1734,31 @@ async def async_setup_entry(
             if domain_data.get("active_cooling_session") is not None:
                 domain_data["active_cooling_session"] = None
 
+        async def _start_new_heating_session(start_dt: datetime) -> None:
+            start_t = _get_current_temp()
+            out_start = _get_outside_temp()
+            new_session = {
+                "start_time": start_dt,
+                "start_temp": start_t,
+                "last_step_time": start_dt,
+                "last_step_temp": start_t,
+                "outside_start": out_start,
+                "outside_sum": float(out_start) if out_start is not None else 0.0,
+                "outside_count": 1 if out_start is not None else 0,
+                "live_rate": 0.0,
+                "burner_off_since": None,
+                "burner_off_temp": None,
+            }
+            domain_data["active_session"] = new_session
+            _LOGGER.debug(
+                "Smart Climate Scheduler [%s]: Vorheizen + Brenner 'on' -> Gesamtraten-Messung gestartet (Temp: %.2f°C)",
+                config_entry.entry_id,
+                start_t,
+            )
+            await _async_save_active_session(new_session, save_ts=start_dt, force=True)
+            await _async_sync_preheat_state()
+            async_write_ha_state_if_enabled(heating_rate_sensor)
+
         if win_open and session is not None:
             # Fensteröffnung bricht laufende Vorheiz-Session sofort ohne Matrix-Eintrag ab
             domain_data["active_session"] = None
@@ -1745,55 +1770,67 @@ async def async_setup_entry(
             async_write_ha_state_if_enabled(main_sensor)
         elif can_preheat_session and is_burner_on and session is None:
             # Vorheiz-Session mit aktivem Brenner starten -> Referenz für Gesamtrate merken & persistieren
-            start_t = _get_current_temp()
-            out_start = _get_outside_temp()
-            new_session = {
-                "start_time": now_dt,
-                "start_temp": start_t,
-                "last_step_time": now_dt,
-                "last_step_temp": start_t,
-                "outside_start": out_start,
-                "outside_sum": float(out_start) if out_start is not None else 0.0,
-                "outside_count": 1 if out_start is not None else 0,
-                "live_rate": 0.0,
-                "burner_off_since": None,
-            }
-            domain_data["active_session"] = new_session
-            _LOGGER.debug(
-                "Smart Climate Scheduler [%s]: Vorheizen + Brenner 'on' -> Gesamtraten-Messung gestartet (Temp: %.2f°C)",
-                config_entry.entry_id,
-                start_t,
-            )
-            await _async_save_active_session(new_session, save_ts=now_dt, force=True)
-            await _async_sync_preheat_state()
-            async_write_ha_state_if_enabled(heating_rate_sensor)
+            await _start_new_heating_session(now_dt)
         elif session is not None:
             out_temp = _get_outside_temp()
             if out_temp is not None:
                 session["outside_sum"] = float(session.get("outside_sum", 0.0) or 0.0) + float(out_temp)
                 session["outside_count"] = int(session.get("outside_count", 0) or 0) + 1
 
+            curr_temp = _get_current_temp()
             burner_timed_out = False
+            target_reached_idle = False
             session_dirty = False
             burner_pause_changed = False
             if can_preheat_session:
+                prev_off_since = session.get("burner_off_since")
                 if is_burner_on:
-                    if session.get("burner_off_since") is not None:
-                        session["burner_off_since"] = None
-                        session_dirty = True
-                        burner_pause_changed = True
+                    if prev_off_since is not None:
+                        if (now_dt - prev_off_since).total_seconds() >= 900:
+                            # Pause dauerte >= 15 Min (ohne Zwischen-Event) -> alte Session sauber beenden,
+                            # danach neue Session für den aktuellen Heizzyklus starten
+                            burner_timed_out = True
+                        else:
+                            session["burner_off_since"] = None
+                            session["burner_off_temp"] = None
+                            session_dirty = True
+                            burner_pause_changed = True
                 else:
-                    if session.get("burner_off_since") is None:
-                        session["burner_off_since"] = now_dt
-                        session_dirty = True
-                        burner_pause_changed = True
-                    elif (now_dt - session["burner_off_since"]).total_seconds() >= 900:
-                        burner_timed_out = True
+                    # Wenn alle Thermostate auf 'idle' wechseln und die Raumtemperatur bereits im Zielband
+                    # des Vorheizens liegt, ist das Vorheizen fertig -> Session sofort abschließen & Ziel halten.
+                    _, thermostat_heating, _ = get_group_hvac_heating(hass, climate_entities)
+                    preheat_target_t = domain_data.get("preheat_target_temp")
+                    if not thermostat_heating and preheat_target_t is not None:
+                        tol_val = _safe_float(
+                            config_entry.options.get(
+                                CONF_FALLBACK_TOLERANCE,
+                                config_entry.data.get(CONF_FALLBACK_TOLERANCE),
+                            ),
+                            DEFAULT_FALLBACK_TOLERANCE,
+                            allow_zero_or_negative=True,
+                        )
+                        idle_margin = max(0.1, min(float(tol_val), 0.5))
+                        start_val_chk = session.get("start_temp")
+                        in_target_band = (
+                            curr_temp >= (float(preheat_target_t) - 0.1)
+                            or curr_temp > (float(preheat_target_t) - idle_margin)
+                        )
+                        rose_above_start = start_val_chk is None or curr_temp > float(start_val_chk)
+                        if in_target_band and rose_above_start:
+                            target_reached_idle = True
 
-            if can_preheat_session and not burner_timed_out:
+                    if not target_reached_idle:
+                        if prev_off_since is None:
+                            session["burner_off_since"] = now_dt
+                            session["burner_off_temp"] = curr_temp
+                            session_dirty = True
+                            burner_pause_changed = True
+                        elif (now_dt - prev_off_since).total_seconds() >= 900:
+                            burner_timed_out = True
+
+            if can_preheat_session and not burner_timed_out and not target_reached_idle:
                 # Laufende Vorheizphase: Nur Live-Gesamtrate ab Session-Start für Sensor-Anzeige berechnen
                 # (kein Zwischenschritt-Schreiben in die Außentemperatur-Matrix!)
-                curr_temp = _get_current_temp()
                 start_t = session.get("start_time")
                 start_val = session.get("start_temp")
                 if start_t is not None and start_val is not None:
@@ -1819,16 +1856,21 @@ async def async_setup_entry(
                     )
                 await _async_sync_preheat_state()
             else:
-                # Session-Ende (Ziel erreicht, Zielzeitpunkt erreicht, Modus 'off' oder Brenner >= 15 Min aus):
+                # Session-Ende (Ziel erreicht, TRV-Idle im Zielband, Zielzeitpunkt erreicht, Modus 'off' oder Pause >= 15 Min):
                 # Einmalige echte Gesamtraten-Bewertung über komplette Session (inkl. Anlauf-Totzeit & Ziel-Abflachung)
                 start_t = session.get("start_time")
                 start_val = session.get("start_temp")
-                end_dt = (
-                    session.get("burner_off_since")
-                    if burner_timed_out and session.get("burner_off_since")
-                    else now_dt
-                )
-                end_temp = _get_current_temp()
+                if burner_timed_out and session.get("burner_off_since"):
+                    end_dt = session["burner_off_since"]
+                    saved_off_temp = session.get("burner_off_temp")
+                    end_temp = float(saved_off_temp) if saved_off_temp is not None else curr_temp
+                else:
+                    end_dt = now_dt
+                    end_temp = curr_temp
+
+                if target_reached_idle and domain_data.get("preheat_latched"):
+                    domain_data["preheat_target_reached"] = True
+                    invalidate_eval_cache(domain_data)
 
                 out_count = int(session.get("outside_count", 0) or 0)
                 if out_count > 0:
@@ -1864,6 +1906,13 @@ async def async_setup_entry(
                 await _async_sync_preheat_state()
                 async_write_ha_state_if_enabled(heating_rate_sensor)
                 async_write_ha_state_if_enabled(main_sensor)
+                if target_reached_idle:
+                    async_write_ha_state_if_enabled(domain_data.get("preheat_binary_sensor"))
+
+                # Falls die alte Session wegen Pause >= 15 Min beendet wurde, aber genau jetzt
+                # wieder geheizt wird und Vorheizen weiter aktiv ist, sauber eine neue Session starten
+                if burner_timed_out and can_preheat_session and is_burner_on and not target_reached_idle:
+                    await _start_new_heating_session(now_dt)
         elif not is_burner_on and not is_preheating:
             # Brenner ist aus und keine Heiz-Session aktiv (kein unnötiger State-Write)
             if domain_data.get("last_heating_off_time") is None:
@@ -2605,6 +2654,18 @@ async def async_setup_entry(
             domain_data["_anomaly_unchanged_ticks"] = 0
             if new_unavail != prev_unavail:
                 async_write_ha_state_if_enabled(debug_sensor)
+
+        # Pausierte Vorheiz-Session (>= 15 Min idle) auch ohne neue Sensor-Events zeitnah abschließen
+        active_sess = domain_data.get("active_session")
+        if isinstance(active_sess, dict):
+            off_since = active_sess.get("burner_off_since")
+            if off_since is not None:
+                check_dt = now_dt if isinstance(now_dt, datetime) else dt_util.now()
+                try:
+                    if (check_dt - off_since).total_seconds() >= 900:
+                        await async_check_heating_session()
+                except Exception:
+                    pass
 
     domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(

@@ -100,6 +100,11 @@ def serialize_active_session(session: Any) -> dict[str, Any] | None:
         outside_count = 0
     live_rate = _clean_finite_float(session.get("live_rate"), 0.0) or 0.0
     burner_off_dt = _parse_session_dt(session.get("burner_off_since"))
+    burner_off_temp = (
+        _clean_finite_float(session.get("burner_off_temp"), None)
+        if burner_off_dt is not None
+        else None
+    )
 
     return {
         "start_time": start_dt.isoformat(),
@@ -111,6 +116,7 @@ def serialize_active_session(session: Any) -> dict[str, Any] | None:
         "outside_count": outside_count,
         "live_rate": round(float(live_rate), 3),
         "burner_off_since": burner_off_dt.isoformat() if burner_off_dt is not None else None,
+        "burner_off_temp": round(float(burner_off_temp), 2) if burner_off_temp is not None else None,
     }
 
 
@@ -146,6 +152,11 @@ def deserialize_active_session(
         outside_count = 0
     live_rate = _clean_finite_float(raw.get("live_rate"), 0.0) or 0.0
     burner_off_dt = _parse_session_dt(raw.get("burner_off_since"))
+    burner_off_temp = (
+        _clean_finite_float(raw.get("burner_off_temp"), None)
+        if burner_off_dt is not None
+        else None
+    )
 
     return {
         "start_time": start_dt,
@@ -157,6 +168,7 @@ def deserialize_active_session(
         "outside_count": outside_count,
         "live_rate": round(float(live_rate), 3),
         "burner_off_since": burner_off_dt,
+        "burner_off_temp": float(burner_off_temp) if burner_off_temp is not None else None,
         "_restored_from_storage": True,
     }
 
