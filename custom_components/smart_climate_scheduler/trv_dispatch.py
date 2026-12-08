@@ -256,8 +256,31 @@ def _compute_backoff_delay(failure_count: int) -> float:
     return float(TRV_BACKOFF_SCHEDULE_SECONDS[idx])
 
 
+_EXT_TEMP_TRANSIENT_TIMEOUT_MARKERS = (
+    "did not respond",
+    "timed out",
+    "timeout",
+    "time out",
+    "no response",
+    "failed to send request",
+    "deliveryerror",
+    "delivery error",
+)
+
+
 def _is_timeout_error(err: Exception) -> bool:
     return isinstance(err, (TimeoutError, asyncio.TimeoutError))
+
+
+def _is_ext_temp_timeout_error(err: Exception) -> bool:
+    if _is_timeout_error(err):
+        return True
+    err_str = str(err or "").strip().lower()
+    err_type = type(err).__name__.lower()
+    return any(
+        marker in err_str or marker in err_type
+        for marker in _EXT_TEMP_TRANSIENT_TIMEOUT_MARKERS
+    )
 
 
 def _format_dispatch_error(err: Exception) -> str:
@@ -1079,7 +1102,7 @@ async def async_dispatch_trv_external_temperature(
                 delay = _compute_backoff_delay(fail_count)
                 next_at = now_m + delay
                 st["next_retry_at"] = next_at
-                log_fn = log.debug if (fail_count == 1 and _is_timeout_error(err)) else log.warning
+                log_fn = log.debug if (fail_count == 1 and _is_ext_temp_timeout_error(err)) else log.warning
                 log_fn(
                     "Fehler beim Senden der externen Temperatur %.1f °C an '%s' [%s] (Versuch %d/%d, nächster in %ds): %s",
                     desired_round,
