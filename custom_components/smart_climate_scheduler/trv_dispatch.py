@@ -34,12 +34,14 @@ def _default_trv_dispatch_state() -> dict[str, Any]:
         "last_seen_available": True,
         "mode_target": None,
         "mode_sent_ts": None,
+        "mode_awaiting_confirm": False,
         "mode_retry_count": 0,
         "mode_next_retry_at": None,
         "mode_max_retries_reached": False,
         "mode_paused_at": None,
         "temp_target": None,
         "temp_sent_ts": None,
+        "temp_awaiting_confirm": False,
         "temp_retry_count": 0,
         "temp_next_retry_at": None,
         "temp_max_retries_reached": False,
@@ -89,6 +91,7 @@ def _get_trv_lock(domain_data: dict[str, Any], cl_id: str) -> asyncio.Lock:
 def _reset_mode_tracking(st: dict[str, Any], target_mode: str | None = None) -> None:
     st["mode_target"] = target_mode
     st["mode_sent_ts"] = None
+    st["mode_awaiting_confirm"] = False
     st["mode_retry_count"] = 0
     st["mode_next_retry_at"] = None
     st["mode_max_retries_reached"] = False
@@ -98,6 +101,7 @@ def _reset_mode_tracking(st: dict[str, Any], target_mode: str | None = None) -> 
 def _reset_temp_tracking(st: dict[str, Any], target_temp: float | None = None) -> None:
     st["temp_target"] = target_temp
     st["temp_sent_ts"] = None
+    st["temp_awaiting_confirm"] = False
     st["temp_retry_count"] = 0
     st["temp_next_retry_at"] = None
     st["temp_max_retries_reached"] = False
@@ -167,10 +171,14 @@ def confirm_trv_temp_synced(domain_data: dict[str, Any] | None, cl_id: str, conf
     st = get_trv_dispatch_state(domain_data, cl_id)
     cur_target = st.get("temp_target")
     if cur_target is not None and abs(float(cur_target) - float(confirmed_temp)) < 0.05:
+        st["temp_awaiting_confirm"] = False
         st["temp_retry_count"] = 0
         st["temp_next_retry_at"] = None
         st["temp_max_retries_reached"] = False
         st["temp_paused_at"] = None
+        if not st.get("mode_max_retries_reached") and int(st.get("mode_retry_count", 0) or 0) == 0:
+            st["last_error"] = None
+            st["last_error_ts"] = None
 
 
 def confirm_trv_mode_synced(domain_data: dict[str, Any] | None, cl_id: str, confirmed_mode: str) -> None:
@@ -179,10 +187,14 @@ def confirm_trv_mode_synced(domain_data: dict[str, Any] | None, cl_id: str, conf
         return
     st = get_trv_dispatch_state(domain_data, cl_id)
     if st.get("mode_target") == str(confirmed_mode or "").strip().lower():
+        st["mode_awaiting_confirm"] = False
         st["mode_retry_count"] = 0
         st["mode_next_retry_at"] = None
         st["mode_max_retries_reached"] = False
         st["mode_paused_at"] = None
+        if not st.get("temp_max_retries_reached") and int(st.get("temp_retry_count", 0) or 0) == 0:
+            st["last_error"] = None
+            st["last_error_ts"] = None
 
 
 def is_trv_in_error_or_backoff(
@@ -376,7 +388,7 @@ async def async_dispatch_trv_hvac_mode(
                 "retry_at": float(last_ts) + TRV_SAME_COMMAND_COOLDOWN_SECONDS,
             }
 
-        is_retry_unconfirmed = last_ts is not None
+        is_retry_unconfirmed = bool(st.get("mode_awaiting_confirm"))
         if reason_text:
             _LOGGER.info("Automatik [%s]: %s -> Schalte Thermostat auf '%s'", cl_id, reason_text, clean_mode)
 
@@ -386,7 +398,7 @@ async def async_dispatch_trv_hvac_mode(
             fail_count = int(st.get("mode_retry_count", 0) or 0) + 1
             err_text = _format_dispatch_error(err)
             st["mode_retry_count"] = fail_count
-            st["mode_sent_ts"] = now_m
+            st["mode_awaiting_confirm"] = False
             st["last_error"] = err_text
             st["last_error_ts"] = now_m
             log = logger or _LOGGER
@@ -423,16 +435,19 @@ async def async_dispatch_trv_hvac_mode(
 
         st["mode_sent_ts"] = now_m
         st["last_error"] = None
+        st["last_error_ts"] = None
         if is_half_open_probe:
             st["mode_retry_count"] = 0
             st["mode_max_retries_reached"] = False
             st["mode_paused_at"] = None
+            st["mode_awaiting_confirm"] = True
             (logger or _LOGGER).info(
                 "TRV-Selbstheilung [%s]: Half-Open-Probe ('%s') erfolgreich – Regelung reaktiviert",
                 cl_id,
                 clean_mode,
             )
         elif is_retry_unconfirmed:
+            st["mode_awaiting_confirm"] = True
             next_cnt = int(st.get("mode_retry_count", 0) or 0) + 1
             st["mode_retry_count"] = next_cnt
             if next_cnt >= TRV_MAX_CONSECUTIVE_FAILURES - 1:
@@ -445,6 +460,11 @@ async def async_dispatch_trv_hvac_mode(
                 next_at = now_m + delay
             st["mode_next_retry_at"] = next_at
             return {"sent": True, "ok": True, "error": False, "throttled": False, "retry_at": next_at}
+        else:
+            st["mode_retry_count"] = 0
+            st["mode_max_retries_reached"] = False
+            st["mode_paused_at"] = None
+            st["mode_awaiting_confirm"] = True
 
         st["mode_next_retry_at"] = now_m + TRV_SAME_COMMAND_COOLDOWN_SECONDS
         return {
@@ -524,7 +544,7 @@ async def async_dispatch_trv_temperature(
                 "retry_at": float(last_ts) + TRV_SAME_COMMAND_COOLDOWN_SECONDS,
             }
 
-        is_retry_unconfirmed = last_ts is not None
+        is_retry_unconfirmed = bool(st.get("temp_awaiting_confirm"))
         if log_context:
             _LOGGER.info(
                 "Automatik [%s]: Setze Zieltemperatur %.1f °C (bisher: %s °C, Preset: '%s', %s)",
@@ -549,7 +569,7 @@ async def async_dispatch_trv_temperature(
             fail_count = int(st.get("temp_retry_count", 0) or 0) + 1
             err_text = _format_dispatch_error(err)
             st["temp_retry_count"] = fail_count
-            st["temp_sent_ts"] = now_m
+            st["temp_awaiting_confirm"] = False
             st["last_error"] = err_text
             st["last_error_ts"] = now_m
             log = logger or _LOGGER
@@ -586,16 +606,19 @@ async def async_dispatch_trv_temperature(
 
         st["temp_sent_ts"] = now_m
         st["last_error"] = None
+        st["last_error_ts"] = None
         if is_half_open_probe:
             st["temp_retry_count"] = 0
             st["temp_max_retries_reached"] = False
             st["temp_paused_at"] = None
+            st["temp_awaiting_confirm"] = True
             (logger or _LOGGER).info(
                 "TRV-Selbstheilung [%s]: Half-Open-Probe (%.1f °C) erfolgreich – Regelung reaktiviert",
                 cl_id,
                 desired_round,
             )
         elif is_retry_unconfirmed:
+            st["temp_awaiting_confirm"] = True
             next_cnt = int(st.get("temp_retry_count", 0) or 0) + 1
             st["temp_retry_count"] = next_cnt
             if next_cnt >= TRV_MAX_CONSECUTIVE_FAILURES - 1:
@@ -607,6 +630,11 @@ async def async_dispatch_trv_temperature(
                 next_at = now_m + delay
             st["temp_next_retry_at"] = next_at
             return {"sent": True, "ok": True, "error": False, "throttled": False, "retry_at": next_at}
+        else:
+            st["temp_retry_count"] = 0
+            st["temp_max_retries_reached"] = False
+            st["temp_paused_at"] = None
+            st["temp_awaiting_confirm"] = True
 
         st["temp_next_retry_at"] = now_m + TRV_SAME_COMMAND_COOLDOWN_SECONDS
         return {
@@ -934,6 +962,7 @@ async def async_dispatch_trv_external_temperature(
             st["max_retries_reached"] = False
             st["paused_at"] = None
             st["last_error"] = None
+            st["last_error_ts"] = None
             next_hb_at = now_m + float(heartbeat_seconds)
             st["next_heartbeat_at"] = next_hb_at
             if target_climate_id:
@@ -982,6 +1011,8 @@ async def async_dispatch_trv_external_temperature(
             st["next_retry_at"] = None
             st["max_retries_reached"] = False
             st["paused_at"] = None
+            st["last_error"] = None
+            st["last_error_ts"] = None
             return {
                 "sent": False,
                 "ok": True,
@@ -1046,7 +1077,7 @@ async def async_dispatch_trv_external_temperature(
                 "next_heartbeat_at": next_hb_at,
             }
 
-        is_retry_unconfirmed = (last_ts is not None) and value_differs
+        is_retry_unconfirmed = bool(st.get("awaiting_confirm")) and value_differs
         if value_differs:
             if target_climate_id:
                 log.info(
@@ -1079,7 +1110,6 @@ async def async_dispatch_trv_external_temperature(
             fail_count = int(st.get("retry_count", 0) or 0) + 1
             err_text = _format_dispatch_error(err)
             st["retry_count"] = fail_count
-            st["last_sent_ts"] = now_m
             st["awaiting_confirm"] = False
             st["last_error"] = err_text
             st["last_error_ts"] = now_m
@@ -1124,6 +1154,7 @@ async def async_dispatch_trv_external_temperature(
 
         st["last_sent_ts"] = now_m
         st["last_error"] = None
+        st["last_error_ts"] = None
         new_hb_at = now_m + float(heartbeat_seconds)
         st["next_heartbeat_at"] = new_hb_at
 
@@ -1139,10 +1170,10 @@ async def async_dispatch_trv_external_temperature(
         if not confirmed_now:
             st["awaiting_confirm"] = True
             if is_half_open_probe:
-                st["retry_count"] = TRV_MAX_CONSECUTIVE_FAILURES
-                st["max_retries_reached"] = True
-                st["paused_at"] = now_m
-                next_at = now_m + float(TRV_HALF_OPEN_RETRY_SECONDS)
+                st["retry_count"] = 0
+                st["max_retries_reached"] = False
+                st["paused_at"] = None
+                next_at = now_m + TRV_SAME_COMMAND_COOLDOWN_SECONDS
                 st["next_retry_at"] = next_at
                 return {
                     "sent": True,
@@ -1183,6 +1214,9 @@ async def async_dispatch_trv_external_temperature(
                     "retry_at": next_at,
                     "next_heartbeat_at": new_hb_at,
                 }
+            st["retry_count"] = 0
+            st["max_retries_reached"] = False
+            st["paused_at"] = None
             next_at = now_m + TRV_SAME_COMMAND_COOLDOWN_SECONDS
             st["next_retry_at"] = next_at
             return {
