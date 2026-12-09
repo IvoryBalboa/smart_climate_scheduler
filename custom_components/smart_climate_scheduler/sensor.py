@@ -1646,13 +1646,19 @@ async def async_setup_entry(
         """Liest die Außentemperatur (Sensor hat Vorrang vor Wetter-Entität)."""
         return get_outside_temperature(hass, outside_sensor, outside_weather)
 
-    def _is_preheating_active() -> bool:
-        """Prüft, ob aktuell die Vorheizphase (Preheat) aktiv ist (V2.3.2: Messung ausschließlich beim Vorheizen)."""
+    def _get_preheat_eval_info() -> tuple[bool, float | None]:
+        """Prüft, ob Vorheizen aktiv ist und liefert ggf. die nächste Zieltemperatur."""
         try:
-            _, preheat, _, _, _, _, _ = evaluate_state(hass, config_entry)
-            return bool(preheat and preheat.get("is_preheating", False))
+            _, preheat, _, _, _, _, dbg = evaluate_state(hass, config_entry)
+            is_ph = bool(preheat and preheat.get("is_preheating", False))
+            next_t = None
+            if isinstance(dbg, dict):
+                temps = dbg.get("temperatures")
+                if isinstance(temps, dict) and temps.get("next_target") is not None:
+                    next_t = _safe_float(temps.get("next_target"), None, allow_zero_or_negative=True)
+            return is_ph, next_t
         except Exception:
-            return False
+            return False, None
 
     async def _async_sync_preheat_state() -> None:
         """Persistiert den Preheat-Latch-Zustand bei Änderung, damit ein laufendes Vorheizen nach Neustarts aktiv bleibt."""
@@ -1691,7 +1697,7 @@ async def async_setup_entry(
     async def async_check_heating_session(event=None):
         now_dt = dt_util.now()
         is_burner_on = _is_burner_active()
-        is_preheating = _is_preheating_active()
+        is_preheating, eval_preheat_target_t = _get_preheat_eval_info()
         climate_mode = get_target_hvac_mode(domain_data)
         win_open = get_effective_window_open(domain_data, hass, config_entry)
         is_heating = is_burner_on and is_preheating
@@ -1800,6 +1806,8 @@ async def async_setup_entry(
                     # des Vorheizens liegt, ist das Vorheizen fertig -> Session sofort abschließen & Ziel halten.
                     _, thermostat_heating, _ = get_group_hvac_heating(hass, climate_entities)
                     preheat_target_t = domain_data.get("preheat_target_temp")
+                    if preheat_target_t is None:
+                        preheat_target_t = eval_preheat_target_t
                     if not thermostat_heating and preheat_target_t is not None:
                         tol_val = _safe_float(
                             config_entry.options.get(
@@ -1811,9 +1819,10 @@ async def async_setup_entry(
                         )
                         idle_margin = max(0.1, min(float(tol_val), 0.5))
                         start_val_chk = session.get("start_temp")
+                        target_f = float(preheat_target_t)
                         in_target_band = (
-                            curr_temp >= (float(preheat_target_t) - 0.1)
-                            or curr_temp > (float(preheat_target_t) - idle_margin)
+                            curr_temp >= round(target_f - 0.1, 2) - 1e-4
+                            or curr_temp > (target_f - idle_margin) - 1e-4
                         )
                         rose_above_start = start_val_chk is None or curr_temp > float(start_val_chk)
                         if in_target_band and rose_above_start:
@@ -2655,7 +2664,7 @@ async def async_setup_entry(
             if new_unavail != prev_unavail:
                 async_write_ha_state_if_enabled(debug_sensor)
 
-        # Pausierte Vorheiz-Session (>= 15 Min idle) auch ohne neue Sensor-Events zeitnah abschließen
+        # Pausierte Vorheiz-Session (>= 15 Min idle oder fehlendes Idle-Event) zeitnah abschließen
         active_sess = domain_data.get("active_session")
         if isinstance(active_sess, dict):
             off_since = active_sess.get("burner_off_since")
@@ -2664,6 +2673,11 @@ async def async_setup_entry(
                 try:
                     if (check_dt - off_since).total_seconds() >= 900:
                         await async_check_heating_session()
+                except Exception:
+                    pass
+            elif not _is_burner_active():
+                try:
+                    await async_check_heating_session()
                 except Exception:
                     pass
 
