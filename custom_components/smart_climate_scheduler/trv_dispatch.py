@@ -651,6 +651,7 @@ def _default_ext_temp_dispatch_state() -> dict[str, Any]:
         "last_seen_available": True,
         "climate_entity": None,
         "target_temp": None,
+        "confirmed_target_temp": None,
         "awaiting_confirm": False,
         "last_sent_ts": None,
         "last_success_ts": None,
@@ -683,6 +684,7 @@ def get_trv_ext_temp_dispatch_state(domain_data: dict[str, Any], number_id: str)
 
 def _reset_ext_temp_tracking(st: dict[str, Any], target_temp: float | None = None) -> None:
     st["target_temp"] = target_temp
+    st["confirmed_target_temp"] = None
     st["awaiting_confirm"] = False
     st["last_sent_ts"] = None
     st["retry_count"] = 0
@@ -936,6 +938,7 @@ async def async_dispatch_trv_external_temperature(
             )
             if has_transport_error:
                 st["target_temp"] = desired_round
+                st["confirmed_target_temp"] = None
             else:
                 _reset_ext_temp_tracking(st, desired_round)
         else:
@@ -947,7 +950,26 @@ async def async_dispatch_trv_external_temperature(
             num_state,
             use_climate=use_climate_check,
         )
-        value_differs = (cur_round is None) or (cur_round != desired_round)
+        num_round = (
+            _read_ext_temp_current_round(climate_state, num_state, use_climate=False)
+            if use_climate_check
+            else cur_round
+        )
+        raw_value_differs = (cur_round is None) or (cur_round != desired_round)
+        within_quant_deadband = (
+            use_climate_check
+            and num_round is not None
+            and num_round == desired_round
+            and cur_round is not None
+            and abs(cur_round - desired_round) <= 0.1 + 1e-6
+        )
+        confirmed_t = st.get("confirmed_target_temp")
+        soft_confirmed = (
+            within_quant_deadband
+            and confirmed_t is not None
+            and abs(float(confirmed_t) - desired_round) < 0.05
+        )
+        value_differs = raw_value_differs and not soft_confirmed
 
         if not value_differs and (
             st.get("awaiting_confirm")
@@ -1188,6 +1210,46 @@ async def async_dispatch_trv_external_temperature(
                 next_cnt = int(st.get("retry_count", 0) or 0) + 1
                 st["retry_count"] = next_cnt
                 if next_cnt >= TRV_MAX_CONSECUTIVE_FAILURES - 1:
+                    post_num_round = (
+                        _read_ext_temp_current_round(post_climate_state, post_num_state, use_climate=False)
+                        if use_climate_check
+                        else post_cur_round
+                    )
+                    if (
+                        use_climate_check
+                        and post_num_round is not None
+                        and post_num_round == desired_round
+                        and post_cur_round is not None
+                        and abs(post_cur_round - desired_round) <= 0.1 + 1e-6
+                    ):
+                        st["confirmed_target_temp"] = desired_round
+                        st["awaiting_confirm"] = False
+                        st["last_success_ts"] = now_m
+                        st["last_success_iso"] = cur_dt.isoformat() if isinstance(cur_dt, datetime) else None
+                        st["retry_count"] = 0
+                        st["next_retry_at"] = None
+                        st["max_retries_reached"] = False
+                        st["paused_at"] = None
+                        st["last_error"] = None
+                        st["last_error_ts"] = None
+                        log.debug(
+                            "Externe Temperatur [%s]: '%s' hält %.1f °C (Thermostat '%s' current_temperature=%.1f °C, Δ <= 0.1 °C nach %d Versuchen) – ohne Sperre weiter",
+                            entry_name,
+                            number_id,
+                            desired_round,
+                            target_climate_id,
+                            post_cur_round,
+                            next_cnt + 1,
+                        )
+                        return {
+                            "sent": True,
+                            "ok": True,
+                            "error": False,
+                            "throttled": False,
+                            "confirmed": True,
+                            "retry_at": None,
+                            "next_heartbeat_at": new_hb_at,
+                        }
                     st["max_retries_reached"] = True
                     st["paused_at"] = now_m
                     next_at = now_m + float(TRV_HALF_OPEN_RETRY_SECONDS)

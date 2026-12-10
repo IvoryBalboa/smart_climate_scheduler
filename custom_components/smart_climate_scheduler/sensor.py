@@ -460,7 +460,26 @@ def _can_skip_ext_temp_sync_task(
         except (ValueError, TypeError):
             return False
         if cur_round != desired_round:
-            return False
+            confirmed_t = st.get("confirmed_target_temp")
+            raw_num_val = getattr(num_state, "state", None) if cid is not None else raw_cur
+            num_round = None
+            if raw_num_val is not None:
+                try:
+                    f_num = float(raw_num_val)
+                    if not math.isnan(f_num) and not math.isinf(f_num):
+                        num_round = round_temp_half_up(f_num)
+                except (ValueError, TypeError):
+                    num_round = None
+            soft_confirmed = (
+                cid is not None
+                and confirmed_t is not None
+                and abs(float(confirmed_t) - desired_round) < 0.05
+                and num_round is not None
+                and num_round == desired_round
+                and abs(cur_round - desired_round) <= 0.1 + 1e-6
+            )
+            if not soft_confirmed:
+                return False
 
     if domain_data.get("_trv_ext_temp_timer_handle") is None and callable(schedule_ext_temp_fn):
         delay_sec = get_next_ext_temp_wakeup_delay(
