@@ -18,6 +18,7 @@ from .const import (
     DEFAULT_FALLBACK_COOLING_RATE,
     STORAGE_DELAY_SAVE_SECONDS,
 )
+from .burner_cycles import serialize_burner_cycle_stats
 from .helpers import (
     calculate_overall_average,
     normalize_kickstart_trv_profiles,
@@ -221,6 +222,8 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = serialize_active_session(v)
         elif k == "preheat_state":
             cleaned_patch[k] = serialize_preheat_state(v)
+        elif k == "burner_cycle_stats":
+            cleaned_patch[k] = serialize_burner_cycle_stats(v)
         else:
             cleaned_patch[k] = v
     return cleaned_patch
@@ -255,6 +258,7 @@ class ClimateSchedulerStorage:
                 "kickstart_trv_profiles": {},
                 "active_session": None,
                 "preheat_state": None,
+                "burner_cycle_stats": None,
             }
             await self._store.async_save(data)
         else:
@@ -280,6 +284,7 @@ class ClimateSchedulerStorage:
             )
             data["active_session"] = serialize_active_session(data.get("active_session"))
             data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
+            data["burner_cycle_stats"] = serialize_burner_cycle_stats(data.get("burner_cycle_stats"))
 
         self._cached_data = data
         return data

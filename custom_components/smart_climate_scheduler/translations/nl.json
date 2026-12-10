@@ -40,7 +40,10 @@
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
-          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
+          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)",
+          "coupled_preheat_enabled": "Gekoppeld voorverwarmen tussen kamers inschakelen (branderstarts bundelen)",
+          "coupled_preheat_window_minutes": "Max. vervroegingsvenster voor gekoppeld voorverwarmen (minuten)",
+          "coupled_preheat_max_delay_minutes": "Max. vertraging voor ontmoetingspunt (minuten)"
         }
       },
       "presence": {
@@ -119,7 +122,10 @@
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
-          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
+          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)",
+          "coupled_preheat_enabled": "Gekoppeld voorverwarmen tussen kamers inschakelen (branderstarts bundelen)",
+          "coupled_preheat_window_minutes": "Max. vervroegingsvenster voor gekoppeld voorverwarmen (minuten)",
+          "coupled_preheat_max_delay_minutes": "Max. vertraging voor ontmoetingspunt (minuten)"
         }
       },
       "settings_presence": {
@@ -521,6 +527,21 @@
           },
           "effective_rate_k_h": {
             "name": "Effectieve opwarmsnelheid"
+          },
+          "coupled_mode": {
+            "name": "Koppelingsmodus"
+          },
+          "coupled_trigger_room": {
+            "name": "Gekoppelde partnerkamer"
+          },
+          "coupled_sync_time": {
+            "name": "Gezamenlijke starttijd"
+          },
+          "coupled_shift_minutes": {
+            "name": "Verschuiving (min)"
+          },
+          "coupled_loss_estimate_k": {
+            "name": "Geschat extra warmteverlies"
           }
         }
       },
@@ -687,6 +708,56 @@
             "name": "Evaluatie & Berekeningen"
           }
         }
+      },
+      "burner_cycles": {
+        "name": "Brandercycli",
+        "state_attributes": {
+          "burner_sensor": {
+            "name": "Brandersensor"
+          },
+          "burner_active": {
+            "name": "Brander actief"
+          },
+          "current_cycle_minutes": {
+            "name": "Huidige cyclus (min)"
+          },
+          "short_cycle_threshold_minutes": {
+            "name": "Drempel korte cyclus (min)"
+          },
+          "short_cycles_today": {
+            "name": "Korte cycli vandaag (< 5 min)"
+          },
+          "avg_runtime_minutes": {
+            "name": "Gemiddelde looptijd (min)"
+          },
+          "avg_pause_minutes": {
+            "name": "Gemiddelde pauze (min)"
+          },
+          "bundled_cycles_today": {
+            "name": "Gebundelde cycli vandaag"
+          },
+          "bundling_rate_percent": {
+            "name": "Bundelingspercentage (%)"
+          },
+          "top_short_cycle_room": {
+            "name": "Kamer met meeste korte cycli"
+          },
+          "room_cycles_today": {
+            "name": "Kamercycli vandaag"
+          },
+          "room_solo_cycles_today": {
+            "name": "Kamer solocycli vandaag"
+          },
+          "room_solo_short_cycles_today": {
+            "name": "Kamer korte solocycli vandaag"
+          },
+          "room_coupled_cycles_today": {
+            "name": "Gekoppelde kamercycli vandaag"
+          },
+          "last_cycle": {
+            "name": "Laatste cyclus"
+          }
+        }
       }
     },
     "switch": {
@@ -707,6 +778,9 @@
       },
       "preheat_ignores_away": {
         "name": "Voorverwarmen bij afwezigheid"
+      },
+      "coupled_preheat": {
+        "name": "Gekoppeld voorverwarmen"
       }
     },
     "select": {

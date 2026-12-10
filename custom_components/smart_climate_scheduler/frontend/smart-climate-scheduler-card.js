@@ -126,6 +126,9 @@ const I18N = {
     windowOpeningCountdown: "Fenster erkannt – Pause in {sec}s",
     windowClosingCountdown: "Fenster zu – Wiederherstellung in {sec}s",
     windowPauseNotice: "Heizung pausiert",
+    coupledPiggyback: "Mitheizen aktiv",
+    coupledDelayed: "Vorheiz-Treffpunkt",
+    coupledWith: "mit",
   },
   en: {
     daysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
@@ -240,6 +243,9 @@ const I18N = {
     windowOpeningCountdown: "Window detected – pausing in {sec}s",
     windowClosingCountdown: "Window closed – restoring in {sec}s",
     windowPauseNotice: "Heating paused",
+    coupledPiggyback: "Coupled preheat",
+    coupledDelayed: "Synced preheat",
+    coupledWith: "with",
   },
   fr: {
     daysShort: ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"],
@@ -354,6 +360,9 @@ const I18N = {
     windowOpeningCountdown: "Fenêtre détectée – pause dans {sec}s",
     windowClosingCountdown: "Fenêtre fermée – reprise dans {sec}s",
     windowPauseNotice: "Chauffage en pause",
+    coupledPiggyback: "Préchauffage couplé",
+    coupledDelayed: "Rendez-vous préchauffage",
+    coupledWith: "avec",
   },
   es: {
     daysShort: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
@@ -468,6 +477,9 @@ const I18N = {
     windowOpeningCountdown: "Ventana detectada – pausa en {sec}s",
     windowClosingCountdown: "Ventana cerrada – reanuda en {sec}s",
     windowPauseNotice: "Calefacción en pausa",
+    coupledPiggyback: "Precalentamiento acoplado",
+    coupledDelayed: "Punto de encuentro",
+    coupledWith: "con",
   },
   it: {
     daysShort: ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"],
@@ -582,6 +594,9 @@ const I18N = {
     windowOpeningCountdown: "Finestra rilevata – pausa tra {sec}s",
     windowClosingCountdown: "Finestra chiusa – ripristino tra {sec}s",
     windowPauseNotice: "Riscaldamento in pausa",
+    coupledPiggyback: "Preriscaldamento accoppiato",
+    coupledDelayed: "Punto d'incontro",
+    coupledWith: "con",
   },
   nl: {
     daysShort: ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"],
@@ -696,6 +711,9 @@ const I18N = {
     windowOpeningCountdown: "Raam gedetecteerd – pauze over {sec}s",
     windowClosingCountdown: "Raam dicht – herstel over {sec}s",
     windowPauseNotice: "Verwarming gepauzeerd",
+    coupledPiggyback: "Meekoppelend voorverwarmen",
+    coupledDelayed: "Trefpunt voorverwarmen",
+    coupledWith: "met",
   },
   pl: {
     daysShort: ["Pn", "Wt", "Śr", "Cz", "Pt", "Sb", "Nd"],
@@ -810,6 +828,9 @@ const I18N = {
     windowOpeningCountdown: "Wykryto okno – pauza za {sec}s",
     windowClosingCountdown: "Okno zamknięte – wznowienie za {sec}s",
     windowPauseNotice: "Ogrzewanie wstrzymane",
+    coupledPiggyback: "Sprzężone nagrzewanie",
+    coupledDelayed: "Zsynchronizowane nagrzewanie",
+    coupledWith: "z",
   },
 };
 
@@ -1067,6 +1088,32 @@ function getLocalDateKey(offsetDays = 0) {
   return `${y}-${m}-${d}`;
 }
 
+function formatCoupledPreheatBadge(preheat, t) {
+  if (!preheat || !preheat.coupled_mode) return null;
+  const triggerPart = preheat.coupled_trigger_room ? `${t.coupledWith} ${preheat.coupled_trigger_room}` : "";
+  const rawShift = preheat.coupled_shift_minutes;
+  const hasShift = rawShift !== null && rawShift !== undefined && !Number.isNaN(Number(rawShift));
+  const shiftNum = hasShift ? Number(rawShift) : 0;
+
+  if (preheat.coupled_mode === "piggyback" && preheat.is_preheating) {
+    const shiftStr = shiftNum < 0 ? ` (${shiftNum} ${t.minutes})` : "";
+    return {
+      mode: "piggyback",
+      label: `${t.coupledPiggyback}${triggerPart ? ` · ${triggerPart}` : ""}${shiftStr}`,
+      shortLabel: t.coupledPiggyback,
+    };
+  }
+  if (preheat.coupled_mode === "delayed" && preheat.coupled_sync_time) {
+    const shiftStr = shiftNum > 0 ? ` (+${shiftNum} ${t.minutes})` : "";
+    return {
+      mode: "delayed",
+      label: `${t.coupledDelayed} ${preheat.coupled_sync_time}${triggerPart ? ` · ${triggerPart}` : ""}${shiftStr}`,
+      shortLabel: `${t.coupledDelayed} ${preheat.coupled_sync_time}`,
+    };
+  }
+  return null;
+}
+
 function computeThermalPreviewSegments(data, isToday) {
   if (!isToday || !data) return [];
   const todayStr = getLocalDateKey(0);
@@ -1101,6 +1148,9 @@ function computeThermalPreviewSegments(data, isToday) {
         durationMinutes: dur,
         active: Boolean(kind === "preheat" ? phase.is_preheating : phase.is_cooling_down),
         targetPreset: targetPreset || "comfort",
+        coupledMode: kind === "preheat" ? (phase.coupled_mode || null) : null,
+        coupledTriggerRoom: kind === "preheat" ? (phase.coupled_trigger_room || null) : null,
+        coupledShiftMinutes: kind === "preheat" ? (phase.coupled_shift_minutes ?? null) : null,
       });
     }
   };
@@ -1405,6 +1455,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
     const activePreset = (schSt && !["unknown", "unavailable"].includes(schSt.state)) ? schSt.state : d.active_preset;
     const preheating = Boolean(d.preheat?.is_preheating);
     const coolingDown = Boolean(d.cooldown?.is_cooling_down);
+    const coupledMode = d.preheat?.coupled_mode || null;
+    const coupledTriggerRoom = d.preheat?.coupled_trigger_room || null;
+    const coupledSyncTime = d.preheat?.coupled_sync_time || null;
+    const coupledShiftMinutes = d.preheat?.coupled_shift_minutes ?? null;
     const windowOpen = Boolean(d.window_open);
     const windowPauseEnabled = d.window_pause_enabled !== false;
     const rawRoomAction = String(clRoomSt?.attributes?.hvac_action || d.hvac_action || "").toLowerCase();
@@ -1430,6 +1484,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
       activePreset,
       preheating,
       coolingDown,
+      coupledMode,
+      coupledTriggerRoom,
+      coupledSyncTime,
+      coupledShiftMinutes,
       hvacAction,
       isHeating,
       anomaly,
@@ -1898,10 +1956,14 @@ class SmartClimateSchedulerCard extends HTMLElement {
     }
     const presetLabel = this._getPresetLabel(live.activePreset);
     let phaseSuffix = "";
-    if (live.preheating) phaseSuffix = ` (${t.preheating})`;
-    else if (live.coolingDown) phaseSuffix = ` (${t.coolingDown})`;
+    if (live.preheating) {
+      phaseSuffix = live.coupledMode === "piggyback" ? ` (${t.coupledPiggyback})` : ` (${t.preheating})`;
+    } else if (live.coolingDown) {
+      phaseSuffix = ` (${t.coolingDown})`;
+    }
     statusParts.push(`${presetLabel}${phaseSuffix}`);
     const anomalySummary = formatAnomalySummary(live.anomaly, t);
+    const coupledInfo = !live.windowOpen ? formatCoupledPreheatBadge(d.preheat, t) : null;
 
     const onlineTrvs = live.thermostats.filter((x) => x.available).length;
     const totalTrvs = live.thermostats.length;
@@ -1924,6 +1986,9 @@ class SmartClimateSchedulerCard extends HTMLElement {
     } else if (live.windowPendingAction === "open" && live.windowPendingSeconds !== null) {
       windowBannerHtml = `<div class="window-banner pending">🪟 ${escapeHtml(t.windowOpeningCountdown.replace("{sec}", String(live.windowPendingSeconds)))}</div>`;
     }
+    const coupledBannerHtml = coupledInfo
+      ? `<div class="coupled-banner ${coupledInfo.mode}">🔗 ${escapeHtml(coupledInfo.label)}</div>`
+      : "";
 
     const basePresetKey = d.default_preset || "eco";
     const basePresetColor = resolvePresetColor(d, basePresetKey);
@@ -1962,12 +2027,16 @@ class SmartClimateSchedulerCard extends HTMLElement {
             const pLabel = this._getPresetLabel(seg.targetPreset);
             const kindLabel = seg.kind === "preheat" ? t.preheatPreview : t.cooldownPreview;
             const timeStr = `${formatMinutes(seg.startMin, false)}–${formatMinutes(seg.endMin, false)}`;
-            const marker = seg.kind === "preheat" ? "▲" : "▼";
+            const coupledClass = seg.coupledMode ? `coupled-${seg.coupledMode}` : "";
+            const marker = seg.kind === "preheat" ? (seg.coupledMode ? "🔗▲" : "▲") : "▼";
+            const coupledHint = seg.coupledMode
+              ? ` · ${seg.coupledMode === "piggyback" ? t.coupledPiggyback : t.coupledDelayed}${seg.coupledTriggerRoom ? ` (${t.coupledWith} ${seg.coupledTriggerRoom})` : ""}`
+              : "";
             return `
               <div
-                class="thermal-preview ${seg.kind} ${seg.active ? "active" : ""}"
+                class="thermal-preview ${seg.kind} ${seg.active ? "active" : ""} ${coupledClass}"
                 style="left:${leftPct}%;width:${widthPct}%;--tp-color:${col.bg};--tp-border:${col.border};"
-                title="${escapeHtml(`${kindLabel}: ${timeStr} (${seg.durationMinutes} ${t.minutes} → ${pLabel})`)}"
+                title="${escapeHtml(`${kindLabel}: ${timeStr} (${seg.durationMinutes} ${t.minutes} → ${pLabel})${coupledHint}`)}"
               >
                 ${widthPct >= 2.2 ? `<span class="thermal-preview-badge">${marker}</span>` : ""}
               </div>
@@ -2069,6 +2138,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
                   : ""
               }
               ${windowBannerHtml}
+              ${coupledBannerHtml}
               ${
                 activeOverrides.length > 0
                   ? (() => {
@@ -2745,6 +2815,24 @@ class SmartClimateSchedulerCard extends HTMLElement {
         border: 1px solid rgba(245, 158, 11, 0.4);
         color: color-mix(in srgb, #d97706 78%, var(--scs-text));
       }
+      .coupled-banner {
+        font-size: 0.72rem;
+        border-radius: 6px;
+        padding: 3px 7px;
+        align-self: flex-start;
+        font-weight: 500;
+        margin-top: 2px;
+      }
+      .coupled-banner.piggyback {
+        background: rgba(20, 184, 166, 0.14);
+        border: 1px solid rgba(20, 184, 166, 0.42);
+        color: color-mix(in srgb, #0f766e 76%, var(--scs-text));
+      }
+      .coupled-banner.delayed {
+        background: rgba(245, 158, 11, 0.13);
+        border: 1px solid rgba(245, 158, 11, 0.38);
+        color: color-mix(in srgb, #b45309 78%, var(--scs-text));
+      }
       .trv-drawer {
         background: var(--scs-surface);
         border: 1px solid var(--scs-border);
@@ -3139,6 +3227,12 @@ class SmartClimateSchedulerCard extends HTMLElement {
       .thermal-preview.active {
         opacity: 1;
         box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+      }
+      .thermal-preview.coupled-piggyback {
+        border-color: #14b8a6;
+      }
+      .thermal-preview.coupled-delayed {
+        border-style: dotted;
       }
       .thermal-preview-badge {
         font-size: 0.56rem;
@@ -3950,6 +4044,10 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     const activePreset = (schSt && !["unknown", "unavailable"].includes(schSt.state)) ? schSt.state : d.active_preset;
     const preheating = Boolean(d.preheat?.is_preheating);
     const coolingDown = Boolean(d.cooldown?.is_cooling_down);
+    const coupledMode = d.preheat?.coupled_mode || null;
+    const coupledTriggerRoom = d.preheat?.coupled_trigger_room || null;
+    const coupledSyncTime = d.preheat?.coupled_sync_time || null;
+    const coupledShiftMinutes = d.preheat?.coupled_shift_minutes ?? null;
     const windowOpen = Boolean(d.window_open);
     const windowPauseEnabled = d.window_pause_enabled !== false;
     const rawRoomAction = String(clRoomSt?.attributes?.hvac_action || d.hvac_action || "").toLowerCase();
@@ -3981,6 +4079,10 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       activePreset,
       preheating,
       coolingDown,
+      coupledMode,
+      coupledTriggerRoom,
+      coupledSyncTime,
+      coupledShiftMinutes,
       hvacAction,
       isHeating,
       activeOverrides,
@@ -4302,7 +4404,8 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
             const leftPct = (seg.startMin / 1440) * 100;
             const widthPct = Math.max(0.8, ((seg.endMin - seg.startMin) / 1440) * 100);
             const col = resolvePresetColor(d, seg.targetPreset);
-            return `<div class="ov-mini-thermal" style="left:${leftPct}%;width:${widthPct}%;--tp-color:${col.bg};--tp-border:${col.border};"></div>`;
+            const coupledCls = seg.coupledMode ? `coupled-${seg.coupledMode}` : "";
+            return `<div class="ov-mini-thermal ${coupledCls}" style="left:${leftPct}%;width:${widthPct}%;--tp-color:${col.bg};--tp-border:${col.border};"></div>`;
           })
           .join("")
       : "";
@@ -4386,6 +4489,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           : (presets[0] || "comfort");
         const selOvDur = Number(this._overrideDurations[d.entry_id] || 60);
 
+        const coupledInfo = !live.windowOpen ? formatCoupledPreheatBadge(d.preheat, t) : null;
         let phaseBadge = "";
         if (live.windowOpen) {
           phaseBadge = `<span class="ov-phase ov-phase-cool">🪟 ${escapeHtml(t.windowOpenBanner)}</span>`;
@@ -4397,9 +4501,15 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
               : "";
           phaseBadge = `<span class="ov-phase ov-phase-warn">${escapeHtml(`${t.overrideActive}${ovTempLabel}`)}</span>`;
         } else if (live.preheating) {
-          phaseBadge = `<span class="ov-phase ov-phase-heat">${escapeHtml(t.preheating)}</span>`;
+          if (coupledInfo && coupledInfo.mode === "piggyback") {
+            phaseBadge = `<span class="ov-phase ov-phase-coupled" title="${escapeHtml(coupledInfo.label)}">🔗 ${escapeHtml(coupledInfo.shortLabel)}</span>`;
+          } else {
+            phaseBadge = `<span class="ov-phase ov-phase-heat">${escapeHtml(t.preheating)}</span>`;
+          }
         } else if (live.coolingDown) {
           phaseBadge = `<span class="ov-phase ov-phase-cool">${escapeHtml(t.coolingDown)}</span>`;
+        } else if (coupledInfo && coupledInfo.mode === "delayed") {
+          phaseBadge = `<span class="ov-phase ov-phase-coupled" title="${escapeHtml(coupledInfo.label)}">🔗 ${escapeHtml(coupledInfo.shortLabel)}</span>`;
         }
 
         const heatClass = live.hvacAction === "heating" ? "heating" : (live.hvacAction === "off" ? "off" : "idle");
@@ -4959,6 +5069,11 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       .ov-phase-heat {
         background: rgba(245, 158, 11, 0.2);
         color: color-mix(in srgb, #d97706 78%, var(--scs-text));
+      }
+      .ov-phase-coupled {
+        background: rgba(20, 184, 166, 0.18);
+        border: 1px solid rgba(20, 184, 166, 0.42);
+        color: color-mix(in srgb, #0f766e 76%, var(--scs-text));
       }
       .ov-phase-cool {
         background: rgba(56, 189, 248, 0.18);

@@ -110,18 +110,37 @@ class SmartClimateSchedulerPreheatBinarySensor(BinarySensorEntity):
     def extra_state_attributes(self) -> dict:
         """Gibt alle Detailattribute des Preheat-Vorgangs zurück."""
         if not self.hass:
-            return {"start_time": None, "duration_minutes": 0, "effective_rate_k_h": None}
+            return {
+                "start_time": None,
+                "duration_minutes": 0,
+                "effective_rate_k_h": None,
+                "coupled_mode": None,
+                "coupled_trigger_room": None,
+                "coupled_sync_time": None,
+                "coupled_shift_minutes": None,
+                "coupled_loss_estimate_k": None,
+            }
         _, preheat, _, _, _, _, _ = evaluate_state(self.hass, self.config_entry)
         if not preheat or not isinstance(preheat, dict):
             return {
                 "start_time": None,
                 "duration_minutes": 0,
                 "effective_rate_k_h": None,
+                "coupled_mode": None,
+                "coupled_trigger_room": None,
+                "coupled_sync_time": None,
+                "coupled_shift_minutes": None,
+                "coupled_loss_estimate_k": None,
             }
         return {
             "start_time": preheat.get("start_time"),
             "duration_minutes": preheat.get("duration_minutes", 0),
             "effective_rate_k_h": preheat.get("effective_rate_k_h"),
+            "coupled_mode": preheat.get("coupled_mode"),
+            "coupled_trigger_room": preheat.get("coupled_trigger_room"),
+            "coupled_sync_time": preheat.get("coupled_sync_time"),
+            "coupled_shift_minutes": preheat.get("coupled_shift_minutes"),
+            "coupled_loss_estimate_k": preheat.get("coupled_loss_estimate_k"),
         }
 
     def _state_write_signature(self) -> object:

@@ -375,6 +375,15 @@ ENTITY_SLUG_SUFFIXES: dict[str, dict[str, str]] = {
         "nl": "voorverwarmen_bij_afwezigheid",
         "pl": "nagrzewanie_podczas_nieobecnosci",
     },
+    "coupled_preheat": {
+        "de": "gekoppeltes_vorheizen",
+        "en": "coupled_preheat",
+        "es": "precalentamiento_acoplado",
+        "fr": "prechauffage_couple",
+        "it": "preriscaldamento_accoppiato",
+        "nl": "gekoppeld_voorverwarmen",
+        "pl": "sprzezone_nagrzewanie",
+    },
     # Sensors
     "schedule": {
         "de": "zeitplan",
@@ -450,6 +459,16 @@ ENTITY_SLUG_SUFFIXES: dict[str, dict[str, str]] = {
         "nl": "diagnose",
         "pl": "diagnostyka",
     },
+    # Burner cycle diagnostic sensor
+    "burner_cycles": {
+        "de": "brenner_takte",
+        "en": "burner_cycles",
+        "es": "ciclos_quemador",
+        "fr": "cycles_bruleur",
+        "it": "cicli_bruciatore",
+        "nl": "brandercycli",
+        "pl": "cykle_palnika",
+    },
     # Select entity
     "schedule_profile": {
         "de": "zeitplan_profil",
@@ -487,6 +506,7 @@ ENTITY_SLUG_KEY_ALIASES: dict[str, str] = {
     "binary_abkuehlen": "binary_cooldown",
     "binary_anomalie": "binary_anomaly",
     "diagnose": "diagnostics",
+    "brenner_takte": "burner_cycles",
     "zeitplan_profil": "schedule_profile",
 }
 
@@ -794,6 +814,11 @@ def compute_room_desired_heating_state(
     switch_on_threshold = round(base_target_temp - tolerance, 2)
 
     is_opp_deadband = False
+    is_coupled_piggyback = bool(
+        isinstance(preheat, dict)
+        and preheat.get("is_preheating")
+        and preheat.get("coupled_mode") == "piggyback"
+    )
     heating_cycle = bool(domain_data.get("_two_point_heating_cycle", False))
 
     if climate_mode == "off" or window_paused:
@@ -816,7 +841,7 @@ def compute_room_desired_heating_state(
     else:
         # Zwischenbereich (Soll - Toleranz, Soll) bei dauerhaft aktiver Hysterese
         is_opp_deadband = bool(opportunistic_heating and is_heating_active)
-        if is_opp_deadband or heating_cycle:
+        if is_opp_deadband or heating_cycle or is_coupled_piggyback:
             desired_hvac_action = "heating"
         else:
             desired_hvac_action = "idle"
@@ -2089,6 +2114,14 @@ async def async_sync_entity_registry_disabled(hass: Any, config_entry: Any) -> N
             )
         )
         _sync_entity("sensor", f"{config_entry.entry_id}_debug", debug_on)
+
+        # 6. Brenner-Takt-Diagnose-Sensor (sensor.<entry_id>_burner_cycles)
+        raw_burner = config_entry.options.get(
+            CONF_HEATING_ACTIVE_SENSOR,
+            config_entry.data.get(CONF_HEATING_ACTIVE_SENSOR),
+        )
+        burner_configured = bool(isinstance(raw_burner, str) and raw_burner.strip())
+        _sync_entity("sensor", f"{config_entry.entry_id}_burner_cycles", burner_configured)
 
         # 6. Veralteten Schalter "Abschaltung bei Zieltemperatur" rückstandsfrei aus der Entity Registry entfernen
         old_target_off_id = ent_reg.async_get_entity_id(

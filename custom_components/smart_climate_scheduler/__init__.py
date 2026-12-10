@@ -32,6 +32,8 @@ from .helpers import (
     safe_float as _safe_float,
     unregister_entry_entities,
 )
+from .burner_cycles import clear_burner_cycle_trackers
+from .coupled_preheat import async_notify_coupled_group_peers
 from .evaluation import invalidate_eval_cache
 from .frontend_api import async_register_frontend_and_ws
 from .timeline import clear_day_slots_cache
@@ -191,6 +193,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "preheat_latched": bool(restored_preheat.get("preheat_latched", False)) if restored_preheat else False,
         "preheat_target_reached": bool(restored_preheat.get("preheat_target_reached", False)) if restored_preheat else False,
         "_saved_preheat_state": restored_preheat,
+        "coupled_delay_slot_key": None,
+        "coupled_delay_target_dt": None,
+        "coupled_delay_peer_id": None,
+        "coupled_delay_peer_name": None,
+        "coupled_delay_aborted_slot_key": None,
+        "coupled_preheat_active": False,
         "opportunistic_kickstart": False,
         "opportunistic_kickstart_done": False,
         "opportunistic_kickstart_target": None,
@@ -733,7 +741,20 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok:
         unregister_entry_entities(hass, entry.entry_id)
         clear_day_slots_cache(entry.entry_id)
+        pending_coupled = hass.data[DOMAIN].get("_coupled_pending_tasks")
+        if isinstance(pending_coupled, dict):
+            pending_task = pending_coupled.pop(entry.entry_id, None)
+            if pending_task is not None and hasattr(pending_task, "cancel"):
+                try:
+                    pending_task.cancel()
+                except Exception:
+                    pass
         unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
+        unloaded_burner = (
+            (unloaded_store.get("coupled_group_profile") or {}).get("burner_sensor")
+            if isinstance(unloaded_store, dict)
+            else None
+        )
         if isinstance(unloaded_store, dict):
             storage = unloaded_store.get("storage")
             flush_fn = getattr(storage, "async_flush", None) if storage else None
@@ -746,7 +767,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         clear_trv_ext_temp_timer(unloaded_store)
         clear_event_coalescing_timer(unloaded_store)
         invalidate_external_temp_targets_cache(unloaded_store)
-        if not hass.data[DOMAIN]:
+        if unloaded_burner:
+            await async_notify_coupled_group_peers(hass, entry.entry_id, unloaded_burner)
+        remaining_entries = [
+            k
+            for k, v in hass.data[DOMAIN].items()
+            if isinstance(v, dict) and not str(k).startswith("_")
+        ]
+        if not remaining_entries:
+            hass.data[DOMAIN].pop("_coupled_pending_tasks", None)
+            hass.data[DOMAIN].pop("_coupled_notifying_entries", None)
+            clear_burner_cycle_trackers(hass)
             clear_startup_grace_state(hass)
             invalidate_weather_forecast_cache(hass)
             clear_shared_zone_cache(hass)

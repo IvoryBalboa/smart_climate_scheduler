@@ -40,7 +40,10 @@
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
-          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
+          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)",
+          "coupled_preheat_enabled": "Activer le préchauffage couplé entre pièces (regrouper les démarrages chaudière)",
+          "coupled_preheat_window_minutes": "Fenêtre max. d'anticipation pour préchauffage couplé (minutes)",
+          "coupled_preheat_max_delay_minutes": "Retard max. pour point de rencontre (minutes)"
         }
       },
       "presence": {
@@ -119,7 +122,10 @@
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
-          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
+          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)",
+          "coupled_preheat_enabled": "Activer le préchauffage couplé entre pièces (regrouper les démarrages chaudière)",
+          "coupled_preheat_window_minutes": "Fenêtre max. d'anticipation pour préchauffage couplé (minutes)",
+          "coupled_preheat_max_delay_minutes": "Retard max. pour point de rencontre (minutes)"
         }
       },
       "settings_presence": {
@@ -521,6 +527,21 @@
           },
           "effective_rate_k_h": {
             "name": "Taux de chauffe effectif"
+          },
+          "coupled_mode": {
+            "name": "Mode de couplage"
+          },
+          "coupled_trigger_room": {
+            "name": "Pièce partenaire"
+          },
+          "coupled_sync_time": {
+            "name": "Heure de démarrage commune"
+          },
+          "coupled_shift_minutes": {
+            "name": "Décalage (min)"
+          },
+          "coupled_loss_estimate_k": {
+            "name": "Perte thermique supplémentaire estimée"
           }
         }
       },
@@ -687,6 +708,56 @@
             "name": "Évaluation & Calculs"
           }
         }
+      },
+      "burner_cycles": {
+        "name": "Cycles du brûleur",
+        "state_attributes": {
+          "burner_sensor": {
+            "name": "Capteur du brûleur"
+          },
+          "burner_active": {
+            "name": "Brûleur actif"
+          },
+          "current_cycle_minutes": {
+            "name": "Cycle en cours (min)"
+          },
+          "short_cycle_threshold_minutes": {
+            "name": "Seuil de cycle court (min)"
+          },
+          "short_cycles_today": {
+            "name": "Cycles courts aujourd'hui (< 5 min)"
+          },
+          "avg_runtime_minutes": {
+            "name": "Durée moyenne (min)"
+          },
+          "avg_pause_minutes": {
+            "name": "Pause moyenne (min)"
+          },
+          "bundled_cycles_today": {
+            "name": "Cycles groupés aujourd'hui"
+          },
+          "bundling_rate_percent": {
+            "name": "Taux de groupement (%)"
+          },
+          "top_short_cycle_room": {
+            "name": "Pièce avec le plus de cycles courts"
+          },
+          "room_cycles_today": {
+            "name": "Cycles de la pièce aujourd'hui"
+          },
+          "room_solo_cycles_today": {
+            "name": "Cycles solo aujourd'hui"
+          },
+          "room_solo_short_cycles_today": {
+            "name": "Cycles courts solo aujourd'hui"
+          },
+          "room_coupled_cycles_today": {
+            "name": "Cycles couplés de la pièce aujourd'hui"
+          },
+          "last_cycle": {
+            "name": "Dernier cycle"
+          }
+        }
       }
     },
     "switch": {
@@ -707,6 +778,9 @@
       },
       "preheat_ignores_away": {
         "name": "Préchauffage en absence"
+      },
+      "coupled_preheat": {
+        "name": "Préchauffage couplé"
       }
     },
     "select": {

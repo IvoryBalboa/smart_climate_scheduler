@@ -51,6 +51,21 @@ from .timeline import format_slot, get_active_override, get_current_and_next_slo
 from .actions import calculate_next_action
 from .preheat import calculate_preheat
 from .cooldown import calculate_cooldown
+from .coupled_preheat import (
+    find_active_piggyback_trigger,
+    find_best_delay_partner,
+    get_coupled_burner_sensor,
+    get_coupled_preheat_max_delay_minutes,
+    get_coupled_preheat_window_minutes,
+    get_group_peers,
+    get_room_display_name,
+    has_independent_heating_peer,
+    is_burner_entity_active,
+    is_coupled_preheat_enabled,
+    is_delay_partner_eligible,
+    publish_room_group_profile,
+    schedule_coupled_group_notification,
+)
 from .heating_rate import get_effective_heating_rate
 from .cooling_rate import get_effective_cooling_rate
 from .helpers import (
@@ -368,6 +383,34 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         entry_data["cooldown_latched"] = False
         entry_data["locked_cooldown_duration"] = None
 
+    raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
+    eff_win_open = get_effective_window_open(entry_data, hass, config_entry)
+    open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
+    room_temp_sensor = get_room_temp_sensor(config_entry)
+    window_sensors = get_window_sensors(config_entry)
+    room_window_open = bool(eff_win_open or raw_win_open)
+
+    automation_enabled = bool(entry_data.get("automation_enabled", True)) if isinstance(entry_data, dict) else True
+    climate_mode = str(entry_data.get("climate_mode") or ("auto" if automation_enabled else "off")).strip().lower()
+
+    coupled_preheat_enabled = is_coupled_preheat_enabled(config_entry)
+    coupled_window_min = get_coupled_preheat_window_minutes(config_entry)
+    coupled_max_delay_min = get_coupled_preheat_max_delay_minutes(config_entry)
+    burner_sensor = get_coupled_burner_sensor(config_entry)
+    burner_active = is_burner_entity_active(hass, burner_sensor)
+    room_name = get_room_display_name(config_entry)
+
+    away_blocked = (not is_home) and (not preheat_ignores_away) and (not next_is_override)
+    coupled_eligible_base = bool(
+        coupled_preheat_enabled
+        and burner_sensor
+        and effective_preheat_enabled
+        and automation_enabled
+        and climate_mode == "auto"
+        and not room_window_open
+        and not away_blocked
+    )
+
     use_weather_forecast = bool(
         options.get(
             CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
@@ -409,18 +452,70 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         learning_enabled=self_learning_enabled,
     )
 
-    preheat = {
-        "is_preheating": False,
-        "start_time": None,
-        "duration_minutes": 0,
-        "effective_rate_k_h": round(effective_heating_rate, 3),
-        "forecast_temp": forecast_outside_temp,
-        "forecast_used": forecast_used,
-        "forecast_window": forecast_window_str,
-    }
+    coupled_mode: str | None = None
+    coupled_trigger_room: str | None = None
+    coupled_sync_time: str | None = None
+    coupled_shift_minutes: int | None = None
+    coupled_loss_estimate_k: float | None = None
+    regular_start_dt: datetime | None = None
+    planned_preheat_start_dt: datetime | None = None
+    planned_slot_start_dt: datetime | None = None
+    planned_slot_key: str | None = None
+
+    if next_slot and next_slot.get("from") and next_slot.get("date"):
+        planned_slot_key = f"{next_slot.get('date')}_{next_slot.get('from')}"
+        try:
+            _p_ns = parse_time(next_slot.get("from"))
+            if _p_ns:
+                planned_slot_start_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
+                    hour=_p_ns.hour, minute=_p_ns.minute, second=_p_ns.second, tzinfo=now_dt.tzinfo
+                )
+                if planned_slot_start_dt <= now_dt:
+                    planned_slot_start_dt += timedelta(days=1)
+        except Exception:
+            planned_slot_start_dt = None
+
+    temp_delta_heat = (
+        max(0.0, float(next_temp - current_ref_temp))
+        if (next_temp is not None and current_ref_temp is not None)
+        else 0.0
+    )
+
+    def _clear_coupled_delay_lock() -> None:
+        if isinstance(entry_data, dict):
+            entry_data["coupled_delay_slot_key"] = None
+            entry_data["coupled_delay_target_dt"] = None
+            entry_data["coupled_delay_peer_id"] = None
+            entry_data["coupled_delay_peer_name"] = None
+
+    def _with_coupled_fields(p_dict: dict) -> dict:
+        p_dict["coupled_mode"] = coupled_mode
+        p_dict["coupled_trigger_room"] = coupled_trigger_room
+        p_dict["coupled_sync_time"] = coupled_sync_time
+        p_dict["coupled_shift_minutes"] = coupled_shift_minutes
+        p_dict["coupled_loss_estimate_k"] = coupled_loss_estimate_k
+        if regular_start_dt is not None:
+            p_dict["regular_start_dt_iso"] = regular_start_dt.isoformat()
+        if planned_preheat_start_dt is not None:
+            p_dict["start_dt_iso"] = planned_preheat_start_dt.isoformat()
+        return p_dict
+
+    preheat = _with_coupled_fields(
+        {
+            "is_preheating": False,
+            "start_time": None,
+            "duration_minutes": 0,
+            "effective_rate_k_h": round(effective_heating_rate, 3),
+            "forecast_temp": forecast_outside_temp,
+            "forecast_used": forecast_used,
+            "forecast_window": forecast_window_str,
+        }
+    )
     is_preheat_needed = False
     is_preheat_holding = False
     preheat_duration = 0
+    if isinstance(entry_data, dict):
+        entry_data["coupled_preheat_active"] = False
 
     if effective_preheat_enabled and next_slot:
         next_from_time = parse_time(next_slot.get("from"))
@@ -438,6 +533,9 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     entry_data["locked_preheat_duration"] = None
                     entry_data["preheat_latched"] = False
                     entry_data["preheat_target_reached"] = False
+                    _clear_coupled_delay_lock()
+                    entry_data["coupled_delay_aborted_slot_key"] = None
+                    entry_data["coupled_preheat_active"] = False
 
                 is_latched = entry_data.get("preheat_latched", False)
                 is_target_reached_hold = entry_data.get("preheat_target_reached", False)
@@ -463,14 +561,19 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         entry_data["preheat_latched"] = False
                         entry_data["preheat_target_reached"] = False
                         entry_data["locked_preheat_duration"] = None
+                        entry_data["coupled_delay_aborted_slot_key"] = None
+                    _clear_coupled_delay_lock()
+                    entry_data["coupled_preheat_active"] = False
                     is_preheat_needed = False
-                    preheat = {
-                        "is_preheating": False,
-                        "start_time": None,
-                        "duration_minutes": 0,
-                        "effective_rate_k_h": round(effective_heating_rate, 3),
-                        "target_reached_holding": is_preheat_holding,
-                    }
+                    preheat = _with_coupled_fields(
+                        {
+                            "is_preheating": False,
+                            "start_time": None,
+                            "duration_minutes": 0,
+                            "effective_rate_k_h": round(effective_heating_rate, 3),
+                            "target_reached_holding": is_preheat_holding,
+                        }
+                    )
                     preheat_duration = 0
                 elif current_ref_temp >= next_temp:
                     # Zieltemperatur ist bereits vor Vorheiz-Beginn erreicht (Preheat war noch nicht gestartet)
@@ -479,57 +582,257 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     entry_data["preheat_latched"] = False
                     entry_data["preheat_target_reached"] = False
                     entry_data["locked_preheat_duration"] = None
-                    preheat = {
-                        "is_preheating": False,
-                        "start_time": preheat_result.get("start_time") if preheat_result else None,
-                        "duration_minutes": 0,
-                        "effective_rate_k_h": round(effective_heating_rate, 3),
-                    }
-                    preheat_duration = 0
-                elif is_latched and locked_dur is not None:
-                    # Sobald Preheat gestartet wurde und Ziel noch nicht erreicht ist:
-                    # bleibt aktiv bis zum Slot-Start oder bis Zieltemperatur erreicht ist
-                    preheat_start = next_slot_start - timedelta(minutes=locked_dur)
-                    if now_dt < next_slot_start:
-                        is_preheat_needed = True
-                        preheat = {
-                            "is_preheating": True,
-                            "start_time": preheat_start.strftime("%H:%M"),
-                            "duration_minutes": locked_dur,
+                    _clear_coupled_delay_lock()
+                    entry_data["coupled_preheat_active"] = False
+                    preheat = _with_coupled_fields(
+                        {
+                            "is_preheating": False,
+                            "start_time": preheat_result.get("start_time") if preheat_result else None,
+                            "duration_minutes": 0,
                             "effective_rate_k_h": round(effective_heating_rate, 3),
                         }
+                    )
+                    preheat_duration = 0
+                elif is_latched and locked_dur is not None:
+                    # Sobald reguläres Preheat gestartet wurde und Ziel noch nicht erreicht ist:
+                    # bleibt aktiv bis zum Slot-Start oder bis Zieltemperatur erreicht ist
+                    preheat_start = next_slot_start - timedelta(minutes=locked_dur)
+                    regular_start_dt = preheat_start
+                    planned_preheat_start_dt = preheat_start
+                    _clear_coupled_delay_lock()
+                    entry_data["coupled_preheat_active"] = False
+                    if now_dt < next_slot_start:
+                        is_preheat_needed = True
+                        preheat = _with_coupled_fields(
+                            {
+                                "is_preheating": True,
+                                "start_time": preheat_start.strftime("%H:%M"),
+                                "duration_minutes": locked_dur,
+                                "effective_rate_k_h": round(effective_heating_rate, 3),
+                            }
+                        )
                         preheat_duration = locked_dur
                     else:
                         entry_data["preheat_latched"] = False
                         entry_data["preheat_target_reached"] = False
                         entry_data["locked_preheat_duration"] = None
                 elif preheat_result and preheat_result.get("duration_minutes", 0) > 0 and next_temp > current_ref_temp:
-                    calc_dur = preheat_result.get("duration_minutes")
+                    calc_dur = int(preheat_result.get("duration_minutes") or 0)
+                    regular_start_dt = next_slot_start - timedelta(minutes=calc_dur)
 
                     if raw_preheat_needed or preheat_result.get("is_preheating"):
-                        entry_data["locked_preheat_duration"] = calc_dur
-                        entry_data["preheat_latched"] = True
-                        entry_data["preheat_target_reached"] = False
-                        locked_dur = calc_dur
-                        is_preheat_needed = True
-                        preheat_start = next_slot_start - timedelta(minutes=locked_dur)
-                        preheat = {
-                            "is_preheating": True,
-                            "start_time": preheat_start.strftime("%H:%M"),
-                            "duration_minutes": locked_dur,
-                            "effective_rate_k_h": round(effective_heating_rate, 3),
-                        }
-                        preheat_duration = locked_dur
+                        # Regulärer Startzeitpunkt erreicht: prüfen ob ein einmaliger Treffpunkt-Kompromiss gilt
+                        delay_locked_dt = (
+                            entry_data.get("coupled_delay_target_dt")
+                            if entry_data.get("coupled_delay_slot_key") == next_slot_key
+                            else None
+                        )
+                        delay_peer_id = entry_data.get("coupled_delay_peer_id")
+                        already_aborted = entry_data.get("coupled_delay_aborted_slot_key") == next_slot_key
+                        peer_already_active = burner_active or has_independent_heating_peer(
+                            hass, config_entry.entry_id, burner_sensor
+                        )
+
+                        delay_candidate: dict | None = None
+                        should_start_immediately = False
+
+                        if not coupled_eligible_base or coupled_max_delay_min <= 0 or already_aborted or peer_already_active:
+                            if isinstance(delay_locked_dt, datetime):
+                                entry_data["coupled_delay_aborted_slot_key"] = next_slot_key
+                            _clear_coupled_delay_lock()
+                            should_start_immediately = True
+                        elif isinstance(delay_locked_dt, datetime):
+                            if now_dt >= delay_locked_dt:
+                                _clear_coupled_delay_lock()
+                                should_start_immediately = True
+                            else:
+                                locked_peer = next(
+                                    (
+                                        p
+                                        for p in get_group_peers(hass, config_entry.entry_id, burner_sensor)
+                                        if p.get("entry_id") == delay_peer_id
+                                    ),
+                                    None,
+                                )
+                                delay_candidate = (
+                                    is_delay_partner_eligible(
+                                        locked_peer,
+                                        now_dt,
+                                        regular_start_dt,
+                                        next_slot_start,
+                                        coupled_max_delay_min,
+                                        fixed_sync_dt=delay_locked_dt,
+                                    )
+                                    if locked_peer
+                                    else None
+                                )
+                                if not delay_candidate:
+                                    # Ausfall des Partner-Raums -> sofortiger Rückfall auf reguläres Vorheizen
+                                    entry_data["coupled_delay_aborted_slot_key"] = next_slot_key
+                                    _clear_coupled_delay_lock()
+                                    should_start_immediately = True
+                        else:
+                            cand = find_best_delay_partner(
+                                hass,
+                                config_entry.entry_id,
+                                burner_sensor,
+                                now_dt,
+                                regular_start_dt,
+                                next_slot_start,
+                                coupled_max_delay_min,
+                            )
+                            if cand and now_dt < cand["sync_time_dt"]:
+                                entry_data["coupled_delay_slot_key"] = next_slot_key
+                                entry_data["coupled_delay_target_dt"] = cand["sync_time_dt"]
+                                entry_data["coupled_delay_peer_id"] = cand["partner_entry_id"]
+                                entry_data["coupled_delay_peer_name"] = cand["partner_room_name"]
+                                delay_candidate = cand
+                            else:
+                                should_start_immediately = True
+
+                        if not should_start_immediately and delay_candidate is not None:
+                            sync_dt = delay_candidate["sync_time_dt"]
+                            coupled_mode = "delayed"
+                            coupled_trigger_room = delay_candidate["partner_room_name"]
+                            coupled_sync_time = sync_dt.strftime("%H:%M")
+                            coupled_shift_minutes = int(delay_candidate["shift_minutes"])
+                            coupled_loss_estimate_k = delay_candidate["loss_estimate_k"]
+                            is_preheat_needed = False
+                            planned_preheat_start_dt = sync_dt
+                            preheat_duration = max(
+                                1,
+                                int(round((next_slot_start - sync_dt).total_seconds() / 60.0)),
+                            )
+                            preheat = _with_coupled_fields(
+                                {
+                                    "is_preheating": False,
+                                    "start_time": coupled_sync_time,
+                                    "duration_minutes": preheat_duration,
+                                    "effective_rate_k_h": round(effective_heating_rate, 3),
+                                }
+                            )
+                        else:
+                            remaining_min = int(math.ceil((next_slot_start - now_dt).total_seconds() / 60.0))
+                            used_dur = (
+                                max(1, min(calc_dur, remaining_min))
+                                if (isinstance(delay_locked_dt, datetime) or already_aborted)
+                                else calc_dur
+                            )
+                            entry_data["locked_preheat_duration"] = used_dur
+                            entry_data["preheat_latched"] = True
+                            entry_data["preheat_target_reached"] = False
+                            locked_dur = used_dur
+                            is_preheat_needed = True
+                            preheat_start = next_slot_start - timedelta(minutes=locked_dur)
+                            planned_preheat_start_dt = preheat_start
+                            preheat = _with_coupled_fields(
+                                {
+                                    "is_preheating": True,
+                                    "start_time": preheat_start.strftime("%H:%M"),
+                                    "duration_minutes": locked_dur,
+                                    "effective_rate_k_h": round(effective_heating_rate, 3),
+                                }
+                            )
+                            preheat_duration = locked_dur
                     else:
-                        preheat = preheat_result
-                        is_preheat_needed = False
-                        preheat_duration = preheat.get("duration_minutes", 0)
+                        # Vor regulärem Start: Vorwärts-Huckepack prüfen (Brenner & unabhängiger Peer aktiv, kein Latch!)
+                        piggy = (
+                            find_active_piggyback_trigger(
+                                hass,
+                                config_entry.entry_id,
+                                burner_sensor,
+                                burner_active,
+                                now_dt,
+                                regular_start_dt,
+                                coupled_window_min,
+                                effective_cooling_rate,
+                                temp_delta_heat,
+                            )
+                            if coupled_eligible_base
+                            else None
+                        )
+                        if piggy is not None:
+                            _clear_coupled_delay_lock()
+                            entry_data["coupled_preheat_active"] = True
+                            coupled_mode = "piggyback"
+                            coupled_trigger_room = piggy["trigger_room_name"]
+                            coupled_sync_time = now_dt.strftime("%H:%M")
+                            coupled_shift_minutes = -int(piggy["lead_minutes"])
+                            coupled_loss_estimate_k = piggy["loss_estimate_k"]
+                            is_preheat_needed = True
+                            planned_preheat_start_dt = now_dt.replace(second=0, microsecond=0)
+                            preheat_duration = max(
+                                1,
+                                int(round((next_slot_start - now_dt).total_seconds() / 60.0)),
+                            )
+                            preheat = _with_coupled_fields(
+                                {
+                                    "is_preheating": True,
+                                    "start_time": coupled_sync_time,
+                                    "duration_minutes": preheat_duration,
+                                    "effective_rate_k_h": round(effective_heating_rate, 3),
+                                }
+                            )
+                        else:
+                            # Vorschau auf möglichen zukünftigen Treffpunkt (ohne Lock einzufrieren)
+                            preview_delay = (
+                                find_best_delay_partner(
+                                    hass,
+                                    config_entry.entry_id,
+                                    burner_sensor,
+                                    now_dt,
+                                    regular_start_dt,
+                                    next_slot_start,
+                                    coupled_max_delay_min,
+                                )
+                                if (
+                                    coupled_eligible_base
+                                    and coupled_max_delay_min > 0
+                                    and entry_data.get("coupled_delay_aborted_slot_key") != next_slot_key
+                                    and not burner_active
+                                    and not has_independent_heating_peer(
+                                        hass, config_entry.entry_id, burner_sensor
+                                    )
+                                )
+                                else None
+                            )
+                            if preview_delay is not None:
+                                sync_dt = preview_delay["sync_time_dt"]
+                                coupled_mode = "delayed"
+                                coupled_trigger_room = preview_delay["partner_room_name"]
+                                coupled_sync_time = sync_dt.strftime("%H:%M")
+                                coupled_shift_minutes = int(preview_delay["shift_minutes"])
+                                coupled_loss_estimate_k = preview_delay["loss_estimate_k"]
+                                planned_preheat_start_dt = sync_dt
+                                preheat_duration = max(
+                                    1,
+                                    int(round((next_slot_start - sync_dt).total_seconds() / 60.0)),
+                                )
+                                preheat = _with_coupled_fields(
+                                    {
+                                        "is_preheating": False,
+                                        "start_time": coupled_sync_time,
+                                        "duration_minutes": preheat_duration,
+                                        "effective_rate_k_h": round(effective_heating_rate, 3),
+                                    }
+                                )
+                            else:
+                                planned_preheat_start_dt = regular_start_dt
+                                preheat = _with_coupled_fields(dict(preheat_result))
+                                is_preheat_needed = False
+                                preheat_duration = int(preheat.get("duration_minutes", 0) or 0)
+                else:
+                    _clear_coupled_delay_lock()
+                    entry_data["coupled_preheat_active"] = False
             except Exception as e:
                 _LOGGER.error("Fehler bei Preheat-Berechnung (V2): %s", e)
     elif isinstance(entry_data, dict):
         entry_data["preheat_latched"] = False
         entry_data["preheat_target_reached"] = False
         entry_data["locked_preheat_duration"] = None
+        _clear_coupled_delay_lock()
+        entry_data["coupled_delay_aborted_slot_key"] = None
+        entry_data["coupled_preheat_active"] = False
 
     if is_preheat_holding:
         is_cooling_down = False
@@ -541,8 +844,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     entry_data["was_preheating"] = is_preheat_needed
     entry_data["preheat_target_temp"] = next_temp
 
-    preheat_start_dt = None
-    if preheat and (preheat.get("is_preheating") or preheat_duration > 0):
+    preheat_start_dt = planned_preheat_start_dt
+    if preheat_start_dt is None and preheat and (preheat.get("is_preheating") or preheat_duration > 0):
         p_start_str = preheat.get("start_time")
         if p_start_str and next_slot and next_slot.get("date"):
             try:
@@ -669,11 +972,89 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         else None
     )
 
-    raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
-    eff_win_open = get_effective_window_open(entry_data, hass, config_entry)
-    open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
-    room_temp_sensor = get_room_temp_sensor(config_entry)
-    window_sensors = get_window_sensors(config_entry)
+    if is_active_override and active_override_temp is not None:
+        eval_target_temp = active_override_temp
+    elif next_is_override and preheat_controls_preset and next_override_temp is not None:
+        eval_target_temp = next_override_temp
+    elif preheat_controls_preset and next_temp is not None and next_preset_name and next_preset_name != "none":
+        eval_target_temp = next_temp
+    elif preset != "none":
+        eval_target_temp = get_preset_temperature(
+            climate_state, preset, config_entry=config_entry, custom_presets=custom_presets
+        )
+    else:
+        eval_target_temp = active_temp
+
+    opportunistic_heating_cfg = bool(
+        options.get(
+            CONF_OPPORTUNISTIC_HEATING,
+            data.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING),
+        )
+    )
+    is_opp_deadband_eval = bool(
+        opportunistic_heating_cfg
+        and burner_active
+        and eval_target_temp is not None
+        and real_measured_temp is not None
+        and (eval_target_temp - tolerance) < real_measured_temp < eval_target_temp
+        and not bool(entry_data.get("_two_point_heating_cycle", False))
+    )
+    if coupled_mode == "piggyback" and is_preheat_needed:
+        heating_role = "coupled_only"
+    elif room_window_open or not automation_enabled or climate_mode == "off":
+        heating_role = "idle"
+    elif is_preheat_needed:
+        heating_role = "independent"
+    elif (
+        not is_cooling_down
+        and eval_target_temp is not None
+        and real_measured_temp is not None
+        and real_measured_temp < eval_target_temp
+        and (
+            real_measured_temp <= (eval_target_temp - tolerance)
+            or bool(entry_data.get("_two_point_heating_cycle", False))
+            or (
+                not is_opp_deadband_eval
+                and climate_state is not None
+                and str((getattr(climate_state, "attributes", None) or {}).get("hvac_action") or "").strip().lower()
+                == "heating"
+            )
+        )
+    ):
+        heating_role = "independent"
+    else:
+        heating_role = "idle"
+
+    group_profile = {
+        "entry_id": getattr(config_entry, "entry_id", None),
+        "room_name": room_name,
+        "burner_sensor": burner_sensor,
+        "enabled": coupled_preheat_enabled,
+        "automation_enabled": automation_enabled,
+        "preheat_enabled": effective_preheat_enabled,
+        "max_lead_minutes": coupled_window_min,
+        "max_delay_minutes": coupled_max_delay_min,
+        "heating_role": heating_role,
+        "burner_active": burner_active,
+        "window_open": room_window_open,
+        "away_blocked": away_blocked,
+        "planned_preheat_start": regular_start_dt,
+        "planned_slot_start": planned_slot_start_dt,
+        "planned_slot_key": planned_slot_key,
+        "temp_delta": round(temp_delta_heat, 2),
+        "effective_loss_rate_k_h": round(effective_cooling_rate, 3),
+    }
+    if hass and getattr(config_entry, "entry_id", None):
+        profile_changed, old_burner = publish_room_group_profile(
+            hass, config_entry.entry_id, group_profile
+        )
+        if profile_changed and not (isinstance(entry_data, dict) and entry_data.get("_suppress_coupled_eval_notify")):
+            schedule_coupled_group_notification(
+                hass,
+                config_entry.entry_id,
+                burner_sensor,
+                extra_burner_sensor=old_burner,
+            )
 
     debug_info = {
         "zones": {
@@ -724,13 +1105,16 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             "max_preheat_minutes": max_preheat,
             "max_cooldown_minutes": max_cooldown,
             "preheat_enabled": preheat_enabled,
+            "coupled_preheat_enabled": coupled_preheat_enabled,
+            "coupled_preheat_window_minutes": coupled_window_min,
+            "coupled_preheat_max_delay_minutes": coupled_max_delay_min,
             "cooldown_enabled": cooldown_enabled,
             "self_learning_enabled": self_learning_enabled,
             "near_distance": near_distance,
             "away_preset": away_preset,
             "away_near_preset": away_near_preset,
             "fallback_tolerance": fallback_tolerance,
-            "opportunistic_heating": bool(options.get(CONF_OPPORTUNISTIC_HEATING, data.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING))),
+            "opportunistic_heating": opportunistic_heating_cfg,
             "kickstart_boost": max(0.0, _safe_val(options.get(CONF_KICKSTART_BOOST, data.get(CONF_KICKSTART_BOOST)), DEFAULT_KICKSTART_BOOST)),
             "use_weather_forecast_for_preheat": use_weather_forecast,
             "anomaly_detection_enabled": bool(options.get("anomaly_detection_enabled", data.get("anomaly_detection_enabled", True))),
@@ -745,6 +1129,14 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             "window_or_door_open": bool(eff_win_open or raw_win_open),
             "window_raw_open": bool(raw_win_open),
             "window_effective_open": bool(eff_win_open),
+            "coupled_mode": coupled_mode,
+            "coupled_trigger_room": coupled_trigger_room,
+            "coupled_sync_time": coupled_sync_time,
+            "coupled_shift_minutes": coupled_shift_minutes,
+            "coupled_loss_estimate_k": coupled_loss_estimate_k,
+            "coupled_heating_role": heating_role,
+            "coupled_burner_sensor": burner_sensor,
+            "coupled_burner_active": burner_active,
         },
     }
 

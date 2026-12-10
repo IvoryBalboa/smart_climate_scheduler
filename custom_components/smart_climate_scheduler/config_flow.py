@@ -50,6 +50,9 @@ from .const import (
     CONF_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     CONF_PREHEAT_IGNORES_AWAY,
+    CONF_COUPLED_PREHEAT_ENABLED,
+    CONF_COUPLED_PREHEAT_WINDOW_MINUTES,
+    CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
     CONF_AWAY_PRESET,
     CONF_AWAY_NEAR_PRESET,
     CONF_ANOMALY_DETECTION_ENABLED,
@@ -81,6 +84,9 @@ from .const import (
     DEFAULT_KICKSTART_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_PREHEAT_IGNORES_AWAY,
+    DEFAULT_COUPLED_PREHEAT_ENABLED,
+    DEFAULT_COUPLED_PREHEAT_WINDOW_MINUTES,
+    DEFAULT_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
     DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
     DEFAULT_WINDOW_CLOSE_DELAY_MINUTES,
     DEFAULT_WINDOW_OPEN_DELAY_MINUTES,
@@ -443,6 +449,39 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 1,
             )
+            self._config_data[CONF_COUPLED_PREHEAT_ENABLED] = bool(
+                user_input.get(CONF_COUPLED_PREHEAT_ENABLED, DEFAULT_COUPLED_PREHEAT_ENABLED)
+            )
+            self._config_data[CONF_COUPLED_PREHEAT_WINDOW_MINUTES] = max(
+                10,
+                min(
+                    90,
+                    int(
+                        round(
+                            _safe_float(
+                                user_input.get(CONF_COUPLED_PREHEAT_WINDOW_MINUTES),
+                                DEFAULT_COUPLED_PREHEAT_WINDOW_MINUTES,
+                                allow_zero_or_negative=True,
+                            )
+                        )
+                    ),
+                ),
+            )
+            self._config_data[CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES] = max(
+                0,
+                min(
+                    30,
+                    int(
+                        round(
+                            _safe_float(
+                                user_input.get(CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES),
+                                DEFAULT_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
+                                allow_zero_or_negative=True,
+                            )
+                        )
+                    ),
+                ),
+            )
             return await self.async_step_presence()
 
         schema = vol.Schema(
@@ -505,6 +544,24 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ): NumberSelector(
                     NumberSelectorConfig(
                         min=0.0, max=3.0, step=0.1, unit_of_measurement="K", mode=NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Optional(
+                    CONF_COUPLED_PREHEAT_ENABLED, default=DEFAULT_COUPLED_PREHEAT_ENABLED
+                ): BooleanSelector(),
+                vol.Optional(
+                    CONF_COUPLED_PREHEAT_WINDOW_MINUTES, default=DEFAULT_COUPLED_PREHEAT_WINDOW_MINUTES
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=10, max=90, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Optional(
+                    CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
+                    default=DEFAULT_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=30, step=1, unit_of_measurement="min", mode=NumberSelectorMode.BOX
                     )
                 ),
             }
@@ -802,6 +859,48 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                         CONF_PREHEAT_IGNORES_AWAY,
                         data.get(CONF_PREHEAT_IGNORES_AWAY, DEFAULT_PREHEAT_IGNORES_AWAY),
                     )
+                ),
+                CONF_COUPLED_PREHEAT_ENABLED: bool(
+                    options.get(
+                        CONF_COUPLED_PREHEAT_ENABLED,
+                        data.get(CONF_COUPLED_PREHEAT_ENABLED, DEFAULT_COUPLED_PREHEAT_ENABLED),
+                    )
+                ),
+                CONF_COUPLED_PREHEAT_WINDOW_MINUTES: max(
+                    10,
+                    min(
+                        90,
+                        int(
+                            round(
+                                _safe_float(
+                                    options.get(
+                                        CONF_COUPLED_PREHEAT_WINDOW_MINUTES,
+                                        data.get(CONF_COUPLED_PREHEAT_WINDOW_MINUTES),
+                                    ),
+                                    DEFAULT_COUPLED_PREHEAT_WINDOW_MINUTES,
+                                    allow_zero_or_negative=True,
+                                )
+                            )
+                        ),
+                    ),
+                ),
+                CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES: max(
+                    0,
+                    min(
+                        30,
+                        int(
+                            round(
+                                _safe_float(
+                                    options.get(
+                                        CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
+                                        data.get(CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES),
+                                    ),
+                                    DEFAULT_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
+                                    allow_zero_or_negative=True,
+                                )
+                            )
+                        ),
+                    ),
                 ),
                 CONF_ANOMALY_DETECTION_ENABLED: bool(
                     options.get(
@@ -1421,6 +1520,39 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 ),
                 1,
             )
+            self.settings_data[CONF_COUPLED_PREHEAT_ENABLED] = bool(
+                user_input.get(CONF_COUPLED_PREHEAT_ENABLED, DEFAULT_COUPLED_PREHEAT_ENABLED)
+            )
+            self.settings_data[CONF_COUPLED_PREHEAT_WINDOW_MINUTES] = max(
+                10,
+                min(
+                    90,
+                    int(
+                        round(
+                            _safe_float(
+                                user_input.get(CONF_COUPLED_PREHEAT_WINDOW_MINUTES),
+                                DEFAULT_COUPLED_PREHEAT_WINDOW_MINUTES,
+                                allow_zero_or_negative=True,
+                            )
+                        )
+                    ),
+                ),
+            )
+            self.settings_data[CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES] = max(
+                0,
+                min(
+                    30,
+                    int(
+                        round(
+                            _safe_float(
+                                user_input.get(CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES),
+                                DEFAULT_COUPLED_PREHEAT_MAX_DELAY_MINUTES,
+                                allow_zero_or_negative=True,
+                            )
+                        )
+                    ),
+                ),
+            )
             return await self.async_step_settings()
 
         schema = vol.Schema(
@@ -1464,6 +1596,17 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(CONF_KICKSTART_BOOST): NumberSelector(
                     NumberSelectorConfig(
                         min=0.0, max=3.0, step=0.1, unit_of_measurement="K", mode=NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Optional(CONF_COUPLED_PREHEAT_ENABLED): BooleanSelector(),
+                vol.Optional(CONF_COUPLED_PREHEAT_WINDOW_MINUTES): NumberSelector(
+                    NumberSelectorConfig(
+                        min=10, max=90, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Optional(CONF_COUPLED_PREHEAT_MAX_DELAY_MINUTES): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=30, step=1, unit_of_measurement="min", mode=NumberSelectorMode.BOX
                     )
                 ),
             }
