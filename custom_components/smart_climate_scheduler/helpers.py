@@ -786,11 +786,30 @@ def compute_room_desired_heating_state(
                 custom_presets=custom_presets,
             )
     else:
+        preheat_took_over_override = bool(
+            isinstance(debug_info, dict)
+            and isinstance(debug_info.get("evaluation"), dict)
+            and debug_info["evaluation"].get("preheat_takes_over_override")
+        )
         override_target_temp = None
-        if isinstance(active_slot, dict) and active_slot.get("is_override") and active_slot.get("temperature") is not None:
+        if (
+            not preheat_took_over_override
+            and isinstance(active_slot, dict)
+            and active_slot.get("is_override")
+            and active_slot.get("temperature") is not None
+        ):
             parsed_ov_t = safe_float(active_slot.get("temperature"), None, allow_zero_or_negative=True)
             if parsed_ov_t is not None:
                 override_target_temp = parsed_ov_t
+        elif (
+            preheat_took_over_override
+            and isinstance(next_slot, dict)
+            and next_slot.get("is_override")
+            and next_slot.get("temperature") is not None
+        ):
+            parsed_next_ov_t = safe_float(next_slot.get("temperature"), None, allow_zero_or_negative=True)
+            if parsed_next_ov_t is not None:
+                override_target_temp = parsed_next_ov_t
         if override_target_temp is not None:
             base_val = override_target_temp
         else:

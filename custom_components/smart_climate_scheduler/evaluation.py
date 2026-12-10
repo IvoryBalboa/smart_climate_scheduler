@@ -259,7 +259,13 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             else (bool(active_slot.get("cooldown", True)) if active_slot else True)
         )
     )
-    effective_preheat_enabled = preheat_enabled and next_slot_preheat
+    active_override_blocks_preheat = bool(
+        active_is_override
+        and active_temp is not None
+        and next_temp is not None
+        and active_temp >= next_temp
+    )
+    effective_preheat_enabled = preheat_enabled and next_slot_preheat and not active_override_blocks_preheat
     effective_cooldown_enabled = cooldown_enabled and active_slot_cooldown
 
     max_preheat = int(
@@ -922,9 +928,27 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     away_preset = resolve_preset_key(away_preset, config_entry)
     away_near_preset = resolve_preset_key(away_near_preset, config_entry)
 
+    preheat_takes_over_override = bool(
+        is_active_override
+        and preheat_controls_preset
+        and next_temp is not None
+        and (active_temp is None or next_temp > active_temp)
+        and (next_is_override or is_home or (effective_preheat_enabled and preheat_ignores_away))
+        and (
+            (next_is_override and next_override_temp is not None)
+            or (next_preset_name and next_preset_name != "none")
+        )
+    )
+
     if is_active_override:
-        # 1. Aktueller Slot ist ein Override -> Anwesenheit wird umgangen
-        preset = base_preset
+        # 1. Aktueller Slot ist ein Override -> Anwesenheit wird umgangen;
+        #    sobald Vorheizen für einen wärmeren Folgeslot (oder Folge-Override) aktiv ist, übernimmt dessen Ziel-Preset.
+        if preheat_takes_over_override and next_preset_name and next_preset_name != "none":
+            preset = next_preset_name
+        elif preheat_takes_over_override and next_is_override and next_override_temp is not None:
+            preset = "none"
+        else:
+            preset = base_preset
     elif next_is_override and preheat_controls_preset and next_preset_name and next_preset_name != "none":
         # 2. Nächster Slot ist ein Override und Vorheizen (inkl. Haltephase bis Slot-Start) ist aktiv -> Anwesenheit wird umgangen
         preset = next_preset_name
@@ -972,7 +996,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         else None
     )
 
-    if is_active_override and active_override_temp is not None:
+    if is_active_override and active_override_temp is not None and not preheat_takes_over_override:
         eval_target_temp = active_override_temp
     elif next_is_override and preheat_controls_preset and next_override_temp is not None:
         eval_target_temp = next_override_temp
@@ -1122,6 +1146,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         },
         "evaluation": {
             "is_preheat_holding": is_preheat_holding,
+            "preheat_takes_over_override": preheat_takes_over_override,
             "slot_preheat_allowed": next_slot_preheat,
             "slot_cooldown_allowed": active_slot_cooldown,
             "effective_preheat_enabled": effective_preheat_enabled,

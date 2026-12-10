@@ -206,10 +206,17 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
     def _resolve_evaluated_target_temp(self, primary_state: Any) -> tuple[float, str, dict | None, dict | None, dict | None]:
         """Liefert effektive Solltemperatur, Preset, Preheat, Cooldown und active_slot aus evaluate_state."""
-        preset, preheat, cooldown, active_slot, _, _, _ = evaluate_state(self.hass, self.config_entry)
+        preset, preheat, cooldown, active_slot, next_slot, _, debug_info = evaluate_state(self.hass, self.config_entry)
+        preheat_took_over_override = bool(
+            isinstance(debug_info, dict)
+            and isinstance(debug_info.get("evaluation"), dict)
+            and debug_info["evaluation"].get("preheat_takes_over_override")
+        )
         override_temp = None
-        if isinstance(active_slot, dict) and active_slot.get("is_override"):
+        if not preheat_took_over_override and isinstance(active_slot, dict) and active_slot.get("is_override"):
             override_temp = _clamp_target_temp(active_slot.get("temperature"))
+        elif preheat_took_over_override and isinstance(next_slot, dict) and next_slot.get("is_override"):
+            override_temp = _clamp_target_temp(next_slot.get("temperature"))
         if override_temp is not None:
             return override_temp, preset, preheat, cooldown, active_slot
 
@@ -292,8 +299,15 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             return "none"
         snap = self._compute_room_snapshot()
         _, preset, _, _, active_slot = self._resolve_evaluated_target_temp(snap["primary_state"])
+        debug_info = snap.get("debug_info") if isinstance(snap, dict) else None
+        preheat_took_over_override = bool(
+            isinstance(debug_info, dict)
+            and isinstance(debug_info.get("evaluation"), dict)
+            and debug_info["evaluation"].get("preheat_takes_over_override")
+        )
         if (
-            isinstance(active_slot, dict)
+            not preheat_took_over_override
+            and isinstance(active_slot, dict)
             and active_slot.get("is_override")
             and active_slot.get("temperature") is not None
             and str(active_slot.get("preset") or "none").strip().lower() == "none"
