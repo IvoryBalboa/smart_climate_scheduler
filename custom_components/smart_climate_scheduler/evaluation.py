@@ -52,6 +52,7 @@ from .actions import calculate_next_action
 from .preheat import calculate_preheat
 from .cooldown import calculate_cooldown
 from .coupled_preheat import (
+    COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS,
     find_active_piggyback_trigger,
     find_best_delay_partner,
     get_coupled_burner_sensor,
@@ -494,6 +495,16 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             entry_data["coupled_delay_peer_id"] = None
             entry_data["coupled_delay_peer_name"] = None
 
+    def _clear_coupled_piggyback_state() -> None:
+        if isinstance(entry_data, dict):
+            entry_data["coupled_piggyback_slot_key"] = None
+            entry_data["coupled_piggyback_anchor_start_dt"] = None
+            entry_data["coupled_piggyback_anchor_delta"] = None
+            entry_data["coupled_piggyback_trigger_id"] = None
+            entry_data["coupled_piggyback_trigger_name"] = None
+            entry_data["coupled_piggyback_burner_off_since"] = None
+            entry_data["coupled_piggyback_target_reached"] = False
+
     def _with_coupled_fields(p_dict: dict) -> dict:
         p_dict["coupled_mode"] = coupled_mode
         p_dict["coupled_trigger_room"] = coupled_trigger_room
@@ -540,12 +551,32 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     entry_data["preheat_latched"] = False
                     entry_data["preheat_target_reached"] = False
                     _clear_coupled_delay_lock()
+                    _clear_coupled_piggyback_state()
                     entry_data["coupled_delay_aborted_slot_key"] = None
                     entry_data["coupled_preheat_active"] = False
 
                 is_latched = entry_data.get("preheat_latched", False)
                 is_target_reached_hold = entry_data.get("preheat_target_reached", False)
                 locked_dur = entry_data.get("locked_preheat_duration")
+
+                def _is_piggyback_hold_alive() -> bool:
+                    if not (
+                        isinstance(entry_data, dict)
+                        and entry_data.get("coupled_piggyback_slot_key") == next_slot_key
+                        and coupled_eligible_base
+                        and now_dt < next_slot_start
+                    ):
+                        return False
+                    if not has_independent_heating_peer(hass, config_entry.entry_id, burner_sensor):
+                        return False
+                    if burner_active:
+                        entry_data["coupled_piggyback_burner_off_since"] = None
+                        return True
+                    off_since = entry_data.get("coupled_piggyback_burner_off_since")
+                    if not isinstance(off_since, datetime):
+                        off_since = now_dt
+                        entry_data["coupled_piggyback_burner_off_since"] = off_since
+                    return (now_dt - off_since).total_seconds() < COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS
 
                 preheat_result, raw_preheat_needed = calculate_preheat(
                     now_dt=now_dt,
@@ -556,6 +587,21 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     max_minutes=max_preheat,
                     parse_time_func=parse_time,
                 )
+
+                piggy_target_hold_active = False
+                if (
+                    not is_latched
+                    and isinstance(entry_data, dict)
+                    and entry_data.get("coupled_piggyback_slot_key") == next_slot_key
+                    and bool(entry_data.get("coupled_piggyback_target_reached"))
+                    and current_ref_temp < next_temp
+                ):
+                    if current_ref_temp > (next_temp - tolerance) and _is_piggyback_hold_alive():
+                        piggy_target_hold_active = True
+                    elif current_ref_temp <= (next_temp - tolerance):
+                        entry_data["coupled_piggyback_target_reached"] = False
+                    else:
+                        _clear_coupled_piggyback_state()
 
                 if is_latched and (is_target_reached_hold or current_ref_temp >= next_temp):
                     # Vorheizen war bereits aktiv und Zieltemperatur wurde vor Slot-Start erreicht:
@@ -569,6 +615,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         entry_data["locked_preheat_duration"] = None
                         entry_data["coupled_delay_aborted_slot_key"] = None
                     _clear_coupled_delay_lock()
+                    _clear_coupled_piggyback_state()
                     entry_data["coupled_preheat_active"] = False
                     is_preheat_needed = False
                     preheat = _with_coupled_fields(
@@ -581,10 +628,15 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         }
                     )
                     preheat_duration = 0
-                elif current_ref_temp >= next_temp:
-                    # Zieltemperatur ist bereits vor Vorheiz-Beginn erreicht (Preheat war noch nicht gestartet)
+                elif current_ref_temp >= next_temp or piggy_target_hold_active:
+                    # Zieltemperatur während aktivem Mitheiz-Vorheizen erreicht (bzw. im Totband halten, solange Peer/Brenner aktiv)
+                    if _is_piggyback_hold_alive():
+                        entry_data["coupled_piggyback_target_reached"] = True
+                        is_preheat_holding = True
+                    else:
+                        _clear_coupled_piggyback_state()
+                        is_preheat_holding = False
                     is_preheat_needed = False
-                    is_preheat_holding = False
                     entry_data["preheat_latched"] = False
                     entry_data["preheat_target_reached"] = False
                     entry_data["locked_preheat_duration"] = None
@@ -593,9 +645,10 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     preheat = _with_coupled_fields(
                         {
                             "is_preheating": False,
-                            "start_time": preheat_result.get("start_time") if preheat_result else None,
+                            "start_time": None if is_preheat_holding else (preheat_result.get("start_time") if preheat_result else None),
                             "duration_minutes": 0,
                             "effective_rate_k_h": round(effective_heating_rate, 3),
+                            "target_reached_holding": is_preheat_holding,
                         }
                     )
                     preheat_duration = 0
@@ -606,6 +659,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     regular_start_dt = preheat_start
                     planned_preheat_start_dt = preheat_start
                     _clear_coupled_delay_lock()
+                    _clear_coupled_piggyback_state()
                     entry_data["coupled_preheat_active"] = False
                     if now_dt < next_slot_start:
                         is_preheat_needed = True
@@ -627,6 +681,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     regular_start_dt = next_slot_start - timedelta(minutes=calc_dur)
 
                     if raw_preheat_needed or preheat_result.get("is_preheating"):
+                        _clear_coupled_piggyback_state()
                         # Regulärer Startzeitpunkt erreicht: prüfen ob ein einmaliger Treffpunkt-Kompromiss gilt
                         delay_locked_dt = (
                             entry_data.get("coupled_delay_target_dt")
@@ -741,7 +796,32 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                             )
                             preheat_duration = locked_dur
                     else:
-                        # Vor regulärem Start: Vorwärts-Huckepack prüfen (Brenner & unabhängiger Peer aktiv, kein Latch!)
+                        # Vor regulärem Start: Vorwärts-Huckepack prüfen (mit Ankern gegen Temperatur-Rückfall & Kurz-Pausen-Kulanz)
+                        piggy_already_active = (
+                            isinstance(entry_data, dict)
+                            and entry_data.get("coupled_piggyback_slot_key") == next_slot_key
+                            and not bool(entry_data.get("coupled_piggyback_target_reached", False))
+                        )
+                        anchor_start_dt = (
+                            entry_data.get("coupled_piggyback_anchor_start_dt")
+                            if piggy_already_active
+                            else None
+                        )
+                        within_burner_grace = False
+                        if piggy_already_active and coupled_eligible_base:
+                            if burner_active:
+                                entry_data["coupled_piggyback_burner_off_since"] = None
+                                within_burner_grace = True
+                            else:
+                                off_since = entry_data.get("coupled_piggyback_burner_off_since")
+                                if not isinstance(off_since, datetime):
+                                    off_since = now_dt
+                                    entry_data["coupled_piggyback_burner_off_since"] = off_since
+                                within_burner_grace = (
+                                    (now_dt - off_since).total_seconds()
+                                    < COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS
+                                )
+
                         piggy = (
                             find_active_piggyback_trigger(
                                 hass,
@@ -753,12 +833,34 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                                 coupled_window_min,
                                 effective_cooling_rate,
                                 temp_delta_heat,
+                                already_active=piggy_already_active,
+                                anchor_preheat_start=(
+                                    anchor_start_dt if isinstance(anchor_start_dt, datetime) else None
+                                ),
+                                allow_burner_grace=within_burner_grace,
                             )
                             if coupled_eligible_base
                             else None
                         )
                         if piggy is not None:
                             _clear_coupled_delay_lock()
+                            if isinstance(entry_data, dict):
+                                entry_data["coupled_piggyback_slot_key"] = next_slot_key
+                                prev_anchor = entry_data.get("coupled_piggyback_anchor_start_dt")
+                                if piggy_already_active and isinstance(prev_anchor, datetime):
+                                    entry_data["coupled_piggyback_anchor_start_dt"] = min(prev_anchor, regular_start_dt)
+                                else:
+                                    entry_data["coupled_piggyback_anchor_start_dt"] = regular_start_dt
+                                prev_delta = entry_data.get("coupled_piggyback_anchor_delta")
+                                if piggy_already_active and prev_delta is not None:
+                                    entry_data["coupled_piggyback_anchor_delta"] = max(float(prev_delta), float(temp_delta_heat))
+                                else:
+                                    entry_data["coupled_piggyback_anchor_delta"] = float(temp_delta_heat)
+                                entry_data["coupled_piggyback_trigger_id"] = piggy["trigger_entry_id"]
+                                entry_data["coupled_piggyback_trigger_name"] = piggy["trigger_room_name"]
+                                entry_data["coupled_piggyback_target_reached"] = False
+                                if burner_active:
+                                    entry_data["coupled_piggyback_burner_off_since"] = None
                             entry_data["coupled_preheat_active"] = True
                             coupled_mode = "piggyback"
                             coupled_trigger_room = piggy["trigger_room_name"]
@@ -780,6 +882,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                                 }
                             )
                         else:
+                            _clear_coupled_piggyback_state()
                             # Vorschau auf möglichen zukünftigen Treffpunkt (ohne Lock einzufrieren)
                             preview_delay = (
                                 find_best_delay_partner(
@@ -829,6 +932,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                                 preheat_duration = int(preheat.get("duration_minutes", 0) or 0)
                 else:
                     _clear_coupled_delay_lock()
+                    _clear_coupled_piggyback_state()
                     entry_data["coupled_preheat_active"] = False
             except Exception as e:
                 _LOGGER.error("Fehler bei Preheat-Berechnung (V2): %s", e)
@@ -837,6 +941,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         entry_data["preheat_target_reached"] = False
         entry_data["locked_preheat_duration"] = None
         _clear_coupled_delay_lock()
+        _clear_coupled_piggyback_state()
         entry_data["coupled_delay_aborted_slot_key"] = None
         entry_data["coupled_preheat_active"] = False
 

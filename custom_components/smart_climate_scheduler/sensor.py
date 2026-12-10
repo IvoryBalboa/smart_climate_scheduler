@@ -29,7 +29,11 @@ from .burner_cycles import (
     serialize_burner_cycle_stats,
     update_burner_cycle_tracker,
 )
-from .coupled_preheat import async_notify_coupled_group_peers, publish_room_group_profile
+from .coupled_preheat import (
+    COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS,
+    async_notify_coupled_group_peers,
+    publish_room_group_profile,
+)
 from .debug import SmartClimateSchedulerDebugSensor
 from .evaluation import evaluate_state, invalidate_eval_cache
 from .cooling_rate import (
@@ -2392,6 +2396,13 @@ async def async_setup_entry(
                 except Exception:
                     pass
 
+        # 5. Ablauf der Kurz-Pausen-Kulanz beim gekoppelten Mitheiz-Vorheizen
+        piggy_off_since = domain_data.get("coupled_piggyback_burner_off_since")
+        if isinstance(piggy_off_since, datetime):
+            grace_end_dt = piggy_off_since + timedelta(seconds=COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS)
+            if grace_end_dt > now_dt:
+                candidates.append(grace_end_dt)
+
         valid_future = [c for c in candidates if c > now_dt]
         if valid_future:
             return min(valid_future)
@@ -2838,6 +2849,18 @@ async def async_setup_entry(
                     await async_check_heating_session()
                 except Exception:
                     pass
+
+        piggy_off_since = domain_data.get("coupled_piggyback_burner_off_since")
+        if isinstance(piggy_off_since, datetime):
+            check_dt = now_dt if isinstance(now_dt, datetime) else dt_util.now()
+            try:
+                if (check_dt - piggy_off_since).total_seconds() >= COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS:
+                    invalidate_eval_cache(domain_data)
+                    await _async_apply_schedule_wrapper()
+                    _async_update_all_entities(invalidate_cache=False)
+                    _reschedule_target_timer()
+            except Exception:
+                pass
 
     domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(

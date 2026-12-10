@@ -26,6 +26,7 @@ _ACTIVE_BURNER_STATES = frozenset({"on", "true", "active", "heat", "heating"})
 COUPLED_MAX_EXTRA_LOSS_K = 0.25
 COUPLED_MAX_LOSS_RATIO = 0.40
 COUPLED_MIN_TEMP_DELTA_K = 0.30
+COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS = 900
 
 
 def _safe_int_option(
@@ -378,40 +379,63 @@ def find_active_piggyback_trigger(
     max_lead_minutes: int,
     effective_loss_rate_k_h: float,
     temp_delta: float,
+    *,
+    already_active: bool = False,
+    anchor_preheat_start: datetime | None = None,
+    allow_burner_grace: bool = False,
 ) -> dict[str, Any] | None:
     """Prüft, ob dieser Raum beim laufenden Brenner eines unabhängigen Raums mitheizen soll."""
-    if not hass or not burner_sensor or not burner_active:
-        return None
-    if not isinstance(planned_preheat_start, datetime):
-        return None
-    if now_dt >= planned_preheat_start:
+    if not hass or not burner_sensor:
         return None
 
-    lead_minutes = (planned_preheat_start - now_dt).total_seconds() / 60.0
-    if lead_minutes <= 0.0 or lead_minutes > float(max_lead_minutes):
-        return None
-
-    profitable, loss_estimate_k = is_coupled_preheat_profitable(
-        effective_loss_rate_k_h,
-        lead_minutes,
-        temp_delta,
-    )
-    if not profitable:
-        return None
-
+    trigger_peer: dict[str, Any] | None = None
     for peer in get_group_peers(hass, entry_id, burner_sensor):
         # Anti-Ping-Pong: nur eigenständig heizende Räume ("independent") dürfen triggern
         if peer.get("heating_role") != "independent":
             continue
         if peer.get("window_open"):
             continue
-        return {
-            "trigger_entry_id": peer.get("entry_id"),
-            "trigger_room_name": peer.get("room_name") or peer.get("entry_id"),
-            "lead_minutes": max(0, int(round(lead_minutes))),
-            "loss_estimate_k": loss_estimate_k,
-        }
-    return None
+        trigger_peer = peer
+        break
+    if trigger_peer is None:
+        return None
+
+    if not burner_active and not (already_active and allow_burner_grace):
+        return None
+
+    if already_active:
+        if isinstance(anchor_preheat_start, datetime) and isinstance(planned_preheat_start, datetime):
+            eff_start = min(planned_preheat_start, anchor_preheat_start)
+        else:
+            eff_start = anchor_preheat_start or planned_preheat_start
+        if not isinstance(eff_start, datetime):
+            return None
+        lead_minutes = max(0.0, (eff_start - now_dt).total_seconds() / 60.0)
+        if lead_minutes > float(max_lead_minutes):
+            return None
+        loss_estimate_k = round(calculate_expected_loss_k(effective_loss_rate_k_h, lead_minutes), 3)
+    else:
+        if not isinstance(planned_preheat_start, datetime):
+            return None
+        if now_dt >= planned_preheat_start:
+            return None
+        lead_minutes = (planned_preheat_start - now_dt).total_seconds() / 60.0
+        if lead_minutes <= 0.0 or lead_minutes > float(max_lead_minutes):
+            return None
+        profitable, loss_estimate_k = is_coupled_preheat_profitable(
+            effective_loss_rate_k_h,
+            lead_minutes,
+            temp_delta,
+        )
+        if not profitable:
+            return None
+
+    return {
+        "trigger_entry_id": trigger_peer.get("entry_id"),
+        "trigger_room_name": trigger_peer.get("room_name") or trigger_peer.get("entry_id"),
+        "lead_minutes": max(0, int(round(lead_minutes))),
+        "loss_estimate_k": loss_estimate_k,
+    }
 
 
 async def async_notify_coupled_group_peers(
