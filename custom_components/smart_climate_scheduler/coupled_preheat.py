@@ -186,6 +186,7 @@ def _profile_signature(profile: dict[str, Any]) -> tuple[Any, ...]:
         bool(profile.get("enabled")),
         bool(profile.get("automation_enabled")),
         bool(profile.get("preheat_enabled")),
+        bool(profile.get("climate_auto", True)),
         int(profile.get("max_lead_minutes") or 0),
         int(profile.get("max_delay_minutes") or 0),
         profile.get("heating_role"),
@@ -349,24 +350,123 @@ def find_best_delay_partner(
     regular_start_a: datetime,
     slot_start_a: datetime,
     max_delay_a: int,
+    *,
+    max_lead_a: int | None = None,
+    effective_loss_rate_a: float | None = None,
+    temp_delta_a: float | None = None,
 ) -> dict[str, Any] | None:
     """Sucht den besten Partner-Raum für das Verzögern von Raum A auf einen gemeinsamen Treffpunkt."""
     if not hass or not burner_sensor or max_delay_a <= 0:
         return None
-    best: dict[str, Any] | None = None
-    for peer in get_group_peers(hass, entry_id, burner_sensor):
-        cand = is_delay_partner_eligible(
-            peer,
-            now_dt,
-            regular_start_a,
-            slot_start_a,
-            max_delay_a,
-        )
-        if not cand:
+    if has_independent_heating_peer(hass, entry_id, burner_sensor):
+        return None
+
+    peers = get_group_peers(hass, entry_id, burner_sensor)
+    self_profile: dict[str, Any] = {
+        "entry_id": entry_id,
+        "room_name": entry_id,
+        "burner_sensor": str(burner_sensor).strip().lower(),
+        "enabled": True,
+        "automation_enabled": True,
+        "preheat_enabled": True,
+        "climate_auto": True,
+        "max_lead_minutes": (
+            int(max_lead_a)
+            if max_lead_a is not None
+            else DEFAULT_COUPLED_PREHEAT_WINDOW_MINUTES
+        ),
+        "max_delay_minutes": int(max_delay_a),
+        "heating_role": "idle",
+        "window_open": False,
+        "away_blocked": False,
+        "planned_preheat_start": regular_start_a,
+        "planned_slot_start": slot_start_a,
+        "temp_delta": float(temp_delta_a) if temp_delta_a is not None else 1.0,
+        "effective_loss_rate_k_h": (
+            float(effective_loss_rate_a) if effective_loss_rate_a is not None else 0.0
+        ),
+    }
+
+    scheduled: list[dict[str, Any]] = [self_profile]
+    for peer in peers:
+        if not isinstance(peer, dict):
             continue
-        if best is None or cand["sync_time_dt"] < best["sync_time_dt"]:
-            best = cand
-    return best
+        if not peer.get("automation_enabled") or not peer.get("preheat_enabled"):
+            continue
+        if not peer.get("climate_auto", True):
+            continue
+        if peer.get("window_open") or peer.get("away_blocked"):
+            continue
+        if not isinstance(peer.get("planned_preheat_start"), datetime):
+            continue
+        scheduled.append(peer)
+
+    def _sort_key(room: dict[str, Any]) -> tuple[datetime, int, int, str]:
+        r_start: datetime = room["planned_preheat_start"]
+        can_delay = (
+            bool(room.get("enabled"))
+            and int(room.get("max_delay_minutes") or 0) > 0
+            and room.get("heating_role", "idle") == "idle"
+        )
+        eff_delay = int(room.get("max_delay_minutes") or 0) if can_delay else 0
+        return (
+            r_start,
+            0 if not can_delay else 1,
+            eff_delay,
+            str(room.get("entry_id") or ""),
+        )
+
+    scheduled.sort(key=_sort_key)
+
+    heating_spans: list[tuple[datetime, datetime]] = []
+    pulled_by_earlier: set[str] = set()
+
+    for room in scheduled:
+        r_id = str(room.get("entry_id") or "")
+        r_start: datetime = room["planned_preheat_start"]
+        r_slot = room.get("planned_slot_start")
+        r_max_delay = max(0, int(room.get("max_delay_minutes") or 0))
+        r_can_delay = (
+            bool(room.get("enabled"))
+            and r_max_delay > 0
+            and room.get("heating_role", "idle") == "idle"
+        )
+
+        is_covered = any(
+            span_start <= r_start < span_end for span_start, span_end in heating_spans
+        )
+        is_pulled = r_id in pulled_by_earlier
+
+        best_for_room: dict[str, Any] | None = None
+        if r_can_delay and not is_covered and not is_pulled and isinstance(r_slot, datetime):
+            for candidate_peer in scheduled:
+                cand_id = str(candidate_peer.get("entry_id") or "")
+                if cand_id == r_id:
+                    continue
+                cand = is_delay_partner_eligible(
+                    candidate_peer,
+                    now_dt,
+                    r_start,
+                    r_slot,
+                    r_max_delay,
+                )
+                if not cand:
+                    continue
+                if best_for_room is None or cand["sync_time_dt"] < best_for_room["sync_time_dt"]:
+                    best_for_room = cand
+
+        if r_id == entry_id:
+            return best_for_room
+
+        effective_start = (
+            best_for_room["sync_time_dt"] if best_for_room is not None else r_start
+        )
+        if best_for_room is not None and best_for_room.get("partner_entry_id"):
+            pulled_by_earlier.add(str(best_for_room["partner_entry_id"]))
+        if isinstance(r_slot, datetime) and r_slot > effective_start:
+            heating_spans.append((effective_start, r_slot))
+
+    return None
 
 
 def find_active_piggyback_trigger(

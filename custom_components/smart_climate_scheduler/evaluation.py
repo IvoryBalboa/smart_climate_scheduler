@@ -741,6 +741,9 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                                 regular_start_dt,
                                 next_slot_start,
                                 coupled_max_delay_min,
+                                max_lead_a=coupled_window_min,
+                                effective_loss_rate_a=effective_cooling_rate,
+                                temp_delta_a=temp_delta_heat,
                             )
                             if cand and now_dt < cand["sync_time_dt"]:
                                 entry_data["coupled_delay_slot_key"] = next_slot_key
@@ -893,6 +896,9 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                                     regular_start_dt,
                                     next_slot_start,
                                     coupled_max_delay_min,
+                                    max_lead_a=coupled_window_min,
+                                    effective_loss_rate_a=effective_cooling_rate,
+                                    temp_delta_a=temp_delta_heat,
                                 )
                                 if (
                                     coupled_eligible_base
@@ -1161,6 +1167,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         "enabled": coupled_preheat_enabled,
         "automation_enabled": automation_enabled,
         "preheat_enabled": effective_preheat_enabled,
+        "climate_auto": climate_mode == "auto",
         "max_lead_minutes": coupled_window_min,
         "max_delay_minutes": coupled_max_delay_min,
         "heating_role": heating_role,
