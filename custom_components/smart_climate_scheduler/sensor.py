@@ -1895,7 +1895,8 @@ async def async_setup_entry(
                         start_val_chk = session.get("start_temp")
                         target_f = float(preheat_target_t)
                         in_target_band = (
-                            curr_temp >= round(target_f - 0.1, 2) - 1e-4
+                            round_temp_half_up(curr_temp) >= round_temp_half_up(target_f)
+                            or curr_temp >= round(target_f - 0.1, 2) - 1e-4
                             or curr_temp > (target_f - idle_margin) - 1e-4
                         )
                         rose_above_start = start_val_chk is None or curr_temp > float(start_val_chk)
@@ -1989,7 +1990,7 @@ async def async_setup_entry(
                 await _async_sync_preheat_state()
                 async_write_ha_state_if_enabled(heating_rate_sensor)
                 async_write_ha_state_if_enabled(main_sensor)
-                if target_reached_idle:
+                if target_reached_idle or not can_preheat_session:
                     async_write_ha_state_if_enabled(domain_data.get("preheat_binary_sensor"))
 
                 # Falls die alte Session wegen Pause >= 15 Min beendet wurde, aber genau jetzt

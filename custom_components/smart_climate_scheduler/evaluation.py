@@ -71,6 +71,7 @@ from .helpers import (
     is_burner_entity_active,
     parse_time,
     resolve_preset_key,
+    round_temp_half_up,
     safe_float,
 )
 
@@ -481,7 +482,23 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     parse_time_func=parse_time,
                 )
 
-                if is_latched and (is_target_reached_hold or current_ref_temp >= next_temp):
+                rounded_ref_temp = (
+                    round_temp_half_up(current_ref_temp)
+                    if current_ref_temp is not None
+                    else None
+                )
+                rounded_next_temp = (
+                    round_temp_half_up(next_temp)
+                    if next_temp is not None
+                    else None
+                )
+                target_reached_by_temp = bool(
+                    rounded_ref_temp is not None
+                    and rounded_next_temp is not None
+                    and rounded_ref_temp >= rounded_next_temp
+                )
+
+                if is_latched and (is_target_reached_hold or target_reached_by_temp):
                     # Vorheizen war bereits aktiv und Zieltemperatur wurde vor Slot-Start erreicht:
                     # Vorheizen-Sensor & Lernen beenden, Ziel-Preset aber bis Slot-Start halten!
                     if now_dt < next_slot_start:
@@ -500,7 +517,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         "target_reached_holding": is_preheat_holding,
                     }
                     preheat_duration = 0
-                elif current_ref_temp >= next_temp:
+                elif target_reached_by_temp:
                     is_preheat_needed = False
                     is_preheat_holding = False
                     entry_data["preheat_latched"] = False
@@ -532,7 +549,12 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         entry_data["preheat_latched"] = False
                         entry_data["preheat_target_reached"] = False
                         entry_data["locked_preheat_duration"] = None
-                elif preheat_result and preheat_result.get("duration_minutes", 0) > 0 and next_temp > current_ref_temp:
+                elif (
+                    preheat_result
+                    and preheat_result.get("duration_minutes", 0) > 0
+                    and not target_reached_by_temp
+                    and next_temp > current_ref_temp
+                ):
                     calc_dur = int(preheat_result.get("duration_minutes") or 0)
                     preheat_start = next_slot_start - timedelta(minutes=calc_dur)
                     planned_preheat_start_dt = preheat_start
@@ -734,12 +756,18 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             data.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING),
         )
     )
+    rounded_measured_temp = (
+        round_temp_half_up(real_measured_temp) if real_measured_temp is not None else None
+    )
+    rounded_eval_target_temp = (
+        round_temp_half_up(eval_target_temp) if eval_target_temp is not None else None
+    )
     is_opp_deadband_eval = bool(
         opportunistic_heating_cfg
         and burner_active
-        and eval_target_temp is not None
-        and real_measured_temp is not None
-        and (eval_target_temp - tolerance) < real_measured_temp < eval_target_temp
+        and rounded_eval_target_temp is not None
+        and rounded_measured_temp is not None
+        and round(rounded_eval_target_temp - tolerance, 2) < rounded_measured_temp < rounded_eval_target_temp
         and not bool(entry_data.get("_two_point_heating_cycle", False))
     )
     if room_window_open or not automation_enabled or climate_mode == "off":
@@ -748,11 +776,11 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         heating_role = "independent"
     elif (
         not is_cooling_down
-        and eval_target_temp is not None
-        and real_measured_temp is not None
-        and real_measured_temp < eval_target_temp
+        and rounded_eval_target_temp is not None
+        and rounded_measured_temp is not None
+        and rounded_measured_temp < rounded_eval_target_temp
         and (
-            real_measured_temp <= (eval_target_temp - tolerance)
+            rounded_measured_temp <= round(rounded_eval_target_temp - tolerance, 2)
             or bool(entry_data.get("_two_point_heating_cycle", False))
             or (
                 not is_opp_deadband_eval
