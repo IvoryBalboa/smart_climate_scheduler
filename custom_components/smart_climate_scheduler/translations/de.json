@@ -40,10 +40,7 @@
           "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
           "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
-          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)",
-          "coupled_preheat_enabled": "Gekoppeltes Mitheiz-Vorheizen aktivieren (Brennerstarts in gemeinsamer Heizungsgruppe bündeln)",
-          "coupled_preheat_window_minutes": "Max. Vorzieh-Fenster für Mitheiz-Vorheizen (Minuten)",
-          "coupled_preheat_max_delay_minutes": "Max. Verzögerung für Treffpunkt-Kompromiss (Minuten)"
+          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
         }
       },
       "presence": {
@@ -122,10 +119,7 @@
           "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
           "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
-          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)",
-          "coupled_preheat_enabled": "Gekoppeltes Mitheiz-Vorheizen aktivieren (Brennerstarts in gemeinsamer Heizungsgruppe bündeln)",
-          "coupled_preheat_window_minutes": "Max. Vorzieh-Fenster für Mitheiz-Vorheizen (Minuten)",
-          "coupled_preheat_max_delay_minutes": "Max. Verzögerung für Treffpunkt-Kompromiss (Minuten)"
+          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
         }
       },
       "settings_presence": {
@@ -527,21 +521,6 @@
           },
           "effective_rate_k_h": {
             "name": "Effektive Aufheizrate"
-          },
-          "coupled_mode": {
-            "name": "Kopplungs-Modus"
-          },
-          "coupled_trigger_room": {
-            "name": "Gekoppelter Partnerraum"
-          },
-          "coupled_sync_time": {
-            "name": "Gemeinsamer Startzeitpunkt"
-          },
-          "coupled_shift_minutes": {
-            "name": "Zeitverschiebung (Min)"
-          },
-          "coupled_loss_estimate_k": {
-            "name": "Geschätzter Zusatzverlust"
           }
         }
       },
@@ -778,9 +757,6 @@
       },
       "preheat_ignores_away": {
         "name": "Vorheizen bei Abwesenheit"
-      },
-      "coupled_preheat": {
-        "name": "Gekoppeltes Vorheizen"
       }
     },
     "select": {

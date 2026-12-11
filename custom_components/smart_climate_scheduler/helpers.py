@@ -62,6 +62,39 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+_ACTIVE_BURNER_STATES = frozenset({"on", "true", "active", "heat", "heating"})
+
+
+def get_heating_active_sensor(config_entry: Any) -> str | None:
+    """Normalisierte Entitäts-ID des gemeinsamen Brenner-Sensors (oder None)."""
+    if not config_entry:
+        return None
+    options = getattr(config_entry, "options", {}) or {}
+    data = getattr(config_entry, "data", {}) or {}
+    raw = options.get(
+        CONF_HEATING_ACTIVE_SENSOR,
+        data.get(CONF_HEATING_ACTIVE_SENSOR),
+    )
+    if isinstance(raw, str):
+        cleaned = raw.strip().lower()
+        return cleaned if cleaned else None
+    return None
+
+
+def is_burner_entity_active(hass: Any, burner_sensor: str | None) -> bool:
+    """Prüft, ob der konfigurierte Brenner-/Zentralheizungssensor aktiv meldet."""
+    if not hass or not burner_sensor:
+        return False
+    states = getattr(hass, "states", None)
+    if not states or not hasattr(states, "get"):
+        return False
+    state_obj = states.get(burner_sensor)
+    if not state_obj:
+        return False
+    state_val = str(getattr(state_obj, "state", "") or "").strip().lower()
+    return state_val in _ACTIVE_BURNER_STATES
+
+
 MAX_MATRIX_ADJUSTMENT_RATIO = 0.15  # Maximal ±15% Korrektur pro Lernschritt
 
 
@@ -374,15 +407,6 @@ ENTITY_SLUG_SUFFIXES: dict[str, dict[str, str]] = {
         "it": "preriscaldamento_in_assenza",
         "nl": "voorverwarmen_bij_afwezigheid",
         "pl": "nagrzewanie_podczas_nieobecnosci",
-    },
-    "coupled_preheat": {
-        "de": "gekoppeltes_vorheizen",
-        "en": "coupled_preheat",
-        "es": "precalentamiento_acoplado",
-        "fr": "prechauffage_couple",
-        "it": "preriscaldamento_accoppiato",
-        "nl": "gekoppeld_voorverwarmen",
-        "pl": "sprzezone_nagrzewanie",
     },
     # Sensors
     "schedule": {
@@ -833,11 +857,6 @@ def compute_room_desired_heating_state(
     switch_on_threshold = round(base_target_temp - tolerance, 2)
 
     is_opp_deadband = False
-    is_coupled_piggyback = bool(
-        isinstance(preheat, dict)
-        and preheat.get("is_preheating")
-        and preheat.get("coupled_mode") == "piggyback"
-    )
     heating_cycle = bool(domain_data.get("_two_point_heating_cycle", False))
 
     if climate_mode == "off" or window_paused:
@@ -860,7 +879,7 @@ def compute_room_desired_heating_state(
     else:
         # Zwischenbereich (Soll - Toleranz, Soll) bei dauerhaft aktiver Hysterese
         is_opp_deadband = bool(opportunistic_heating and is_heating_active)
-        if is_opp_deadband or heating_cycle or is_coupled_piggyback:
+        if is_opp_deadband or heating_cycle:
             desired_hvac_action = "heating"
         else:
             desired_hvac_action = "idle"

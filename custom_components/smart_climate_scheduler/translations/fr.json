@@ -40,10 +40,7 @@
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
-          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)",
-          "coupled_preheat_enabled": "Activer le préchauffage couplé entre pièces (regrouper les démarrages chaudière)",
-          "coupled_preheat_window_minutes": "Fenêtre max. d'anticipation pour préchauffage couplé (minutes)",
-          "coupled_preheat_max_delay_minutes": "Retard max. pour point de rencontre (minutes)"
+          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
         }
       },
       "presence": {
@@ -122,10 +119,7 @@
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
-          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)",
-          "coupled_preheat_enabled": "Activer le préchauffage couplé entre pièces (regrouper les démarrages chaudière)",
-          "coupled_preheat_window_minutes": "Fenêtre max. d'anticipation pour préchauffage couplé (minutes)",
-          "coupled_preheat_max_delay_minutes": "Retard max. pour point de rencontre (minutes)"
+          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
         }
       },
       "settings_presence": {
@@ -527,21 +521,6 @@
           },
           "effective_rate_k_h": {
             "name": "Taux de chauffe effectif"
-          },
-          "coupled_mode": {
-            "name": "Mode de couplage"
-          },
-          "coupled_trigger_room": {
-            "name": "Pièce partenaire"
-          },
-          "coupled_sync_time": {
-            "name": "Heure de démarrage commune"
-          },
-          "coupled_shift_minutes": {
-            "name": "Décalage (min)"
-          },
-          "coupled_loss_estimate_k": {
-            "name": "Perte thermique supplémentaire estimée"
           }
         }
       },
@@ -778,9 +757,6 @@
       },
       "preheat_ignores_away": {
         "name": "Préchauffage en absence"
-      },
-      "coupled_preheat": {
-        "name": "Préchauffage couplé"
       }
     },
     "select": {

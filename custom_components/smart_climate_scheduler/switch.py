@@ -12,14 +12,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     CONF_COOLDOWN_ENABLED,
-    CONF_COUPLED_PREHEAT_ENABLED,
     CONF_ENABLE_SELF_LEARNING,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_PREHEAT_ENABLED,
     CONF_PREHEAT_IGNORES_AWAY,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_COOLDOWN_ENABLED,
-    DEFAULT_COUPLED_PREHEAT_ENABLED,
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_PREHEAT_ENABLED,
@@ -27,7 +25,6 @@ from .const import (
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DOMAIN,
 )
-from .coupled_preheat import async_notify_coupled_group_peers, get_coupled_burner_sensor
 from .evaluation import invalidate_eval_cache
 from .helpers import (
     async_sync_entity_registry_disabled,
@@ -105,15 +102,6 @@ async def async_setup_entry(
             slug_suffix="preheat_ignores_away",
             default_value=DEFAULT_PREHEAT_IGNORES_AWAY,
             icon="mdi:home-clock",
-        ),
-        SmartClimateSchedulerOptionSwitch(
-            hass,
-            config_entry,
-            option_key=CONF_COUPLED_PREHEAT_ENABLED,
-            translation_key="coupled_preheat",
-            slug_suffix="coupled_preheat",
-            default_value=DEFAULT_COUPLED_PREHEAT_ENABLED,
-            icon="mdi:link-variant",
         ),
     ]
     async_add_entities(entities, True)
@@ -209,18 +197,9 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
         if self._option_key == CONF_OPPORTUNISTIC_HEATING and not target_state:
             reset_opportunistic_kickstart(domain_data)
 
-        # Bei Opportunistischem Mitheizen oder gekoppeltem Vorheizen direkt Zeitplan anwenden falls Automatik aktiv
-        if self._option_key in (CONF_OPPORTUNISTIC_HEATING, CONF_COUPLED_PREHEAT_ENABLED, CONF_PREHEAT_ENABLED):
+        # Bei Opportunistischem Mitheizen oder Vorheizen direkt Zeitplan anwenden falls Automatik aktiv
+        if self._option_key in (CONF_OPPORTUNISTIC_HEATING, CONF_PREHEAT_ENABLED):
             apply_fn = domain_data.get("async_apply_schedule")
             if callable(apply_fn):
                 await apply_fn()
             async_write_ha_state_if_enabled(domain_data.get("climate_entity"))
-
-        if self._option_key in (CONF_COUPLED_PREHEAT_ENABLED, CONF_PREHEAT_ENABLED):
-            burner_sensor = get_coupled_burner_sensor(self.config_entry)
-            if burner_sensor:
-                await async_notify_coupled_group_peers(
-                    self.hass,
-                    self.config_entry.entry_id,
-                    burner_sensor,
-                )

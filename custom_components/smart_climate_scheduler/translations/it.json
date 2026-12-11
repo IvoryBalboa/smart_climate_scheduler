@@ -40,10 +40,7 @@
           "fallback_cooling_rate": "Tasso di raffreddamento predefinito (K/h)",
           "fallback_tolerance": "Isteresi / Tolleranza di riattivazione (K)",
           "opportunistic_heating": "Abilita riscaldamento opportunistico (Riscalda finché attuale < target se riscaldamento attivo)",
-          "kickstart_boost": "Spinta iniziale kickstart per valvole (K, 0 = isteresi con aumento automatico)",
-          "coupled_preheat_enabled": "Abilita preriscaldamento accoppiato tra stanze (raggruppa accensioni caldaia)",
-          "coupled_preheat_window_minutes": "Finestra max. anticipo per preriscaldamento accoppiato (minuti)",
-          "coupled_preheat_max_delay_minutes": "Ritardo max. per punto d'incontro (minuti)"
+          "kickstart_boost": "Spinta iniziale kickstart per valvole (K, 0 = isteresi con aumento automatico)"
         }
       },
       "presence": {
@@ -122,10 +119,7 @@
           "fallback_cooling_rate": "Tasso di raffreddamento predefinito (K/h)",
           "fallback_tolerance": "Isteresi / Tolleranza di riattivazione (K)",
           "opportunistic_heating": "Abilita riscaldamento opportunistico (Riscalda finché attuale < target se riscaldamento attivo)",
-          "kickstart_boost": "Spinta iniziale kickstart per valvole (K, 0 = isteresi con aumento automatico)",
-          "coupled_preheat_enabled": "Abilita preriscaldamento accoppiato tra stanze (raggruppa accensioni caldaia)",
-          "coupled_preheat_window_minutes": "Finestra max. anticipo per preriscaldamento accoppiato (minuti)",
-          "coupled_preheat_max_delay_minutes": "Ritardo max. per punto d'incontro (minuti)"
+          "kickstart_boost": "Spinta iniziale kickstart per valvole (K, 0 = isteresi con aumento automatico)"
         }
       },
       "settings_presence": {
@@ -527,21 +521,6 @@
           },
           "effective_rate_k_h": {
             "name": "Tasso effettivo di riscaldamento"
-          },
-          "coupled_mode": {
-            "name": "Modalità accoppiata"
-          },
-          "coupled_trigger_room": {
-            "name": "Stanza associata"
-          },
-          "coupled_sync_time": {
-            "name": "Ora di avvio comune"
-          },
-          "coupled_shift_minutes": {
-            "name": "Spostamento (min)"
-          },
-          "coupled_loss_estimate_k": {
-            "name": "Perdita termica aggiuntiva stimata"
           }
         }
       },
@@ -778,9 +757,6 @@
       },
       "preheat_ignores_away": {
         "name": "Preriscaldamento in assenza"
-      },
-      "coupled_preheat": {
-        "name": "Preriscaldamento accoppiato"
       }
     },
     "select": {

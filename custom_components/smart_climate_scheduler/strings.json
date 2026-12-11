@@ -40,10 +40,7 @@
           "fallback_cooling_rate": "Default Cooling / Heat Loss Rate (K/h)",
           "fallback_tolerance": "Hysteresis / Re-activation Tolerance (K)",
           "opportunistic_heating": "Enable opportunistic co-heating (Heat while actual < target when central heating is active)",
-          "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)",
-          "coupled_preheat_enabled": "Enable coupled cross-room preheating (bundle boiler starts within shared burner group)",
-          "coupled_preheat_window_minutes": "Max coupled preheat pull-forward lead window (minutes)",
-          "coupled_preheat_max_delay_minutes": "Max coupled preheat delay for meeting point (minutes)"
+          "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)"
         }
       },
       "presence": {
@@ -122,10 +119,7 @@
           "fallback_cooling_rate": "Default Cooling / Heat Loss Rate (K/h)",
           "fallback_tolerance": "Hysteresis / Re-activation Tolerance (K)",
           "opportunistic_heating": "Enable opportunistic co-heating (Heat while actual < target when central heating is active)",
-          "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)",
-          "coupled_preheat_enabled": "Enable coupled cross-room preheating (bundle boiler starts within shared burner group)",
-          "coupled_preheat_window_minutes": "Max coupled preheat pull-forward lead window (minutes)",
-          "coupled_preheat_max_delay_minutes": "Max coupled preheat delay for meeting point (minutes)"
+          "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)"
         }
       },
       "settings_presence": {
@@ -527,21 +521,6 @@
           },
           "effective_rate_k_h": {
             "name": "Effective Heating Rate"
-          },
-          "coupled_mode": {
-            "name": "Coupled Preheat Mode"
-          },
-          "coupled_trigger_room": {
-            "name": "Coupled Partner Room"
-          },
-          "coupled_sync_time": {
-            "name": "Coupled Meeting Time"
-          },
-          "coupled_shift_minutes": {
-            "name": "Coupled Shift (min)"
-          },
-          "coupled_loss_estimate_k": {
-            "name": "Estimated Additional Heat Loss"
           }
         }
       },
@@ -778,9 +757,6 @@
       },
       "preheat_ignores_away": {
         "name": "Preheat when away"
-      },
-      "coupled_preheat": {
-        "name": "Coupled Preheating"
       }
     },
     "select": {

@@ -29,11 +29,6 @@ from .burner_cycles import (
     serialize_burner_cycle_stats,
     update_burner_cycle_tracker,
 )
-from .coupled_preheat import (
-    COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS,
-    async_notify_coupled_group_peers,
-    publish_room_group_profile,
-)
 from .debug import SmartClimateSchedulerDebugSensor
 from .evaluation import evaluate_state, invalidate_eval_cache
 from .cooling_rate import (
@@ -728,12 +723,6 @@ async def _async_apply_schedule_climate_actions(
     desired_hvac_action = state_snap["desired_hvac_action"]
     is_opp_deadband = bool(state_snap["is_opp_deadband"])
     tolerance = float(state_snap["tolerance"])
-    preheat_snap = state_snap.get("preheat")
-    is_coupled_piggyback = bool(
-        isinstance(preheat_snap, dict)
-        and preheat_snap.get("is_preheating")
-        and preheat_snap.get("coupled_mode") == "piggyback"
-    )
     domain_data["_two_point_heating_cycle"] = bool(state_snap["heating_cycle"])
 
     # Aktive Fenster-Pause (wenn effektiver Zustand nach open_delay_min offen ist & window_pause_enabled)
@@ -984,8 +973,8 @@ async def _async_apply_schedule_climate_actions(
         domain_data["opportunistic_kickstart_done"] = False
         domain_data["opportunistic_kickstart_target"] = base_target_temp
 
-    if window_or_door_open or desired_hvac_action != "heating" or is_coupled_piggyback:
-        if not window_or_door_open and not is_coupled_piggyback:
+    if window_or_door_open or desired_hvac_action != "heating":
+        if not window_or_door_open:
             _finalize_cycle_learning()
         reset_opportunistic_kickstart(
             domain_data,
@@ -994,7 +983,7 @@ async def _async_apply_schedule_climate_actions(
         )
         dev_states = domain_data.setdefault("opportunistic_kickstart_devices", {})
 
-    if not window_or_door_open and desired_hvac_action == "heating" and not is_coupled_piggyback:
+    if not window_or_door_open and desired_hvac_action == "heating":
         now_iso = dt_util.now().isoformat()
         for cl_id, st_obj in available_devices:
             v_state = _ensure_valve_state(cl_id)
@@ -1339,11 +1328,7 @@ async def _async_apply_schedule_climate_actions(
                 desired_temp = base_target_temp
                 temp_log_ctx: str | None = None
 
-                if is_coupled_piggyback:
-                    # Gekoppeltes Huckepack-Vorheizen: direkter Zielwert ohne Kickstart-Boost / Eskalation
-                    desired_temp = base_target_temp
-                    temp_log_ctx = None
-                elif v_state.get("active"):
+                if v_state.get("active"):
                     desired_temp = _boost_temp(float(v_state.get("current_offset", 0.0) or 0.0))
                     temp_log_ctx = (
                         f"Kickstart-Phase: probing_open (Stufe {int(v_state.get('step', 0))}, "
@@ -1715,20 +1700,19 @@ async def async_setup_entry(
         """Liest die Außentemperatur (Sensor hat Vorrang vor Wetter-Entität)."""
         return get_outside_temperature(hass, outside_sensor, outside_weather)
 
-    def _get_preheat_eval_info() -> tuple[bool, float | None, bool]:
-        """Prüft, ob Vorheizen aktiv ist und liefert ggf. Zieltemperatur sowie Huckepack-Status."""
+    def _get_preheat_eval_info() -> tuple[bool, float | None]:
+        """Prüft, ob Vorheizen aktiv ist und liefert ggf. die nächste Zieltemperatur."""
         try:
             _, preheat, _, _, _, _, dbg = evaluate_state(hass, config_entry)
             is_ph = bool(preheat and preheat.get("is_preheating", False))
-            is_piggy = bool(is_ph and isinstance(preheat, dict) and preheat.get("coupled_mode") == "piggyback")
             next_t = None
             if isinstance(dbg, dict):
                 temps = dbg.get("temperatures")
                 if isinstance(temps, dict) and temps.get("next_target") is not None:
                     next_t = _safe_float(temps.get("next_target"), None, allow_zero_or_negative=True)
-            return is_ph, next_t, is_piggy
+            return is_ph, next_t
         except Exception:
-            return False, None, False
+            return False, None
 
     async def _async_sync_preheat_state() -> None:
         """Persistiert den Preheat-Latch-Zustand bei Änderung, damit ein laufendes Vorheizen nach Neustarts aktiv bleibt."""
@@ -1787,11 +1771,11 @@ async def async_setup_entry(
         now_dt = dt_util.now()
         await _async_update_burner_cycle_stats(now_dt)
         is_burner_on = _is_burner_active()
-        is_preheating, eval_preheat_target_t, is_piggyback = _get_preheat_eval_info()
+        is_preheating, eval_preheat_target_t = _get_preheat_eval_info()
         climate_mode = get_target_hvac_mode(domain_data)
         win_open = get_effective_window_open(domain_data, hass, config_entry)
         is_heating = is_burner_on and is_preheating
-        can_preheat_session = is_preheating and (not is_piggyback) and (climate_mode != "off") and (not win_open)
+        can_preheat_session = is_preheating and (climate_mode != "off") and (not win_open)
         session = domain_data.get("active_session")
 
         # Falls nach einem langen HA-Ausfall (> 30 Min seit letztem Schritt) beim Start kein Vorheizen mehr aktiv ist,
@@ -2238,71 +2222,18 @@ async def async_setup_entry(
         weather_pending, _ = _consume_coalesced_burst()
         if weather_pending and outside_weather:
             await async_refresh_forecast(event)
-        notify_burner: str | None = None
-        notify_old_burner: str | None = None
-        should_notify_peers = False
         async with _get_room_apply_lock():
-            old_sig = domain_data.get("_coupled_last_notified_sig", domain_data.get("_coupled_group_sig"))
-            old_profile = domain_data.get("coupled_group_profile")
-            old_burner = old_profile.get("burner_sensor") if isinstance(old_profile, dict) else None
-            domain_data["_suppress_coupled_eval_notify"] = True
-            try:
-                await async_apply_schedule_to_climate(
-                    hass,
-                    config_entry,
-                    domain_data,
-                    event=event,
-                    schedule_window_fn=_schedule_window_debounce_timer,
-                    schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
-                    schedule_retry_fn=_schedule_trv_retry_timer,
-                    schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
-                )
-            finally:
-                domain_data.pop("_suppress_coupled_eval_notify", None)
-            await _async_sync_preheat_state()
-
-            last_snap = domain_data.get("_last_state_snap")
-            cur_profile = domain_data.get("coupled_group_profile")
-            if isinstance(last_snap, dict) and isinstance(cur_profile, dict):
-                snap_ph = last_snap.get("preheat")
-                is_piggy = bool(
-                    isinstance(snap_ph, dict)
-                    and snap_ph.get("is_preheating")
-                    and snap_ph.get("coupled_mode") == "piggyback"
-                )
-                cm_snap = str(last_snap.get("climate_mode") or "auto").strip().lower()
-                if is_piggy:
-                    refined_role = "coupled_only"
-                elif (
-                    last_snap.get("window_paused")
-                    or cm_snap == "off"
-                    or last_snap.get("desired_hvac_action") != "heating"
-                    or last_snap.get("is_opp_deadband")
-                ):
-                    refined_role = "idle"
-                else:
-                    refined_role = "independent"
-                if cur_profile.get("heating_role") != refined_role:
-                    updated_prof = dict(cur_profile)
-                    updated_prof["heating_role"] = refined_role
-                    publish_room_group_profile(hass, config_entry.entry_id, updated_prof)
-
-            new_sig = domain_data.get("_coupled_group_sig")
-            final_profile = domain_data.get("coupled_group_profile")
-            new_burner = final_profile.get("burner_sensor") if isinstance(final_profile, dict) else None
-            if (old_sig != new_sig or old_burner != new_burner) and (new_burner or old_burner):
-                domain_data["_coupled_last_notified_sig"] = new_sig
-                notify_burner = new_burner
-                notify_old_burner = old_burner
-                should_notify_peers = True
-
-        if should_notify_peers:
-            await async_notify_coupled_group_peers(
+            await async_apply_schedule_to_climate(
                 hass,
-                config_entry.entry_id,
-                notify_burner,
-                extra_burner_sensor=notify_old_burner,
+                config_entry,
+                domain_data,
+                event=event,
+                schedule_window_fn=_schedule_window_debounce_timer,
+                schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
+                schedule_retry_fn=_schedule_trv_retry_timer,
+                schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
             )
+            await _async_sync_preheat_state()
         await _async_update_burner_cycle_stats()
 
     async_apply_schedule_to_climate_local = _async_apply_schedule_wrapper
@@ -2355,33 +2286,18 @@ async def async_setup_entry(
                 except Exception:
                     pass
 
-        # 3. Vorgezogenes / gekoppeltes Vorheizen (inkl. regulärer Startpunkt zur Lock-Prüfung & Treffpunkt-Start)
-        if preheat and not preheat.get("is_preheating"):
-            added_iso_preheat = False
-            for iso_key in ("start_dt_iso", "regular_start_dt_iso"):
-                iso_val = preheat.get(iso_key)
-                if isinstance(iso_val, str) and iso_val:
-                    try:
-                        parsed_dt = datetime.fromisoformat(iso_val)
-                        if parsed_dt.tzinfo is None and now_dt.tzinfo is not None:
-                            parsed_dt = parsed_dt.replace(tzinfo=now_dt.tzinfo)
-                        if parsed_dt > now_dt:
-                            candidates.append(parsed_dt)
-                        if iso_key == "start_dt_iso":
-                            added_iso_preheat = True
-                    except Exception:
-                        pass
-            if not added_iso_preheat and preheat.get("start_time") and next_slot and next_slot.get("date"):
-                p_time = parse_time(preheat.get("start_time"))
-                if p_time:
-                    try:
-                        preheat_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
-                            hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0, tzinfo=now_dt.tzinfo
-                        )
-                        if preheat_dt > now_dt:
-                            candidates.append(preheat_dt)
-                    except Exception:
-                        pass
+        # 3. Vorgezogenes Vorheizen
+        if preheat and preheat.get("start_time") and not preheat.get("is_preheating") and next_slot and next_slot.get("date"):
+            p_time = parse_time(preheat.get("start_time"))
+            if p_time:
+                try:
+                    preheat_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
+                        hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0, tzinfo=now_dt.tzinfo
+                    )
+                    if preheat_dt > now_dt:
+                        candidates.append(preheat_dt)
+                except Exception:
+                    pass
 
         # 4. Vorgezogene Nachtabsenkung (Cooldown-Start)
         if cooldown and cooldown.get("start_time") and next_slot and next_slot.get("date"):
@@ -2395,13 +2311,6 @@ async def async_setup_entry(
                         candidates.append(cooldown_dt)
                 except Exception:
                     pass
-
-        # 5. Ablauf der Kurz-Pausen-Kulanz beim gekoppelten Mitheiz-Vorheizen
-        piggy_off_since = domain_data.get("coupled_piggyback_burner_off_since")
-        if isinstance(piggy_off_since, datetime):
-            grace_end_dt = piggy_off_since + timedelta(seconds=COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS)
-            if grace_end_dt > now_dt:
-                candidates.append(grace_end_dt)
 
         valid_future = [c for c in candidates if c > now_dt]
         if valid_future:
@@ -2849,18 +2758,6 @@ async def async_setup_entry(
                     await async_check_heating_session()
                 except Exception:
                     pass
-
-        piggy_off_since = domain_data.get("coupled_piggyback_burner_off_since")
-        if isinstance(piggy_off_since, datetime):
-            check_dt = now_dt if isinstance(now_dt, datetime) else dt_util.now()
-            try:
-                if (check_dt - piggy_off_since).total_seconds() >= COUPLED_PIGGYBACK_BURNER_GRACE_SECONDS:
-                    invalidate_eval_cache(domain_data)
-                    await _async_apply_schedule_wrapper()
-                    _async_update_all_entities(invalidate_cache=False)
-                    _reschedule_target_timer()
-            except Exception:
-                pass
 
     domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(

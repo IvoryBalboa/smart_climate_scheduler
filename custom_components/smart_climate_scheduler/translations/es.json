@@ -40,10 +40,7 @@
           "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
           "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
-          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)",
-          "coupled_preheat_enabled": "Activar precalentamiento acoplado entre habitaciones (agrupar arranques del quemador)",
-          "coupled_preheat_window_minutes": "Ventana máx. de adelanto para precalentamiento acoplado (minutos)",
-          "coupled_preheat_max_delay_minutes": "Retraso máx. para punto de encuentro (minutos)"
+          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
         }
       },
       "presence": {
@@ -122,10 +119,7 @@
           "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
           "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
-          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)",
-          "coupled_preheat_enabled": "Activar precalentamiento acoplado entre habitaciones (agrupar arranques del quemador)",
-          "coupled_preheat_window_minutes": "Ventana máx. de adelanto para precalentamiento acoplado (minutos)",
-          "coupled_preheat_max_delay_minutes": "Retraso máx. para punto de encuentro (minutos)"
+          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
         }
       },
       "settings_presence": {
@@ -527,21 +521,6 @@
           },
           "effective_rate_k_h": {
             "name": "Tasa efectiva de calentamiento"
-          },
-          "coupled_mode": {
-            "name": "Modo de acoplamiento"
-          },
-          "coupled_trigger_room": {
-            "name": "Habitación asociada"
-          },
-          "coupled_sync_time": {
-            "name": "Hora de inicio común"
-          },
-          "coupled_shift_minutes": {
-            "name": "Desplazamiento (min)"
-          },
-          "coupled_loss_estimate_k": {
-            "name": "Pérdida térmica adicional estimada"
           }
         }
       },
@@ -778,9 +757,6 @@
       },
       "preheat_ignores_away": {
         "name": "Precalentamiento en ausencia"
-      },
-      "coupled_preheat": {
-        "name": "Precalentamiento acoplado"
       }
     },
     "select": {

@@ -14,7 +14,6 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import dt as dt_util
 
 from .const import BURNER_SHORT_CYCLE_MINUTES, DOMAIN
-from .coupled_preheat import get_coupled_burner_sensor, is_burner_entity_active
 from .helpers import (
     async_write_ha_state_if_enabled,
     freeze_state_signature,
@@ -22,7 +21,9 @@ from .helpers import (
     get_device_info,
     get_entry_entities,
     get_ha_language,
+    get_heating_active_sensor,
     get_localized_slug_suffix,
+    is_burner_entity_active,
     write_entity_state_if_changed,
 )
 
@@ -311,7 +312,7 @@ def _collect_group_room_roles(
     hass: Any,
     norm_burner: str,
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Ermittelt unabhängig heizende vs. nur gekoppelt/opportunistisch mitheizende Räume."""
+    """Ermittelt unabhängig heizende vs. opportunistisch mitheizende Räume."""
     independent: dict[str, str] = {}
     coupled: dict[str, str] = {}
     if not hass or not isinstance(getattr(hass, "data", None), dict):
@@ -324,29 +325,20 @@ def _collect_group_room_roles(
     for entry_id, entry_data in list(domain_root.items()):
         if str(entry_id).startswith("_") or not isinstance(entry_data, dict):
             continue
-        profile = entry_data.get("coupled_group_profile")
-        if not isinstance(profile, dict):
+        info = entry_data.get("burner_group_info") or entry_data.get("coupled_group_profile")
+        if not isinstance(info, dict):
             continue
-        if profile.get("burner_sensor") != norm_burner:
+        if info.get("burner_sensor") != norm_burner:
             continue
 
-        room_name = str(profile.get("room_name") or entry_id).strip()
-        role = str(profile.get("heating_role") or "idle").strip().lower()
+        room_name = str(info.get("room_name") or entry_id).strip()
         snap = entry_data.get("_last_state_snap")
 
-        if role == "coupled_only":
-            coupled[entry_id] = room_name
-            continue
-
         if isinstance(snap, dict):
-            snap_ph = snap.get("preheat")
-            if isinstance(snap_ph, dict) and snap_ph.get("is_preheating") and snap_ph.get("coupled_mode") == "piggyback":
-                coupled[entry_id] = room_name
-                continue
             if snap.get("is_opp_deadband") and snap.get("desired_hvac_action") == "heating":
                 coupled[entry_id] = room_name
                 continue
-            if role == "independent" or (
+            if (
                 not snap.get("window_paused")
                 and str(snap.get("climate_mode") or "auto").strip().lower() != "off"
                 and (snap.get("desired_hvac_action") == "heating" or bool(snap.get("heating_thermostats")))
@@ -354,7 +346,7 @@ def _collect_group_room_roles(
                 independent[entry_id] = room_name
                 continue
 
-        if role == "independent" and not profile.get("window_open"):
+        if info.get("heating_role") == "independent" and not info.get("window_open"):
             independent[entry_id] = room_name
 
     return independent, coupled
@@ -520,8 +512,8 @@ def refresh_group_burner_cycle_sensors(hass: Any, burner_sensor: str | None) -> 
     for eid, edata in list(domain_root.items()):
         if str(eid).startswith("_") or not isinstance(edata, dict):
             continue
-        profile = edata.get("coupled_group_profile")
-        prof_burner = profile.get("burner_sensor") if isinstance(profile, dict) else None
+        info = edata.get("burner_group_info") or edata.get("coupled_group_profile")
+        prof_burner = info.get("burner_sensor") if isinstance(info, dict) else None
         if prof_burner == norm_burner:
             for ent in get_entry_entities(hass, eid):
                 if getattr(ent, "_attr_translation_key", None) == "burner_cycles":
@@ -535,7 +527,7 @@ def get_burner_cycle_snapshot(
     now_dt: datetime | None = None,
 ) -> dict[str, Any]:
     """Liefert den formatierten Diagnose-Snapshot für den Brenner-Takt-Sensor eines Raums."""
-    burner_sensor = get_coupled_burner_sensor(config_entry)
+    burner_sensor = get_heating_active_sensor(config_entry)
     entry_id = getattr(config_entry, "entry_id", "") or ""
     threshold_min = int(BURNER_SHORT_CYCLE_MINUTES)
 
@@ -652,12 +644,12 @@ class SmartClimateSchedulerBurnerCyclesSensor(SensorEntity):
     @property
     def entity_registry_enabled_default(self) -> bool:
         """Standardmäßig nur aktiviert, wenn ein Zentralheizungs-/Brenner-Sensor konfiguriert ist."""
-        return bool(get_coupled_burner_sensor(self.config_entry))
+        return bool(get_heating_active_sensor(self.config_entry))
 
     @property
     def available(self) -> bool:
         """Nur verfügbar, wenn ein Zentralheizungs-/Brenner-Sensor konfiguriert ist."""
-        return bool(get_coupled_burner_sensor(self.config_entry))
+        return bool(get_heating_active_sensor(self.config_entry))
 
     def _get_snapshot(self) -> dict[str, Any]:
         hass_obj = getattr(self, "hass", None) or getattr(self, "_hass_ref", None)

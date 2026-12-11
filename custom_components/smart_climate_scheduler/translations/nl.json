@@ -40,10 +40,7 @@
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
-          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)",
-          "coupled_preheat_enabled": "Gekoppeld voorverwarmen tussen kamers inschakelen (branderstarts bundelen)",
-          "coupled_preheat_window_minutes": "Max. vervroegingsvenster voor gekoppeld voorverwarmen (minuten)",
-          "coupled_preheat_max_delay_minutes": "Max. vertraging voor ontmoetingspunt (minuten)"
+          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
         }
       },
       "presence": {
@@ -122,10 +119,7 @@
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
-          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)",
-          "coupled_preheat_enabled": "Gekoppeld voorverwarmen tussen kamers inschakelen (branderstarts bundelen)",
-          "coupled_preheat_window_minutes": "Max. vervroegingsvenster voor gekoppeld voorverwarmen (minuten)",
-          "coupled_preheat_max_delay_minutes": "Max. vertraging voor ontmoetingspunt (minuten)"
+          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
         }
       },
       "settings_presence": {
@@ -527,21 +521,6 @@
           },
           "effective_rate_k_h": {
             "name": "Effectieve opwarmsnelheid"
-          },
-          "coupled_mode": {
-            "name": "Koppelingsmodus"
-          },
-          "coupled_trigger_room": {
-            "name": "Gekoppelde partnerkamer"
-          },
-          "coupled_sync_time": {
-            "name": "Gezamenlijke starttijd"
-          },
-          "coupled_shift_minutes": {
-            "name": "Verschuiving (min)"
-          },
-          "coupled_loss_estimate_k": {
-            "name": "Geschat extra warmteverlies"
           }
         }
       },
@@ -778,9 +757,6 @@
       },
       "preheat_ignores_away": {
         "name": "Voorverwarmen bij afwezigheid"
-      },
-      "coupled_preheat": {
-        "name": "Gekoppeld voorverwarmen"
       }
     },
     "select": {
