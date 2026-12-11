@@ -50,6 +50,8 @@ async def async_setup_entry(
 
     domain_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id) if hasattr(hass, "data") else None
     if isinstance(domain_data, dict):
+        domain_data["preheat_binary_sensor"] = preheat_binary
+        domain_data["cooldown_binary_sensor"] = cooldown_binary
         domain_data["anomaly_binary_sensor"] = anomaly_binary
 
     register_entry_entities(
@@ -58,7 +60,7 @@ async def async_setup_entry(
         [preheat_binary, cooldown_binary, anomaly_binary],
     )
 
-    async_add_entities([preheat_binary, cooldown_binary, anomaly_binary], True)
+    async_add_entities([preheat_binary, cooldown_binary, anomaly_binary], False)
     if not (isinstance(domain_data, dict) and domain_data.get("_defer_registry_sync")):
         await async_sync_entity_registry_disabled(hass, config_entry)
 
@@ -70,6 +72,7 @@ class SmartClimateSchedulerPreheatBinarySensor(BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.RUNNING
     _attr_has_entity_name = True
     _attr_translation_key = "preheat"
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry
@@ -143,6 +146,7 @@ class SmartClimateSchedulerCooldownBinarySensor(BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.RUNNING
     _attr_has_entity_name = True
     _attr_translation_key = "cooldown"
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry
@@ -214,6 +218,7 @@ class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
     _attr_translation_key = "anomaly"
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry

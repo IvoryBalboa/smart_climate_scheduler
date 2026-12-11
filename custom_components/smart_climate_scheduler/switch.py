@@ -104,7 +104,7 @@ async def async_setup_entry(
             icon="mdi:home-clock",
         ),
     ]
-    async_add_entities(entities, True)
+    async_add_entities(entities, False)
 
 
 class SmartClimateSchedulerOptionSwitch(SwitchEntity):
@@ -112,6 +112,7 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
+    _attr_should_poll = False
 
     def __init__(
         self,

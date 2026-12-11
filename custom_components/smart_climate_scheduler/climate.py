@@ -105,7 +105,7 @@ async def async_setup_entry(
         replace_by_unique_id=True,
     )
 
-    async_add_entities([entity], True)
+    async_add_entities([entity], False)
 
 
 class SmartClimateSchedulerClimate(ClimateEntity):
@@ -120,6 +120,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT, HVACMode.OFF]
     _attr_supported_features = _build_supported_features()
     _enable_turn_on_off_backwards_compatibility = False
+    _attr_should_poll = False
 
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
         self.hass = hass

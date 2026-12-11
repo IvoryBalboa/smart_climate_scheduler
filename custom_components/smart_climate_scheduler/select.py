@@ -29,7 +29,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the select platform from a config entry."""
     entity = SmartClimateSchedulerProfileSelect(hass, config_entry)
-    async_add_entities([entity], True)
+    async_add_entities([entity], False)
 
     domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
     domain_data["profile_select"] = entity
@@ -41,6 +41,7 @@ class SmartClimateSchedulerProfileSelect(SelectEntity):
     _attr_has_entity_name = True
     _attr_icon = "mdi:calendar-account"
     _attr_translation_key = "schedule_profile"
+    _attr_should_poll = False
 
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
         """Initialize the schedule profile selector."""

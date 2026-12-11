@@ -1622,7 +1622,7 @@ async def async_setup_entry(
             debug_sensor,
             burner_cycles_sensor,
         ],
-        True,
+        False,
     )
 
     # Entity-Registry Deaktivierung/Aktivierung synchronisieren (entfällt hier, wenn __init__ am Ende einmal zentral synchronisiert)
@@ -2777,6 +2777,7 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "schedule"
     _attr_device_class = SensorDeviceClass.ENUM
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry
@@ -2874,6 +2875,7 @@ class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_has_entity_name = True
     _attr_translation_key = "heating_rate"
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry
@@ -2984,6 +2986,7 @@ class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_has_entity_name = True
     _attr_translation_key = "cooling_rate"
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry
@@ -3092,6 +3095,7 @@ class SmartClimateSchedulerNextActionSensor(SensorEntity):
     _attr_icon = "mdi:calendar-arrow-right"
     _attr_has_entity_name = True
     _attr_translation_key = "next_action"
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry

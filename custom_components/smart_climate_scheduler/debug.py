@@ -34,6 +34,7 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "debug"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, main_sensor, hass: HomeAssistant | None = None) -> None:
         """Initialisiert den Debug-Sensor."""

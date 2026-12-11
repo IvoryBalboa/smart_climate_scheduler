@@ -622,6 +622,7 @@ class SmartClimateSchedulerBurnerCyclesSensor(SensorEntity):
     _attr_translation_key = "burner_cycles"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_should_poll = False
 
     def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
         self.config_entry = config_entry
