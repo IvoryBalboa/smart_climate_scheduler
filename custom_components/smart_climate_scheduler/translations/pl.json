@@ -40,7 +40,7 @@
           "fallback_cooling_rate": "Domyślna prędkość chłodzenia (K/h)",
           "fallback_tolerance": "Histereza / Tolerancja ponownego włączenia (K)",
           "opportunistic_heating": "Włącz dogrzewanie oportunistyczne (Grzej gdy temp. rzeczywista < zadana przy aktywnym ogrzewaniu centralnym)",
-          "kickstart_boost": "Początkowe podbicie kickstart dla zaworów (K, 0 = histereza z automatycznym wzrostem)"
+          "kickstart_boost": "Początkowy offset korekcji Idle dla zaworów (K, 0 = histereza z automatyczną regulacją)"
         }
       },
       "presence": {
@@ -119,7 +119,7 @@
           "fallback_cooling_rate": "Domyślna prędkość chłodzenia (K/h)",
           "fallback_tolerance": "Histereza / Tolerancja ponownego włączenia (K)",
           "opportunistic_heating": "Włącz dogrzewanie oportunistyczne (Grzej gdy temp. rzeczywista < zadana przy aktywnym ogrzewaniu centralnym)",
-          "kickstart_boost": "Początkowe podbicie kickstart dla zaworów (K, 0 = histereza z automatycznym wzrostem)"
+          "kickstart_boost": "Początkowy offset korekcji Idle dla zaworów (K, 0 = histereza z automatyczną regulacją)"
         }
       },
       "settings_presence": {
@@ -420,8 +420,8 @@
       }
     },
     "reset_kickstart_learning": {
-      "name": "Zresetuj uczenie Kickstart TRV",
-      "description": "Resetuje nauczone przesunięcia otwarcia i podtrzymania Kickstart dla poszczególnych zaworów w wybranym pomieszczeniu.",
+      "name": "Zresetuj uczenie korekcji Idle TRV",
+      "description": "Resetuje nauczone offsety korekcji Idle dla poszczególnych zaworów (kierunek grzania i Idle) w wybranym pomieszczeniu.",
       "fields": {
         "device_id": {
           "name": "Urządzenie",

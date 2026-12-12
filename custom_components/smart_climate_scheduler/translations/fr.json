@@ -40,7 +40,7 @@
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
-          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
+          "kickstart_boost": "Décalage initial de correction Idle pour vannes (K, 0 = hystérésis avec ajustement auto)"
         }
       },
       "presence": {
@@ -119,7 +119,7 @@
           "fallback_cooling_rate": "Taux de refroidissement par défaut (K/h)",
           "fallback_tolerance": "Hystérésis / Tolérance de réactivation (K)",
           "opportunistic_heating": "Activer le chauffage opportuniste (Chauffer tant que actuel < consigne si chaudière active)",
-          "kickstart_boost": "Relance initiale du kickstart pour vannes (K, 0 = hystérésis avec montée auto)"
+          "kickstart_boost": "Décalage initial de correction Idle pour vannes (K, 0 = hystérésis avec ajustement auto)"
         }
       },
       "settings_presence": {
@@ -420,8 +420,8 @@
       }
     },
     "reset_kickstart_learning": {
-      "name": "Réinitialiser l'apprentissage Kickstart des TRV",
-      "description": "Réinitialise les décalages d'ouverture et de maintien Kickstart appris par vanne pour la pièce sélectionnée.",
+      "name": "Réinitialiser la correction Idle des TRV",
+      "description": "Réinitialise les décalages de correction Idle appris par vanne (directions chauffage et Idle) pour la pièce sélectionnée.",
       "fields": {
         "device_id": {
           "name": "Appareil",

@@ -197,6 +197,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "opportunistic_kickstart_target": None,
         "opportunistic_kickstart_devices": {},
         "opportunistic_kickstart_timer_handle": None,
+        "idle_correction_active": False,
+        "idle_correction_done": False,
+        "idle_correction_target": None,
+        "idle_correction_devices": {},
         "kickstart_trv_profiles": normalize_kickstart_trv_profiles(
             stored_data.get("kickstart_trv_profiles")
         ),
@@ -506,7 +510,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await _async_update_sensors(hass, eid)
 
     async def handle_reset_kickstart_learning(call: ServiceCall) -> None:
-        """Service zum Zurücksetzen der gelernten TRV-Kickstarter-Offsets."""
+        """Service zum Zurücksetzen der gelernten Pro-TRV-Offsets der Idle-Korrektur."""
         entry_ids = _resolve_entry_ids(call)
 
         for eid in entry_ids:
@@ -523,7 +527,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if storage and hasattr(storage, "async_save_data"):
                 await storage.async_save_data({"kickstart_trv_profiles": {}})
 
-            _LOGGER.info("Gelernte TRV-Kickstarter-Offsets (%s) erfolgreich zurückgesetzt.", eid)
+            _LOGGER.info("Gelernte TRV-Idle-Korrektur-Offsets (%s) erfolgreich zurückgesetzt.", eid)
             await _async_update_sensors(hass, eid)
 
     async def handle_set_manual_heating_rate(call: ServiceCall) -> None:

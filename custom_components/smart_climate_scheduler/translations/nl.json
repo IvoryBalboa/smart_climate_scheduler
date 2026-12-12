@@ -40,7 +40,7 @@
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
-          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
+          "kickstart_boost": "Idle-correctie start-offset voor kranen (K, 0 = hysterese met automatische aanpassing)"
         }
       },
       "presence": {
@@ -119,7 +119,7 @@
           "fallback_cooling_rate": "Standaard afkoelsnelheid (K/h)",
           "fallback_tolerance": "Hysterese / Herinschakeltolerantie (K)",
           "opportunistic_heating": "Opportunistisch meeverwarmen inschakelen (Verwarmen zolang actueel < doel als centrale verwarming actief is)",
-          "kickstart_boost": "Kickstart startverhoging voor kranen (K, 0 = hysterese met automatische verhoging)"
+          "kickstart_boost": "Idle-correctie start-offset voor kranen (K, 0 = hysterese met automatische aanpassing)"
         }
       },
       "settings_presence": {
@@ -420,8 +420,8 @@
       }
     },
     "reset_kickstart_learning": {
-      "name": "TRV-kickstart-leren resetten",
-      "description": "Reset de geleerde kickstart-openings- en houd-offsets per thermostaatkraan voor de geselecteerde kamer.",
+      "name": "TRV-idle-correctie resetten",
+      "description": "Reset de geleerde idle-correctie-offsets per thermostaatkraan (verwarmings- en idle-richting) voor de geselecteerde kamer.",
       "fields": {
         "device_id": {
           "name": "Apparaat",

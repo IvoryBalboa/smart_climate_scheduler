@@ -102,6 +102,11 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             if isinstance(domain_data, dict)
             else {}
         )
+        idle_correction_devices = (
+            dict(domain_data.get("idle_correction_devices", {}))
+            if isinstance(domain_data, dict)
+            else {}
+        )
 
         ext_enabled, ext_manual = get_sync_external_temp_config(self.config_entry)
         ext_targets = (
@@ -146,6 +151,7 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             "anomaly": anomaly_snap,
             "kickstart_trv_profiles": kickstart_profiles,
             "kickstart_devices": kickstart_devices,
+            "idle_correction_devices": idle_correction_devices,
             "external_temp_sync": ext_sync_diag,
             **debug_info,
         }

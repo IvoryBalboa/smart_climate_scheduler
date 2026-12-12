@@ -100,8 +100,8 @@ reset_heating_rates:
           integration: smart_climate_scheduler
 
 reset_kickstart_learning:
-  name: Reset TRV Kickstarter Learning
-  description: Resets learned per-TRV kickstarter opening and holding offsets for the selected room.
+  name: Reset TRV Idle Correction Learning
+  description: Resets learned per-TRV idle correction offsets (heating and idle directions) for the selected room.
   fields:
     device_id:
       name: Device

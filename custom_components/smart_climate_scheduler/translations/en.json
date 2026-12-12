@@ -40,7 +40,7 @@
           "fallback_cooling_rate": "Default Cooling / Heat Loss Rate (K/h)",
           "fallback_tolerance": "Hysteresis / Re-activation Tolerance (K)",
           "opportunistic_heating": "Enable opportunistic co-heating (Heat while actual < target when central heating is active)",
-          "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)"
+          "kickstart_boost": "Idle correction initial valve offset (K, 0 = use hysteresis with auto step adjustment)"
         }
       },
       "presence": {
@@ -119,7 +119,7 @@
           "fallback_cooling_rate": "Default Cooling / Heat Loss Rate (K/h)",
           "fallback_tolerance": "Hysteresis / Re-activation Tolerance (K)",
           "opportunistic_heating": "Enable opportunistic co-heating (Heat while actual < target when central heating is active)",
-          "kickstart_boost": "Co-heating kickstart initial boost (K, 0 = use hysteresis with auto step-up)"
+          "kickstart_boost": "Idle correction initial valve offset (K, 0 = use hysteresis with auto step adjustment)"
         }
       },
       "settings_presence": {
@@ -420,8 +420,8 @@
       }
     },
     "reset_kickstart_learning": {
-      "name": "Reset TRV Kickstarter Learning",
-      "description": "Resets learned per-TRV kickstarter opening and holding offsets for the selected room.",
+      "name": "Reset TRV Idle Correction Learning",
+      "description": "Resets learned per-TRV idle correction offsets (heating and idle directions) for the selected room.",
       "fields": {
         "device_id": {
           "name": "Device",

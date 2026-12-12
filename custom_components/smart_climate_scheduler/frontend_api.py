@@ -256,8 +256,14 @@ def _build_schedule_payload(
             if isinstance(domain_data, dict)
             else {}
         )
+        idle_correction_devices = (
+            domain_data.get("idle_correction_devices", {})
+            if isinstance(domain_data, dict)
+            else {}
+        )
         k_prof = kickstart_profiles.get(cl_id) if isinstance(kickstart_profiles, dict) else None
         k_dev = kickstart_devices.get(cl_id) if isinstance(kickstart_devices, dict) else None
+        i_dev = idle_correction_devices.get(cl_id) if isinstance(idle_correction_devices, dict) else None
         thermostat_states.append(
             {
                 "entity_id": cl_id,
@@ -271,6 +277,11 @@ def _build_schedule_payload(
                 "kickstart_stable_cycles": int(k_prof.get("stable_cycles", 0)) if isinstance(k_prof, dict) else 0,
                 "kickstart_phase": str(k_dev.get("phase", "idle")) if isinstance(k_dev, dict) else "idle",
                 "kickstart_active_offset": float(k_dev.get("current_offset", 0.0)) if isinstance(k_dev, dict) else 0.0,
+                "idle_correction_close_offset": float(k_prof.get("close_offset", 0.0)) if isinstance(k_prof, dict) else 0.0,
+                "idle_correction_close_hold_offset": float(k_prof.get("close_hold_offset", 0.0)) if isinstance(k_prof, dict) else 0.0,
+                "idle_correction_close_stable_cycles": int(k_prof.get("close_stable_cycles", 0)) if isinstance(k_prof, dict) else 0,
+                "idle_correction_phase": str(i_dev.get("phase", "idle")) if isinstance(i_dev, dict) else "idle",
+                "idle_correction_active_offset": float(i_dev.get("current_offset", 0.0)) if isinstance(i_dev, dict) else 0.0,
             }
         )
 

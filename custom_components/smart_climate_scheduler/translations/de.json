@@ -40,7 +40,7 @@
           "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
           "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
-          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
+          "kickstart_boost": "Idle-Korrektur Start-Offset für Ventile (K, 0 = Hysterese mit automatischer Anpassung)"
         }
       },
       "presence": {
@@ -119,7 +119,7 @@
           "fallback_cooling_rate": "Standard-Verlustrate / Abkühlrate (K/h)",
           "fallback_tolerance": "Hysterese / Wiedereinschalt-Toleranz (K)",
           "opportunistic_heating": "Opportunistisches Mitheizen aktivieren (Bei aktiver Zentralheizung heizen, solange Ist < Soll)",
-          "kickstart_boost": "Kickstart Start-Anhebung für Ventile (K, 0 = Hysterese mit automatischer Steigerung)"
+          "kickstart_boost": "Idle-Korrektur Start-Offset für Ventile (K, 0 = Hysterese mit automatischer Anpassung)"
         }
       },
       "settings_presence": {
@@ -420,8 +420,8 @@
       }
     },
     "reset_kickstart_learning": {
-      "name": "TRV-Kickstart-Lernen zurücksetzen",
-      "description": "Setzt die gelernten Pro-Ventil-Kickstart-Öffnungs- und Halte-Offsets für den ausgewählten Raum zurück.",
+      "name": "TRV-Idle-Korrektur zurücksetzen",
+      "description": "Setzt die gelernten Pro-Ventil-Offsets der Idle-Korrektur (Heiz- und Idle-Richtung) für den ausgewählten Raum zurück.",
       "fields": {
         "device_id": {
           "name": "Gerät",

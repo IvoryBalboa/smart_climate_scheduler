@@ -59,6 +59,32 @@ from .const import (
     VERSION,
     WEATHER_FORECAST_CACHE_SECONDS,
 )
+from .ext_temp_helpers import (
+    _get_entry_domain_data_for_cache,
+    _score_external_temp_number_candidate,
+    get_sync_external_temp_config,
+    invalidate_external_temp_targets_cache,
+    resolve_external_temp_number_targets,
+)
+from .matrix_helpers import (
+    MAX_MATRIX_ADJUSTMENT_RATIO,
+    apply_ema,
+    async_delete_matrix_entry,
+    async_set_matrix_entry,
+    calculate_overall_average,
+    get_effective_rate,
+    normalize_matrix,
+    normalize_temp_key,
+    safe_float,
+    update_matrix_with_rate,
+)
+from .weather_helpers import (
+    _get_shared_weather_forecast_stores,
+    async_get_hourly_forecast,
+    get_forecast_temperature_for_window,
+    invalidate_weather_forecast_cache,
+    parse_datetime,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -93,9 +119,6 @@ def is_burner_entity_active(hass: Any, burner_sensor: str | None) -> bool:
         return False
     state_val = str(getattr(state_obj, "state", "") or "").strip().lower()
     return state_val in _ACTIVE_BURNER_STATES
-
-
-MAX_MATRIX_ADJUSTMENT_RATIO = 0.15  # Maximal ±15% Korrektur pro Lernschritt
 
 
 def round_temp_half_up(val: Any) -> float:
@@ -317,25 +340,6 @@ def parse_time(time_str: str | None) -> time | None:
     except (ValueError, AttributeError, IndexError):
         pass
     return None
-
-
-def safe_float(
-    val: Any,
-    default: float = 1.0,
-    allow_zero_or_negative: bool = False,
-) -> float:
-    """Sicheres Parsen von Float-Werten mit Schutz vor None, Leerstrings, NaN und Inf."""
-    if val is None or val == "":
-        return default
-    try:
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return default
-        if not allow_zero_or_negative and f <= 0:
-            return default
-        return round(f, 3)
-    except (ValueError, TypeError):
-        return default
 
 
 def get_config_entry_slug(config_entry) -> str:
@@ -1300,7 +1304,7 @@ def clear_event_coalescing_timer(domain_data: dict[str, Any] | None) -> None:
 
 
 def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
-    """Normalisiert gelernte Pro-TRV-Kickstarter-Profile (open_offset, hold_offset, stable_cycles)."""
+    """Normalisiert gelernte Pro-TRV-Idle-Korrektur-Profile (Heiz- und Idle-Richtung)."""
     if not isinstance(raw, dict):
         return {}
     normalized: dict[str, dict[str, Any]] = {}
@@ -1318,22 +1322,40 @@ def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
             stable_cycles = max(0, int(raw_prof.get("stable_cycles", 0) or 0))
         except (ValueError, TypeError):
             stable_cycles = 0
+
+        close_off = safe_float(raw_prof.get("close_offset"), 0.0, allow_zero_or_negative=True)
+        close_hold_off = safe_float(raw_prof.get("close_hold_offset"), 0.0, allow_zero_or_negative=True)
+        close_clamped = round(max(0.0, min(KICKSTART_MAX_BOOST, float(close_off if close_off is not None else 0.0))), 1)
+        close_hold_clamped = round(max(0.0, min(KICKSTART_MAX_BOOST, float(close_hold_off if close_hold_off is not None else 0.0))), 1)
+        if close_hold_clamped > close_clamped:
+            close_clamped = close_hold_clamped
+        try:
+            close_stable_cycles = max(0, int(raw_prof.get("close_stable_cycles", 0) or 0))
+        except (ValueError, TypeError):
+            close_stable_cycles = 0
+
         last_upd = raw_prof.get("last_updated")
         normalized[cid] = {
             "open_offset": open_clamped,
             "hold_offset": hold_clamped,
             "stable_cycles": stable_cycles,
+            "close_offset": close_clamped,
+            "close_hold_offset": close_hold_clamped,
+            "close_stable_cycles": close_stable_cycles,
             "last_updated": str(last_upd) if last_upd else None,
         }
     return normalized
 
 
 def get_trv_kickstart_profile(domain_data: dict[str, Any] | None, cl_id: str) -> dict[str, Any]:
-    """Liefert (und initialisiert bei Bedarf) das gelernte Kickstarter-Profil für ein einzelnes TRV."""
+    """Liefert (und initialisiert bei Bedarf) das gelernte Idle-Korrektur-Profil für ein einzelnes TRV."""
     default_prof: dict[str, Any] = {
         "open_offset": 0.0,
         "hold_offset": 0.0,
         "stable_cycles": 0,
+        "close_offset": 0.0,
+        "close_hold_offset": 0.0,
+        "close_stable_cycles": 0,
         "last_updated": None,
     }
     if not isinstance(domain_data, dict):
@@ -1350,8 +1372,38 @@ def get_trv_kickstart_profile(domain_data: dict[str, Any] | None, cl_id: str) ->
         prof.setdefault("open_offset", 0.0)
         prof.setdefault("hold_offset", 0.0)
         prof.setdefault("stable_cycles", 0)
+        prof.setdefault("close_offset", 0.0)
+        prof.setdefault("close_hold_offset", 0.0)
+        prof.setdefault("close_stable_cycles", 0)
         prof.setdefault("last_updated", None)
     return prof
+
+
+def reset_idle_correction(
+    domain_data: dict[str, Any] | None,
+    *,
+    reset_done: bool = True,
+    clear_target: bool = True,
+) -> None:
+    """Setzt den pro-Ventil-Zustand der Idle-Richtung (Idle-Korrektur) sauber zurück."""
+    if not isinstance(domain_data, dict):
+        return
+    domain_data["idle_correction_active"] = False
+    dev_states = domain_data.get("idle_correction_devices")
+    if reset_done:
+        domain_data["idle_correction_done"] = False
+        if isinstance(dev_states, dict):
+            dev_states.clear()
+        else:
+            domain_data["idle_correction_devices"] = {}
+    elif isinstance(dev_states, dict):
+        for v_state in dev_states.values():
+            if isinstance(v_state, dict):
+                v_state["active"] = False
+                v_state["step"] = 0
+                v_state["next_escalate_at"] = None
+    if clear_target:
+        domain_data["idle_correction_target"] = None
 
 
 def reset_opportunistic_kickstart(
@@ -1359,8 +1411,9 @@ def reset_opportunistic_kickstart(
     *,
     reset_done: bool = True,
     clear_target: bool = True,
+    reset_idle: bool = True,
 ) -> None:
-    """Setzt den pro-Ventil-Kickstart-Status sowie den Eskalations-Timer sauber zurück."""
+    """Setzt den pro-Ventil-Zustand der Idle-Korrektur (Heiz- und optional Idle-Richtung) sowie Timer sauber zurück."""
     if not isinstance(domain_data, dict):
         return
     clear_kickstart_timer(domain_data)
@@ -1380,6 +1433,8 @@ def reset_opportunistic_kickstart(
                 v_state["next_escalate_at"] = None
     if clear_target:
         domain_data["opportunistic_kickstart_target"] = None
+    if reset_idle:
+        reset_idle_correction(domain_data, reset_done=reset_done, clear_target=clear_target)
 
 
 def evaluate_window_debounce(
@@ -1600,474 +1655,6 @@ def get_resolved_outside_info(
                     pass
 
     return None, None
-
-
-def parse_datetime(dt_val: Any) -> datetime | None:
-    """Parst einen ISO-8601 Zeitstempel oder datetime-Objekt."""
-    if not dt_val:
-        return None
-    if isinstance(dt_val, datetime):
-        return dt_val
-    try:
-        dt_str = str(dt_val)
-        if dt_str.endswith("Z"):
-            dt_str = dt_str[:-1] + "+00:00"
-        return datetime.fromisoformat(dt_str)
-    except Exception:
-        return None
-
-
-def _get_shared_weather_forecast_stores(hass: Any) -> tuple[dict[str, tuple[float, list[dict]]] | None, dict[str, asyncio.Lock] | None]:
-    """Liefert den zentralen Vorhersage-Cache und per-Entität-Locks unter hass.data[DOMAIN]."""
-    hass_data = getattr(hass, "data", None) if hass else None
-    if not isinstance(hass_data, dict):
-        return None, None
-    domain_root = hass_data.setdefault(DOMAIN, {})
-    if not isinstance(domain_root, dict):
-        return None, None
-    cache = domain_root.setdefault("_shared_weather_forecast_cache", {})
-    locks = domain_root.setdefault("_shared_weather_forecast_locks", {})
-    if not isinstance(cache, dict) or not isinstance(locks, dict):
-        return None, None
-    return cache, locks
-
-
-def invalidate_weather_forecast_cache(hass: Any, weather_entity: str | None = None) -> None:
-    """Invalidiert den gemeinsamen Wettervorhersage-Cache (einzeln oder komplett)."""
-    hass_data = getattr(hass, "data", None) if hass else None
-    if not isinstance(hass_data, dict):
-        return
-    domain_root = hass_data.get(DOMAIN)
-    if not isinstance(domain_root, dict):
-        return
-    cache = domain_root.get("_shared_weather_forecast_cache")
-    if isinstance(cache, dict):
-        if weather_entity:
-            cache.pop(weather_entity, None)
-        else:
-            cache.clear()
-    if not weather_entity:
-        domain_root.pop("_shared_weather_forecast_cache", None)
-        domain_root.pop("_shared_weather_forecast_locks", None)
-
-
-async def async_get_hourly_forecast(
-    hass,
-    weather_entity: str | None,
-    *,
-    force_refresh: bool = False,
-    now_mono: float | None = None,
-) -> list[dict]:
-    """Ermittelt die stündliche Wettervorhersage (modern per weather.get_forecasts oder Attribut) mit zentralem Cache."""
-    if not hass or not weather_entity:
-        return []
-
-    # Schutz vor Warning in homeassistant.helpers.service / helpers/target.py:176:
-    # Service Call nur ausführen, wenn die Entität in Home Assistant registriert und verfügbar ist!
-    if hasattr(hass, "states"):
-        st = hass.states.get(weather_entity)
-        if not st or st.state in ("unavailable", "unknown", "None", None):
-            _LOGGER.debug(
-                "Wetter-Entität '%s' nicht verfügbar (Status: %s) - überspringe weather.get_forecasts",
-                weather_entity,
-                st.state if st else "None",
-            )
-            return []
-
-    cache, locks = _get_shared_weather_forecast_stores(hass)
-    cur_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
-
-    if cache is not None and not force_refresh:
-        cached_entry = cache.get(weather_entity)
-        if isinstance(cached_entry, tuple) and len(cached_entry) == 2:
-            cached_mono, cached_list = cached_entry
-            if (cur_mono - float(cached_mono)) < WEATHER_FORECAST_CACHE_SECONDS:
-                return list(cached_list)
-
-    async def _fetch_once() -> list[dict]:
-        forecast_items = []
-
-        # 1. Moderner Weg: weather.get_forecasts Service Call (Home Assistant 2023.12+)
-        try:
-            if hasattr(hass, "services") and hass.services.has_service("weather", "get_forecasts"):
-                res = await hass.services.async_call(
-                    "weather",
-                    "get_forecasts",
-                    {"entity_id": weather_entity, "type": "hourly"},
-                    blocking=True,
-                    return_response=True,
-                )
-                if isinstance(res, dict) and weather_entity in res:
-                    raw_fc = res[weather_entity].get("forecast")
-                    if isinstance(raw_fc, list):
-                        forecast_items = raw_fc
-        except Exception as e:
-            _LOGGER.debug("weather.get_forecasts Service Call fehlgeschlagen für %s: %s", weather_entity, e)
-
-        # 2. Abwärtskompatibler Fallback: Attribut 'forecast' des Wetter-States
-        if not forecast_items and hasattr(hass, "states"):
-            st = hass.states.get(weather_entity)
-            if st and isinstance(st.attributes.get("forecast"), list):
-                forecast_items = st.attributes.get("forecast", [])
-
-        parsed_forecast = []
-        for item in forecast_items:
-            if not isinstance(item, dict):
-                continue
-            dt = parse_datetime(item.get("datetime"))
-            temp = item.get("temperature")
-            if dt is not None and temp is not None:
-                try:
-                    parsed_forecast.append({
-                        "datetime": dt,
-                        "temperature": float(temp),
-                    })
-                except (ValueError, TypeError):
-                    continue
-
-        if cache is not None and parsed_forecast:
-            store_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
-            cache[weather_entity] = (store_mono, list(parsed_forecast))
-
-        return parsed_forecast
-
-    if locks is not None:
-        lock = locks.get(weather_entity)
-        if lock is None:
-            lock = asyncio.Lock()
-            locks[weather_entity] = lock
-        async with lock:
-            if cache is not None and not force_refresh:
-                check_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
-                cached_entry = cache.get(weather_entity)
-                if isinstance(cached_entry, tuple) and len(cached_entry) == 2:
-                    cached_mono, cached_list = cached_entry
-                    if (check_mono - float(cached_mono)) < WEATHER_FORECAST_CACHE_SECONDS:
-                        return list(cached_list)
-            return await _fetch_once()
-
-    return await _fetch_once()
-
-
-def get_forecast_temperature_for_window(
-    forecast_list: list[dict] | None,
-    window_start: datetime,
-    window_end: datetime,
-) -> float | None:
-    """Berechnet das arithmetische Mittel der prognostizierten Außentemperaturen im Vorheiz-Zeitfenster."""
-    if not forecast_list or window_start >= window_end:
-        return None
-
-    matching_temps = []
-    for item in forecast_list:
-        raw_dt = item.get("datetime")
-        temp = item.get("temperature")
-        if not raw_dt or temp is None:
-            continue
-
-        dt = parse_datetime(raw_dt) if isinstance(raw_dt, str) else raw_dt
-        if not isinstance(dt, datetime):
-            continue
-
-        if window_start.tzinfo and not dt.tzinfo:
-            dt = dt.replace(tzinfo=window_start.tzinfo)
-        elif not window_start.tzinfo and dt.tzinfo:
-            dt = dt.replace(tzinfo=None)
-
-        if window_start <= dt <= window_end:
-            matching_temps.append(float(temp))
-
-    if not matching_temps:
-        mid_time = window_start + (window_end - window_start) / 2
-        closest_diff = None
-        closest_temp = None
-        for item in forecast_list:
-            raw_dt = item.get("datetime")
-            temp = item.get("temperature")
-            if not raw_dt or temp is None:
-                continue
-            dt = parse_datetime(raw_dt) if isinstance(raw_dt, str) else raw_dt
-            if not isinstance(dt, datetime):
-                continue
-            if mid_time.tzinfo and not dt.tzinfo:
-                dt = dt.replace(tzinfo=mid_time.tzinfo)
-            elif not mid_time.tzinfo and dt.tzinfo:
-                dt = dt.replace(tzinfo=None)
-            diff = abs((dt - mid_time).total_seconds())
-            if diff <= 7200:
-                if closest_diff is None or diff < closest_diff:
-                    closest_diff = diff
-                    closest_temp = float(temp)
-        if closest_temp is not None:
-            return round(closest_temp, 2)
-        return None
-
-    return round(sum(matching_temps) / len(matching_temps), 2)
-
-
-# ---------------------------------------------------------------------------
-# Zentrale Matrix-, EMA- & Raten-Berechnungsfunktionen (Aufheizen & Abkühlen)
-# ---------------------------------------------------------------------------
-
-
-def normalize_temp_key(raw_temp: Any) -> str:
-    """Vereinheitlicht einen Außentemperatur-Schlüssel auf Ganzzahl-String (z. B. '5', '-2') oder 'default'."""
-    if raw_temp is None or str(raw_temp).strip().lower() in ("default", "none", ""):
-        return "default"
-    try:
-        return str(int(round(float(raw_temp))))
-    except (ValueError, TypeError):
-        return str(raw_temp).strip()
-
-
-def normalize_matrix(raw_matrix: dict | None) -> dict[str, float]:
-    """Normalisiert eine Außentemperatur-Matrix auf positive Float-Durchschnittswerte."""
-    if not isinstance(raw_matrix, dict):
-        return {}
-
-    normalized: dict[str, float] = {}
-    for key, val in raw_matrix.items():
-        k_str = str(key)
-        try:
-            if isinstance(val, (int, float)):
-                f_val = float(val)
-                if not math.isnan(f_val) and not math.isinf(f_val) and f_val > 0:
-                    normalized[k_str] = round(f_val, 3)
-            elif isinstance(val, list):
-                pos_vals = []
-                for x in val:
-                    fx = float(x)
-                    if not math.isnan(fx) and not math.isinf(fx) and fx > 0:
-                        pos_vals.append(fx)
-                if pos_vals:
-                    normalized[k_str] = round(sum(pos_vals) / len(pos_vals), 3)
-        except (ValueError, TypeError):
-            continue
-    return normalized
-
-
-def calculate_overall_average(
-    matrix: dict[str, float] | None,
-    fallback_rate: float = 1.0,
-    already_normalized: bool = False,
-) -> float:
-    """Bildet aus allen Werten einer Matrix den Gesamt-Durchschnitt."""
-    safe_fallback = safe_float(fallback_rate, 1.0)
-    norm = matrix if (already_normalized and isinstance(matrix, dict)) else normalize_matrix(matrix)
-    valid_vals = [v for v in norm.values() if isinstance(v, (int, float)) and v > 0]
-    if not valid_vals:
-        return round(safe_fallback, 3)
-    return round(sum(valid_vals) / len(valid_vals), 3)
-
-
-def update_matrix_with_rate(
-    matrix: dict | None,
-    outside_temp: float | None,
-    rate: float,
-    fallback_rate: float = 1.0,
-    max_adjustment_ratio: float = MAX_MATRIX_ADJUSTMENT_RATIO,
-) -> tuple[dict[str, float], float, float]:
-    """Ordnet einen gemessenen Ratenwert der Außentemperatur-Matrix zu (max. ±5% Korrektur)."""
-    norm_matrix = normalize_matrix(matrix)
-    safe_fallback = safe_float(fallback_rate, 1.0)
-
-    try:
-        rate_val = float(rate)
-    except (ValueError, TypeError):
-        rate_val = 0.0
-
-    if math.isnan(rate_val) or rate_val <= 0:
-        overall = calculate_overall_average(norm_matrix, safe_fallback, already_normalized=True)
-        return norm_matrix, 0.0, overall
-
-    bucket_key = normalize_temp_key(outside_temp)
-
-    if bucket_key in norm_matrix and norm_matrix[bucket_key] > 0:
-        old_avg = norm_matrix[bucket_key]
-        min_allowed = old_avg * (1.0 - max_adjustment_ratio)
-        max_allowed = old_avg * (1.0 + max_adjustment_ratio)
-        candidate_avg = (old_avg + rate_val) / 2.0
-
-        if rate_val >= max_allowed:
-            new_bucket_avg = round(max_allowed, 3)
-        elif rate_val <= min_allowed:
-            new_bucket_avg = round(min_allowed, 3)
-        else:
-            new_bucket_avg = round(max(min_allowed, min(max_allowed, candidate_avg)), 3)
-    else:
-        new_bucket_avg = round(rate_val, 3)
-
-    norm_matrix[bucket_key] = new_bucket_avg
-    overall_avg = calculate_overall_average(norm_matrix, safe_fallback, already_normalized=True)
-    return norm_matrix, new_bucket_avg, overall_avg
-
-
-def apply_ema(new_rate: float, current_ema: float | None, alpha: float = 0.35) -> float:
-    """Glättet einen Ratenwert mit exponentiellem gleitendem Durchschnitt (EMA)."""
-    if current_ema is None or current_ema <= 0:
-        return round(new_rate, 3)
-    smoothed = (alpha * new_rate) + ((1.0 - alpha) * current_ema)
-    return round(smoothed, 3)
-
-
-def get_effective_rate(
-    entry_data: dict,
-    outside_temp: float | None,
-    fallback_rate: float = 1.0,
-    learning_enabled: bool = True,
-    matrix_key: str = "averages",
-    avg_key: str = "average",
-) -> float:
-    """Ermittelt die geltende Rate (Matrix-Wert mit stetiger linearer Interpolation, Ausreißer-Dämpfung und festen Plausibilitätsgrenzen)."""
-    is_cooling = (matrix_key == "cooling_averages")
-    safe_fallback = safe_float(fallback_rate, 0.2 if is_cooling else 1.0)
-    if not learning_enabled:
-        return round(safe_fallback, 3)
-
-    raw_matrix = entry_data.get(matrix_key, {})
-    matrix = raw_matrix if isinstance(raw_matrix, dict) else {}
-
-    # Numerische Buckets für stetige Interpolation aufbereiten
-    numeric_buckets: dict[int, float] = {}
-    for k, v in matrix.items():
-        try:
-            if isinstance(v, (int, float)) and v > 0 and not math.isnan(v):
-                numeric_buckets[int(round(float(k)))] = float(v)
-        except (ValueError, TypeError):
-            continue
-
-    # Wenn die Matrix noch komplett leer ist (Kaltstart vor allererster Messung), Fallback nutzen
-    if not numeric_buckets and not matrix.get("default"):
-        return round(safe_fallback, 3)
-
-    # Globaler Referenzwert rein aus gelernten Daten berechnen (ohne Fallback-Verfälschung)
-    stored_avg = entry_data.get(avg_key)
-    if isinstance(stored_avg, (int, float)) and stored_avg > 0 and not math.isnan(stored_avg):
-        global_avg = float(stored_avg)
-    elif numeric_buckets:
-        global_avg = sum(numeric_buckets.values()) / float(len(numeric_buckets))
-    else:
-        computed_avg = calculate_overall_average(matrix, safe_fallback, already_normalized=True)
-        global_avg = computed_avg if computed_avg > 0 else safe_fallback
-
-    local_rate: float | None = None
-
-    if outside_temp is not None and numeric_buckets:
-        try:
-            t_out = float(outside_temp)
-            sorted_keys = sorted(numeric_buckets.keys())
-
-            if t_out <= sorted_keys[0]:
-                local_rate = numeric_buckets[sorted_keys[0]]
-            elif t_out >= sorted_keys[-1]:
-                local_rate = numeric_buckets[sorted_keys[-1]]
-            else:
-                # Stetige lineare Interpolation zwischen den zwei nächstliegenden Stützpunkten
-                k_low = max(k for k in sorted_keys if k <= t_out)
-                k_high = min(k for k in sorted_keys if k >= t_out)
-                if k_low == k_high:
-                    local_rate = numeric_buckets[k_low]
-                else:
-                    weight = (t_out - k_low) / float(k_high - k_low)
-                    local_rate = (1.0 - weight) * numeric_buckets[k_low] + weight * numeric_buckets[k_high]
-        except (ValueError, TypeError):
-            pass
-
-    # Falls Außentemperatur nicht zuordenbar, 'default' oder Gesamtmittelwert nutzen
-    if local_rate is None or local_rate <= 0:
-        default_val = matrix.get("default")
-        if isinstance(default_val, (int, float)) and default_val > 0:
-            local_rate = float(default_val)
-        else:
-            local_rate = global_avg
-
-    # Ausreißer-Schutz und Glättung:
-    # Weicht ein einzelner Bucket drastisch (>40%) nach unten vom Gesamt-Durchschnitt ab,
-    # wird er mit dem Gesamtschnitt stabilisiert
-    if global_avg > 0:
-        if not is_cooling:
-            if local_rate < 0.6 * global_avg:
-                local_rate = 0.5 * local_rate + 0.5 * global_avg
-            elif local_rate > 2.5 * global_avg:
-                local_rate = 0.6 * local_rate + 0.4 * global_avg
-        else:
-            if local_rate < 0.5 * global_avg:
-                local_rate = 0.5 * local_rate + 0.5 * global_avg
-            elif local_rate > 2.5 * global_avg:
-                local_rate = 0.6 * local_rate + 0.4 * global_avg
-
-    # Feste physikalische Plausibilitätsgrenzen (unabhängig von der Fallback-Rate)
-    if is_cooling:
-        min_floor = 0.02
-        max_cap = 1.50
-    else:
-        min_floor = 0.10
-        max_cap = 3.00
-
-    clamped_rate = max(min_floor, min(max_cap, local_rate))
-    return round(clamped_rate, 3)
-
-
-async def async_set_matrix_entry(
-    store: dict,
-    raw_temp: Any,
-    raw_rate: Any,
-    fallback_rate: float,
-    is_cooling: bool = False,
-) -> tuple[str, float, float]:
-    """Setzt oder aktualisiert einen Eintrag in der Aufheiz- oder Abkühl-Matrix inkl. Persistenz."""
-    temp_key = normalize_temp_key(raw_temp)
-    min_r, max_r, def_r = (0.01, 2.0, 0.2) if is_cooling else (0.05, 5.0, 1.0)
-    matrix_key = "cooling_averages" if is_cooling else "averages"
-    avg_key = "cooling_average" if is_cooling else "average"
-
-    clamped_rate = round(max(min_r, min(max_r, safe_float(raw_rate, def_r))), 3)
-    averages = dict(store.get(matrix_key, {}))
-    averages[temp_key] = clamped_rate
-    store[matrix_key] = averages
-
-    overall_avg = calculate_overall_average(averages, fallback_rate, already_normalized=True)
-    store[avg_key] = overall_avg
-
-    storage = store.get("storage")
-    if storage:
-        await storage.async_save_data({
-            matrix_key: averages,
-            avg_key: overall_avg,
-        })
-
-    return temp_key, clamped_rate, overall_avg
-
-
-async def async_delete_matrix_entry(
-    store: dict,
-    raw_temp: Any,
-    fallback_rate: float,
-    is_cooling: bool = False,
-) -> tuple[str, float | None]:
-    """Entfernt einen Eintrag aus der Aufheiz- oder Abkühl-Matrix inkl. Persistenz."""
-    temp_key = normalize_temp_key(raw_temp)
-    matrix_key = "cooling_averages" if is_cooling else "averages"
-    avg_key = "cooling_average" if is_cooling else "average"
-
-    averages = dict(store.get(matrix_key, {}))
-    if temp_key not in averages:
-        return temp_key, None
-
-    averages.pop(temp_key)
-    store[matrix_key] = averages
-
-    overall_avg = calculate_overall_average(averages, fallback_rate, already_normalized=True)
-    store[avg_key] = overall_avg
-
-    storage = store.get("storage")
-    if storage:
-        await storage.async_save_data({
-            matrix_key: averages,
-            avg_key: overall_avg,
-        })
-
-    return temp_key, overall_avg
 
 
 def get_target_hvac_mode(climate_state: Any) -> str:
@@ -2429,329 +2016,7 @@ def resolve_entry_entity_id(
     return f"{entity_domain}.{slug}_{loc_suffix}"
 
 
-_EXT_TEMP_MATCH_RE = re.compile(
-    r"(external.*temp|externe.*temp|ext.*temp|remote.*temp)",
-    re.IGNORECASE,
-)
-_EXT_TEMP_EXCLUDE_RE = re.compile(r"(calibrat|offset)", re.IGNORECASE)
 
-
-def get_sync_external_temp_config(config_entry: Any) -> tuple[bool, list[str]]:
-    """Liest Aktivierung und optionale manuelle Number-Entitäten für die externe Temperatur-Synchronisation."""
-    if not config_entry:
-        return DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV, []
-    options = getattr(config_entry, "options", None) or {}
-    data = getattr(config_entry, "data", None) or {}
-
-    raw_enabled = options.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV)
-    if raw_enabled is None:
-        raw_enabled = data.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV, DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV)
-    enabled = bool(raw_enabled)
-
-    raw_manual = options.get(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES)
-    if raw_manual is None:
-        raw_manual = data.get(CONF_EXTERNAL_TEMP_NUMBER_ENTITIES)
-
-    manual_list: list[str] = []
-    seen: set[str] = set()
-    if isinstance(raw_manual, (list, tuple, set)):
-        items = raw_manual
-    elif isinstance(raw_manual, str) and raw_manual.strip():
-        items = [p.strip() for p in raw_manual.split(",")]
-    else:
-        items = []
-    for item in items:
-        if isinstance(item, str):
-            ent_id = item.strip()
-            if ent_id and ent_id not in seen:
-                seen.add(ent_id)
-                manual_list.append(ent_id)
-
-    return enabled, manual_list
-
-
-def _score_external_temp_number_candidate(hass: Any, reg_entry: Any) -> int | None:
-    """Bewertet einen Entity-Registry-Eintrag als externe Temperatur-Number-Entität (höher = besser)."""
-    ent_id = str(getattr(reg_entry, "entity_id", "") or "").strip()
-    if not ent_id:
-        return None
-    domain = str(getattr(reg_entry, "domain", "") or "").strip().lower()
-    if not domain and "." in ent_id:
-        domain = ent_id.split(".", 1)[0].lower()
-    if domain != "number":
-        return None
-    if getattr(reg_entry, "disabled_by", None) is not None:
-        return None
-
-    tkey = str(getattr(reg_entry, "translation_key", "") or "")
-    orig_name = str(getattr(reg_entry, "original_name", "") or "")
-    custom_name = str(getattr(reg_entry, "name", "") or "")
-    friendly_name = ""
-    states_mgr = getattr(hass, "states", None) if hass else None
-    if states_mgr:
-        st_obj = states_mgr.get(ent_id)
-        if st_obj:
-            friendly_name = str((getattr(st_obj, "attributes", None) or {}).get("friendly_name") or "")
-
-    id_and_key = f"{ent_id} {tkey}"
-    full_text = f"{ent_id} {tkey} {orig_name} {custom_name} {friendly_name}"
-    if _EXT_TEMP_EXCLUDE_RE.search(id_and_key) or _EXT_TEMP_EXCLUDE_RE.search(orig_name):
-        return None
-    if not _EXT_TEMP_MATCH_RE.search(full_text):
-        return None
-
-    low_id = ent_id.lower()
-    low_key = tkey.lower()
-    if "external_temperature" in low_id or "external_temperature" in low_key:
-        return 100
-    if re.search(r"external.*temp|externe.*temp", id_and_key, re.IGNORECASE):
-        return 80
-    if re.search(r"external.*temp|externe.*temp", full_text, re.IGNORECASE):
-        return 60
-    return 40
-
-
-def _get_entry_domain_data_for_cache(hass: Any, config_entry: Any) -> dict[str, Any] | None:
-    if not hass or not config_entry:
-        return None
-    hass_data = getattr(hass, "data", None)
-    if not isinstance(hass_data, dict):
-        return None
-    domain_map = hass_data.get(DOMAIN)
-    if not isinstance(domain_map, dict):
-        return None
-    entry_id = getattr(config_entry, "entry_id", None)
-    if not isinstance(entry_id, str) or not entry_id:
-        return None
-    entry_data = domain_map.get(entry_id)
-    return entry_data if isinstance(entry_data, dict) else None
-
-
-def invalidate_external_temp_targets_cache(domain_data: dict[str, Any] | None) -> None:
-    """Invalidiert den Cache für aufgelöste externe Temperatur-Number-Ziele."""
-    if isinstance(domain_data, dict):
-        domain_data.pop("_ext_temp_targets_cache", None)
-
-
-def resolve_external_temp_number_targets(
-    hass: Any,
-    config_entry: Any,
-    climate_entities: list[str] | None = None,
-) -> list[dict[str, Any]]:
-    """Löst pro Thermostat die Ziel-Number-Entität auf (manuelle Überschreibung vor Auto-Erkennung)."""
-    enabled, manual_entities = get_sync_external_temp_config(config_entry)
-    if not enabled:
-        return []
-
-    climates = climate_entities if climate_entities is not None else get_climate_entities(config_entry)
-    entry_store = _get_entry_domain_data_for_cache(hass, config_entry)
-    cache_key = (tuple(climates), bool(enabled), tuple(manual_entities))
-    now_mono = time_mod.monotonic()
-    if entry_store is not None:
-        cached = entry_store.get("_ext_temp_targets_cache")
-        if isinstance(cached, tuple) and len(cached) == 3:
-            cached_ts, cached_key, cached_targets = cached
-            if (
-                cached_key == cache_key
-                and (now_mono - float(cached_ts)) < float(EXT_TEMP_TARGETS_CACHE_SECONDS)
-            ):
-                return [dict(t) for t in cached_targets]
-
-    ent_reg = None
-    if hass:
-        try:
-            from homeassistant.helpers import entity_registry as er
-
-            ent_reg = er.async_get(hass)
-        except Exception:
-            ent_reg = None
-
-    def _get_device_id(entity_id: str) -> str | None:
-        if not ent_reg or not entity_id:
-            return None
-        try:
-            if hasattr(ent_reg, "async_get"):
-                reg_e = ent_reg.async_get(entity_id)
-                if reg_e is not None:
-                    dev_id = getattr(reg_e, "device_id", None)
-                    if isinstance(dev_id, str) and dev_id:
-                        return dev_id
-        except Exception:
-            pass
-        return None
-
-    def _get_device_entries(device_id: str) -> list[Any]:
-        if not ent_reg or not device_id:
-            return []
-        try:
-            from homeassistant.helpers import entity_registry as er
-
-            if hasattr(er, "async_entries_for_device"):
-                res = er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=False)
-                if isinstance(res, (list, tuple, set)):
-                    return list(res)
-        except Exception:
-            pass
-        try:
-            entities_map = getattr(ent_reg, "entities", None)
-            if isinstance(entities_map, Mapping):
-                return [
-                    entry
-                    for entry in entities_map.values()
-                    if getattr(entry, "device_id", None) == device_id
-                ]
-        except Exception:
-            pass
-        return []
-
-    manual_by_device: dict[str, list[str]] = {}
-    unassigned_manual: list[str] = []
-    for m_id in manual_entities:
-        m_dev = _get_device_id(m_id)
-        if m_dev:
-            manual_by_device.setdefault(m_dev, []).append(m_id)
-        else:
-            unassigned_manual.append(m_id)
-
-    targets: list[dict[str, Any]] = []
-    seen_numbers: set[str] = set()
-    used_manual: set[str] = set()
-
-    def _add_target(number_id: str, lock_id: str, climate_id: str | None, source: str) -> None:
-        if not number_id or number_id in seen_numbers:
-            return
-        seen_numbers.add(number_id)
-        targets.append(
-            {
-                "number_entity": number_id,
-                "lock_id": lock_id,
-                "climate_entity": climate_id,
-                "source": source,
-            }
-        )
-
-    def _find_prefix_fallback(cl_id: str) -> str | None:
-        cl_obj = cl_id.split(".", 1)[1].strip().lower() if "." in cl_id else str(cl_id).strip().lower()
-        if not cl_obj:
-            return None
-        prefix = f"{cl_obj}_"
-        best_fb: tuple[int, str] | None = None
-        seen_cands: set[str] = set()
-
-        def _consider(reg_or_stub: Any) -> None:
-            nonlocal best_fb
-            cand_id = str(getattr(reg_or_stub, "entity_id", "") or "").strip()
-            if not cand_id or cand_id in seen_cands:
-                return
-            seen_cands.add(cand_id)
-            if not cand_id.lower().startswith("number."):
-                return
-            cand_obj = cand_id.split(".", 1)[1].lower()
-            if not cand_obj.startswith(prefix):
-                return
-            remainder = cand_obj[len(prefix):]
-            if not re.match(r"^(external|externe|ext|remote)", remainder, re.IGNORECASE):
-                return
-            score = _score_external_temp_number_candidate(hass, reg_or_stub)
-            if score is None:
-                return
-            if best_fb is None or score > best_fb[0]:
-                best_fb = (score, cand_id)
-
-        if ent_reg is not None:
-            try:
-                entities_map = getattr(ent_reg, "entities", None)
-                if isinstance(entities_map, Mapping):
-                    for reg_entry in entities_map.values():
-                        _consider(reg_entry)
-            except Exception:
-                pass
-
-        states_mgr = getattr(hass, "states", None) if hass else None
-        if states_mgr is not None and hasattr(states_mgr, "async_all"):
-            try:
-                from types import SimpleNamespace
-
-                all_nums = states_mgr.async_all("number")
-                if isinstance(all_nums, (list, tuple, set)):
-                    for st_obj in all_nums:
-                        st_eid = str(getattr(st_obj, "entity_id", "") or "").strip()
-                        if not st_eid or st_eid in seen_cands:
-                            continue
-                        _consider(
-                            SimpleNamespace(
-                                entity_id=st_eid,
-                                domain="number",
-                                disabled_by=None,
-                                translation_key="",
-                                original_name="",
-                                name=None,
-                            )
-                        )
-            except Exception:
-                pass
-
-        return best_fb[1] if best_fb is not None else None
-
-    for cl_id in climates:
-        cl_dev = _get_device_id(cl_id)
-        dev_manuals = manual_by_device.get(cl_dev, []) if cl_dev else []
-        if dev_manuals:
-            for m_id in dev_manuals:
-                _add_target(m_id, cl_id, cl_id, "manual")
-                used_manual.add(m_id)
-            continue
-
-        # Bei genau einem Thermostat im Raum und explizit ohne Device-Zuordnung hinterlegten Entitäten
-        # werden diese diesem Thermostat zugeordnet (überschreibt Auto-Erkennung).
-        if len(climates) == 1 and manual_entities:
-            for m_id in manual_entities:
-                _add_target(m_id, cl_id, cl_id, "manual")
-                used_manual.add(m_id)
-            continue
-
-        # Auto-Erkennung auf demselben Gerät wie das physische Thermostat
-        best_candidate: tuple[int, str] | None = None
-        if cl_dev:
-            for reg_entry in _get_device_entries(cl_dev):
-                score = _score_external_temp_number_candidate(hass, reg_entry)
-                if score is None:
-                    continue
-                cand_id = str(getattr(reg_entry, "entity_id", "") or "").strip()
-                if not cand_id:
-                    continue
-                if best_candidate is None or score > best_candidate[0]:
-                    best_candidate = (score, cand_id)
-        if best_candidate is not None:
-            _add_target(best_candidate[1], cl_id, cl_id, "auto")
-        else:
-            fb_id = _find_prefix_fallback(cl_id)
-            if fb_id:
-                _add_target(fb_id, cl_id, cl_id, "auto")
-
-    # Weitere manuell angegebene Entitäten (z. B. anderer Gerätetreiber oder Mehr-TRV ohne Device-Link)
-    dev_to_climate: dict[str, str] = {}
-    for cl_id in climates:
-        cl_dev = _get_device_id(cl_id)
-        if cl_dev and cl_dev not in dev_to_climate:
-            dev_to_climate[cl_dev] = cl_id
-
-    for m_id in manual_entities:
-        if m_id in used_manual:
-            continue
-        m_dev = _get_device_id(m_id)
-        matched_cl = dev_to_climate.get(m_dev) if m_dev else (climates[0] if len(climates) == 1 else None)
-        lock_key = matched_cl or f"number:{m_id}"
-        _add_target(m_id, lock_key, matched_cl, "manual")
-
-    if entry_store is not None and targets:
-        entry_store["_ext_temp_targets_cache"] = (
-            now_mono,
-            cache_key,
-            [dict(t) for t in targets],
-        )
-
-    return targets
 
 
 

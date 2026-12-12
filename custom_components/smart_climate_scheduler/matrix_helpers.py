@@ -1,0 +1,277 @@
+"""Thermal rate matrix, EMA, and numeric parsing helpers for Smart Climate Scheduler."""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+MAX_MATRIX_ADJUSTMENT_RATIO = 0.15  # Maximal ±15% Korrektur pro Lernschritt
+
+
+def safe_float(
+    val: Any,
+    default: float = 1.0,
+    allow_zero_or_negative: bool = False,
+) -> float:
+    """Sicheres Parsen von Float-Werten mit Schutz vor None, Leerstrings, NaN und Inf."""
+    if val is None or val == "":
+        return default
+    try:
+        f = float(val)
+        if math.isnan(f) or math.isinf(f):
+            return default
+        if not allow_zero_or_negative and f <= 0:
+            return default
+        return round(f, 3)
+    except (ValueError, TypeError):
+        return default
+
+
+def normalize_temp_key(raw_temp: Any) -> str:
+    """Vereinheitlicht einen Außentemperatur-Schlüssel auf Ganzzahl-String (z. B. '5', '-2') oder 'default'."""
+    if raw_temp is None or str(raw_temp).strip().lower() in ("default", "none", ""):
+        return "default"
+    try:
+        return str(int(round(float(raw_temp))))
+    except (ValueError, TypeError):
+        return str(raw_temp).strip()
+
+
+def normalize_matrix(raw_matrix: dict | None) -> dict[str, float]:
+    """Normalisiert eine Außentemperatur-Matrix auf positive Float-Durchschnittswerte."""
+    if not isinstance(raw_matrix, dict):
+        return {}
+
+    normalized: dict[str, float] = {}
+    for key, val in raw_matrix.items():
+        k_str = str(key)
+        try:
+            if isinstance(val, (int, float)):
+                f_val = float(val)
+                if not math.isnan(f_val) and not math.isinf(f_val) and f_val > 0:
+                    normalized[k_str] = round(f_val, 3)
+            elif isinstance(val, list):
+                pos_vals = []
+                for x in val:
+                    fx = float(x)
+                    if not math.isnan(fx) and not math.isinf(fx) and fx > 0:
+                        pos_vals.append(fx)
+                if pos_vals:
+                    normalized[k_str] = round(sum(pos_vals) / len(pos_vals), 3)
+        except (ValueError, TypeError):
+            continue
+    return normalized
+
+
+def calculate_overall_average(
+    matrix: dict[str, float] | None,
+    fallback_rate: float = 1.0,
+    already_normalized: bool = False,
+) -> float:
+    """Bildet aus allen Werten einer Matrix den Gesamt-Durchschnitt."""
+    safe_fallback = safe_float(fallback_rate, 1.0)
+    norm = matrix if (already_normalized and isinstance(matrix, dict)) else normalize_matrix(matrix)
+    valid_vals = [v for v in norm.values() if isinstance(v, (int, float)) and v > 0]
+    if not valid_vals:
+        return round(safe_fallback, 3)
+    return round(sum(valid_vals) / len(valid_vals), 3)
+
+
+def update_matrix_with_rate(
+    matrix: dict | None,
+    outside_temp: float | None,
+    rate: float,
+    fallback_rate: float = 1.0,
+    max_adjustment_ratio: float = MAX_MATRIX_ADJUSTMENT_RATIO,
+) -> tuple[dict[str, float], float, float]:
+    """Ordnet einen gemessenen Ratenwert der Außentemperatur-Matrix zu (max. ±15% Korrektur)."""
+    norm_matrix = normalize_matrix(matrix)
+    safe_fallback = safe_float(fallback_rate, 1.0)
+
+    try:
+        rate_val = float(rate)
+    except (ValueError, TypeError):
+        rate_val = 0.0
+
+    if math.isnan(rate_val) or rate_val <= 0:
+        overall = calculate_overall_average(norm_matrix, safe_fallback, already_normalized=True)
+        return norm_matrix, 0.0, overall
+
+    bucket_key = normalize_temp_key(outside_temp)
+
+    if bucket_key in norm_matrix and norm_matrix[bucket_key] > 0:
+        old_avg = norm_matrix[bucket_key]
+        min_allowed = old_avg * (1.0 - max_adjustment_ratio)
+        max_allowed = old_avg * (1.0 + max_adjustment_ratio)
+        candidate_avg = (old_avg + rate_val) / 2.0
+
+        if rate_val >= max_allowed:
+            new_bucket_avg = round(max_allowed, 3)
+        elif rate_val <= min_allowed:
+            new_bucket_avg = round(min_allowed, 3)
+        else:
+            new_bucket_avg = round(max(min_allowed, min(max_allowed, candidate_avg)), 3)
+    else:
+        new_bucket_avg = round(rate_val, 3)
+
+    norm_matrix[bucket_key] = new_bucket_avg
+    overall_avg = calculate_overall_average(norm_matrix, safe_fallback, already_normalized=True)
+    return norm_matrix, new_bucket_avg, overall_avg
+
+
+def apply_ema(new_rate: float, current_ema: float | None, alpha: float = 0.35) -> float:
+    """Glättet einen Ratenwert mit exponentiellem gleitendem Durchschnitt (EMA)."""
+    if current_ema is None or current_ema <= 0:
+        return round(new_rate, 3)
+    smoothed = (alpha * new_rate) + ((1.0 - alpha) * current_ema)
+    return round(smoothed, 3)
+
+
+def get_effective_rate(
+    entry_data: dict,
+    outside_temp: float | None,
+    fallback_rate: float = 1.0,
+    learning_enabled: bool = True,
+    matrix_key: str = "averages",
+    avg_key: str = "average",
+) -> float:
+    """Ermittelt die geltende Rate (Matrix-Wert mit stetiger linearer Interpolation, Ausreißer-Dämpfung und festen Plausibilitätsgrenzen)."""
+    is_cooling = (matrix_key == "cooling_averages")
+    safe_fallback = safe_float(fallback_rate, 0.2 if is_cooling else 1.0)
+    if not learning_enabled:
+        return round(safe_fallback, 3)
+
+    raw_matrix = entry_data.get(matrix_key, {})
+    matrix = raw_matrix if isinstance(raw_matrix, dict) else {}
+
+    numeric_buckets: dict[int, float] = {}
+    for k, v in matrix.items():
+        try:
+            if isinstance(v, (int, float)) and v > 0 and not math.isnan(v):
+                numeric_buckets[int(round(float(k)))] = float(v)
+        except (ValueError, TypeError):
+            continue
+
+    if not numeric_buckets and not matrix.get("default"):
+        return round(safe_fallback, 3)
+
+    stored_avg = entry_data.get(avg_key)
+    if isinstance(stored_avg, (int, float)) and stored_avg > 0 and not math.isnan(stored_avg):
+        global_avg = float(stored_avg)
+    elif numeric_buckets:
+        global_avg = sum(numeric_buckets.values()) / float(len(numeric_buckets))
+    else:
+        computed_avg = calculate_overall_average(matrix, safe_fallback, already_normalized=True)
+        global_avg = computed_avg if computed_avg > 0 else safe_fallback
+
+    local_rate: float | None = None
+
+    if outside_temp is not None and numeric_buckets:
+        try:
+            t_out = float(outside_temp)
+            sorted_keys = sorted(numeric_buckets.keys())
+
+            if t_out <= sorted_keys[0]:
+                local_rate = numeric_buckets[sorted_keys[0]]
+            elif t_out >= sorted_keys[-1]:
+                local_rate = numeric_buckets[sorted_keys[-1]]
+            else:
+                k_low = max(k for k in sorted_keys if k <= t_out)
+                k_high = min(k for k in sorted_keys if k >= t_out)
+                if k_low == k_high:
+                    local_rate = numeric_buckets[k_low]
+                else:
+                    weight = (t_out - k_low) / float(k_high - k_low)
+                    local_rate = (1.0 - weight) * numeric_buckets[k_low] + weight * numeric_buckets[k_high]
+        except (ValueError, TypeError):
+            pass
+
+    if local_rate is None or local_rate <= 0:
+        default_val = matrix.get("default")
+        if isinstance(default_val, (int, float)) and default_val > 0:
+            local_rate = float(default_val)
+        else:
+            local_rate = global_avg
+
+    if global_avg > 0:
+        if not is_cooling:
+            if local_rate < 0.6 * global_avg:
+                local_rate = 0.5 * local_rate + 0.5 * global_avg
+            elif local_rate > 2.5 * global_avg:
+                local_rate = 0.6 * local_rate + 0.4 * global_avg
+        else:
+            if local_rate < 0.5 * global_avg:
+                local_rate = 0.5 * local_rate + 0.5 * global_avg
+            elif local_rate > 2.5 * global_avg:
+                local_rate = 0.6 * local_rate + 0.4 * global_avg
+
+    if is_cooling:
+        min_floor = 0.02
+        max_cap = 1.50
+    else:
+        min_floor = 0.10
+        max_cap = 3.00
+
+    clamped_rate = max(min_floor, min(max_cap, local_rate))
+    return round(clamped_rate, 3)
+
+
+async def async_set_matrix_entry(
+    store: dict,
+    raw_temp: Any,
+    raw_rate: Any,
+    fallback_rate: float,
+    is_cooling: bool = False,
+) -> tuple[str, float, float]:
+    """Setzt oder aktualisiert einen Eintrag in der Aufheiz- oder Abkühl-Matrix inkl. Persistenz."""
+    temp_key = normalize_temp_key(raw_temp)
+    min_r, max_r, def_r = (0.01, 2.0, 0.2) if is_cooling else (0.05, 5.0, 1.0)
+    matrix_key = "cooling_averages" if is_cooling else "averages"
+    avg_key = "cooling_average" if is_cooling else "average"
+
+    clamped_rate = round(max(min_r, min(max_r, safe_float(raw_rate, def_r))), 3)
+    averages = dict(store.get(matrix_key, {}))
+    averages[temp_key] = clamped_rate
+    store[matrix_key] = averages
+
+    overall_avg = calculate_overall_average(averages, fallback_rate, already_normalized=True)
+    store[avg_key] = overall_avg
+
+    storage = store.get("storage")
+    if storage:
+        await storage.async_save_data({
+            matrix_key: averages,
+            avg_key: overall_avg,
+        })
+
+    return temp_key, clamped_rate, overall_avg
+
+
+async def async_delete_matrix_entry(
+    store: dict,
+    raw_temp: Any,
+    fallback_rate: float,
+    is_cooling: bool = False,
+) -> tuple[str, float | None]:
+    """Entfernt einen Eintrag aus der Aufheiz- oder Abkühl-Matrix inkl. Persistenz."""
+    temp_key = normalize_temp_key(raw_temp)
+    matrix_key = "cooling_averages" if is_cooling else "averages"
+    avg_key = "cooling_average" if is_cooling else "average"
+
+    averages = dict(store.get(matrix_key, {}))
+    if temp_key not in averages:
+        return temp_key, None
+
+    averages.pop(temp_key)
+    store[matrix_key] = averages
+
+    overall_avg = calculate_overall_average(averages, fallback_rate, already_normalized=True)
+    store[avg_key] = overall_avg
+
+    storage = store.get("storage")
+    if storage:
+        await storage.async_save_data({
+            matrix_key: averages,
+            avg_key: overall_avg,
+        })
+
+    return temp_key, overall_avg

@@ -40,7 +40,7 @@
           "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
           "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
-          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
+          "kickstart_boost": "Offset inicial de corrección Idle para válvulas (K, 0 = usar histéresis con ajuste automático)"
         }
       },
       "presence": {
@@ -119,7 +119,7 @@
           "fallback_cooling_rate": "Tasa de enfriamiento por defecto (K/h)",
           "fallback_tolerance": "Histéresis / Tolerancia de reactivación (K)",
           "opportunistic_heating": "Activar calefacción oportunista (Calentar mientras actual < consigna si caldera activa)",
-          "kickstart_boost": "Impulso inicial de arranque para válvulas (K, 0 = usar histéresis con escalado automático)"
+          "kickstart_boost": "Offset inicial de corrección Idle para válvulas (K, 0 = usar histéresis con ajuste automático)"
         }
       },
       "settings_presence": {
@@ -420,8 +420,8 @@
       }
     },
     "reset_kickstart_learning": {
-      "name": "Restablecer aprendizaje Kickstart de TRV",
-      "description": "Restablece los offsets de apertura y mantenimiento Kickstart aprendidos por válvula para la estancia seleccionada.",
+      "name": "Restablecer aprendizaje de corrección Idle TRV",
+      "description": "Restablece los offsets de corrección Idle aprendidos por válvula (direcciones de calefacción e Idle) para la estancia seleccionada.",
       "fields": {
         "device_id": {
           "name": "Dispositivo",
