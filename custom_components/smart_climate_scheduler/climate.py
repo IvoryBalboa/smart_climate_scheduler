@@ -40,7 +40,7 @@ from .helpers import (
     get_profiles_and_active,
     get_target_hvac_mode,
     register_entry_entities,
-    reset_opportunistic_kickstart,
+    reset_idle_correction,
     resolve_preset_key,
     write_entity_state_if_changed,
 )
@@ -158,7 +158,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         domain_data["climate_mode"] = climate_mode
         if climate_mode == "off":
             domain_data["_two_point_heating_cycle"] = False
-            reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=True)
+            reset_idle_correction(domain_data, reset_done=True, clear_target=True)
         else:
             domain_data["is_setting_preset"] = False
             domain_data["is_setting_hvac"] = False
@@ -485,7 +485,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             self._apply_room_mode_state("heat", False)
             cur_t = self.native_current_temperature
             domain_data["_two_point_heating_cycle"] = bool(cur_t is None or cur_t < manual_temp)
-            reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=False)
+            reset_idle_correction(domain_data, reset_done=True, clear_target=False)
             await self._async_persist_storage(
                 {
                     "automation_enabled": False,

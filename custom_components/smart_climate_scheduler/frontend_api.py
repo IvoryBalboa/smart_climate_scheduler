@@ -36,7 +36,7 @@ from .helpers import (
     get_window_sensors,
     normalize_custom_presets,
     parse_time,
-    reset_opportunistic_kickstart,
+    reset_idle_correction,
     resolve_entry_entity_id,
     resolve_preset_key,
     safe_float as _safe_float,
@@ -246,24 +246,24 @@ def _build_schedule_payload(
             if attrs.get("temperature") is not None
             else None
         )
-        kickstart_profiles = (
-            domain_data.get("kickstart_trv_profiles", {})
+        ic_profiles = (
+            domain_data.get("idle_correction_trv_profiles", {})
             if isinstance(domain_data, dict)
             else {}
         )
-        kickstart_devices = (
-            domain_data.get("opportunistic_kickstart_devices", {})
+        ic_heating_devices = (
+            domain_data.get("idle_correction_heating_devices", {})
             if isinstance(domain_data, dict)
             else {}
         )
-        idle_correction_devices = (
+        ic_idle_devices = (
             domain_data.get("idle_correction_devices", {})
             if isinstance(domain_data, dict)
             else {}
         )
-        k_prof = kickstart_profiles.get(cl_id) if isinstance(kickstart_profiles, dict) else None
-        k_dev = kickstart_devices.get(cl_id) if isinstance(kickstart_devices, dict) else None
-        i_dev = idle_correction_devices.get(cl_id) if isinstance(idle_correction_devices, dict) else None
+        ic_prof = ic_profiles.get(cl_id) if isinstance(ic_profiles, dict) else None
+        h_dev = ic_heating_devices.get(cl_id) if isinstance(ic_heating_devices, dict) else None
+        i_dev = ic_idle_devices.get(cl_id) if isinstance(ic_idle_devices, dict) else None
         thermostat_states.append(
             {
                 "entity_id": cl_id,
@@ -272,14 +272,14 @@ def _build_schedule_payload(
                 "current_temperature": cur_t,
                 "target_temperature": tgt_t,
                 "available": available,
-                "kickstart_open_offset": float(k_prof.get("open_offset", 0.0)) if isinstance(k_prof, dict) else 0.0,
-                "kickstart_hold_offset": float(k_prof.get("hold_offset", 0.0)) if isinstance(k_prof, dict) else 0.0,
-                "kickstart_stable_cycles": int(k_prof.get("stable_cycles", 0)) if isinstance(k_prof, dict) else 0,
-                "kickstart_phase": str(k_dev.get("phase", "idle")) if isinstance(k_dev, dict) else "idle",
-                "kickstart_active_offset": float(k_dev.get("current_offset", 0.0)) if isinstance(k_dev, dict) else 0.0,
-                "idle_correction_close_offset": float(k_prof.get("close_offset", 0.0)) if isinstance(k_prof, dict) else 0.0,
-                "idle_correction_close_hold_offset": float(k_prof.get("close_hold_offset", 0.0)) if isinstance(k_prof, dict) else 0.0,
-                "idle_correction_close_stable_cycles": int(k_prof.get("close_stable_cycles", 0)) if isinstance(k_prof, dict) else 0,
+                "idle_correction_open_offset": float(ic_prof.get("open_offset", 0.0)) if isinstance(ic_prof, dict) else 0.0,
+                "idle_correction_hold_offset": float(ic_prof.get("hold_offset", 0.0)) if isinstance(ic_prof, dict) else 0.0,
+                "idle_correction_stable_cycles": int(ic_prof.get("stable_cycles", 0)) if isinstance(ic_prof, dict) else 0,
+                "idle_correction_heating_phase": str(h_dev.get("phase", "idle")) if isinstance(h_dev, dict) else "idle",
+                "idle_correction_heating_active_offset": float(h_dev.get("current_offset", 0.0)) if isinstance(h_dev, dict) else 0.0,
+                "idle_correction_close_offset": float(ic_prof.get("close_offset", 0.0)) if isinstance(ic_prof, dict) else 0.0,
+                "idle_correction_close_hold_offset": float(ic_prof.get("close_hold_offset", 0.0)) if isinstance(ic_prof, dict) else 0.0,
+                "idle_correction_close_stable_cycles": int(ic_prof.get("close_stable_cycles", 0)) if isinstance(ic_prof, dict) else 0,
                 "idle_correction_phase": str(i_dev.get("phase", "idle")) if isinstance(i_dev, dict) else "idle",
                 "idle_correction_active_offset": float(i_dev.get("current_offset", 0.0)) if isinstance(i_dev, dict) else 0.0,
             }
@@ -689,7 +689,7 @@ async def _async_apply_mode_for_entry(
             domain_data["is_setting_hvac"] = False
         if mode_str == "off":
             domain_data["_two_point_heating_cycle"] = False
-            reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=True)
+            reset_idle_correction(domain_data, reset_done=True, clear_target=True)
 
         storage = domain_data.get("storage")
         if storage and hasattr(storage, "async_save_data"):

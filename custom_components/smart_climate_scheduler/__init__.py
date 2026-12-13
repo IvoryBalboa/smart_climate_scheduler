@@ -25,10 +25,10 @@ from .helpers import (
     get_profiles_and_active,
     invalidate_external_temp_targets_cache,
     invalidate_weather_forecast_cache,
-    normalize_kickstart_trv_profiles,
+    normalize_idle_correction_trv_profiles,
     normalize_matrix,
     parse_time,
-    reset_opportunistic_kickstart,
+    reset_idle_correction,
     safe_float as _safe_float,
     unregister_entry_entities,
 )
@@ -192,17 +192,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "preheat_latched": bool(restored_preheat.get("preheat_latched", False)) if restored_preheat else False,
         "preheat_target_reached": bool(restored_preheat.get("preheat_target_reached", False)) if restored_preheat else False,
         "_saved_preheat_state": restored_preheat,
-        "opportunistic_kickstart": False,
-        "opportunistic_kickstart_done": False,
-        "opportunistic_kickstart_target": None,
-        "opportunistic_kickstart_devices": {},
-        "opportunistic_kickstart_timer_handle": None,
+        "idle_correction_heating": False,
+        "idle_correction_heating_done": False,
+        "idle_correction_heating_target": None,
+        "idle_correction_heating_devices": {},
+        "idle_correction_timer_handle": None,
         "idle_correction_active": False,
         "idle_correction_done": False,
         "idle_correction_target": None,
         "idle_correction_devices": {},
-        "kickstart_trv_profiles": normalize_kickstart_trv_profiles(
-            stored_data.get("kickstart_trv_profiles")
+        "idle_correction_trv_profiles": normalize_idle_correction_trv_profiles(
+            stored_data.get("idle_correction_trv_profiles")
+            if stored_data.get("idle_correction_trv_profiles") is not None
+            else stored_data.get("kickstart_trv_profiles")
         ),
         "anomaly_state": {},
         "_defer_registry_sync": True,
@@ -509,7 +511,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.info("Aufheizraten für Smart Climate Scheduler (%s) erfolgreich zurückgesetzt.", eid)
             await _async_update_sensors(hass, eid)
 
-    async def handle_reset_kickstart_learning(call: ServiceCall) -> None:
+    async def handle_reset_idle_correction_learning(call: ServiceCall) -> None:
         """Service zum Zurücksetzen der gelernten Pro-TRV-Offsets der Idle-Korrektur."""
         entry_ids = _resolve_entry_ids(call)
 
@@ -518,14 +520,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if not store:
                 continue
 
-            store["kickstart_trv_profiles"] = {}
-            reset_opportunistic_kickstart(store, reset_done=True, clear_target=True)
+            store["idle_correction_trv_profiles"] = {}
+            reset_idle_correction(store, reset_done=True, clear_target=True)
             reset_trv_dispatch_state(store)
             clear_trv_retry_timer(store)
 
             storage = store.get("storage")
             if storage and hasattr(storage, "async_save_data"):
-                await storage.async_save_data({"kickstart_trv_profiles": {}})
+                await storage.async_save_data({"idle_correction_trv_profiles": {}})
 
             _LOGGER.info("Gelernte TRV-Idle-Korrektur-Offsets (%s) erfolgreich zurückgesetzt.", eid)
             await _async_update_sensors(hass, eid)
@@ -677,8 +679,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_register(DOMAIN, "set_schedule_profile", handle_set_schedule_profile)
     if not hass.services.has_service(DOMAIN, "reset_heating_rates"):
         hass.services.async_register(DOMAIN, "reset_heating_rates", handle_reset_heating_rates)
-    if not hass.services.has_service(DOMAIN, "reset_kickstart_learning"):
-        hass.services.async_register(DOMAIN, "reset_kickstart_learning", handle_reset_kickstart_learning)
+    if not hass.services.has_service(DOMAIN, "reset_idle_correction_learning"):
+        hass.services.async_register(
+            DOMAIN, "reset_idle_correction_learning", handle_reset_idle_correction_learning
+        )
     if not hass.services.has_service(DOMAIN, "set_manual_heating_rate"):
         hass.services.async_register(DOMAIN, "set_manual_heating_rate", handle_set_manual_heating_rate)
     if not hass.services.has_service(DOMAIN, "set_matrix_heating_rate"):
@@ -766,7 +770,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.services.async_remove(DOMAIN, "remove_override")
             hass.services.async_remove(DOMAIN, "set_schedule_profile")
             hass.services.async_remove(DOMAIN, "reset_heating_rates")
-            hass.services.async_remove(DOMAIN, "reset_kickstart_learning")
+            hass.services.async_remove(DOMAIN, "reset_idle_correction_learning")
             hass.services.async_remove(DOMAIN, "set_manual_heating_rate")
             hass.services.async_remove(DOMAIN, "set_matrix_heating_rate")
             hass.services.async_remove(DOMAIN, "delete_matrix_heating_rate")

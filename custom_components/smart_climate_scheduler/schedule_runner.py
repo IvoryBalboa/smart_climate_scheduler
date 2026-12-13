@@ -1,4 +1,4 @@
-"""Schedule application, TRV climate control, window pause, and kickstart state machine."""
+"""Schedule application, TRV climate control, window pause, and idle correction state machine."""
 from __future__ import annotations
 
 import asyncio
@@ -12,35 +12,34 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CONF_CLIMATE_ENTITY,
     CONF_HEATING_ACTIVE_SENSOR,
-    CONF_KICKSTART_BOOST,
-    DEFAULT_KICKSTART_BOOST,
     DOMAIN,
-    KICKSTART_DOWNWARD_PROBE_CYCLES,
-    KICKSTART_ESCALATION_SECONDS,
-    KICKSTART_HOLD_OBSERVE_SECONDS,
-    KICKSTART_MAX_BOOST,
-    KICKSTART_SETTLE_SECONDS,
-    KICKSTART_STEP_INCREMENT,
+    IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES,
+    IDLE_CORRECTION_ESCALATION_SECONDS,
+    IDLE_CORRECTION_HOLD_OBSERVE_SECONDS,
+    IDLE_CORRECTION_MAX_BOOST,
+    IDLE_CORRECTION_SETTLE_SECONDS,
+    IDLE_CORRECTION_STEP_INCREMENT,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
 )
 from .evaluation import invalidate_eval_cache
 from .helpers import (
     can_schedule_background_task,
-    clear_kickstart_timer,
+    clear_idle_correction_timer,
     clear_window_debounce_timer,
     compute_room_desired_heating_state,
     evaluate_window_debounce,
     get_climate_entities,
+    get_idle_correction_boost,
     get_raw_window_open,
     get_target_hvac_mode,
-    get_trv_kickstart_profile,
+    get_trv_idle_correction_profile,
     get_window_delays,
     is_hass_starting,
     is_in_startup_grace,
-    normalize_kickstart_trv_profiles,
+    normalize_idle_correction_trv_profiles,
     reset_idle_correction,
-    reset_opportunistic_kickstart,
+    reset_idle_correction_direction,
     safe_float as _safe_float,
 )
 from .trv_dispatch import (
@@ -80,11 +79,11 @@ async def async_apply_schedule_to_climate(
     event: Any = None,
     *,
     schedule_window_fn: Any = None,
-    schedule_kickstart_fn: Any = None,
+    schedule_idle_correction_fn: Any = None,
     schedule_retry_fn: Any = None,
     schedule_ext_temp_fn: Any = None,
 ) -> None:
-    """Universelle Direkttemperatur-Steuerung, Gruppensteuerung, Fenster-Entprellung, Hysterese & Kickstarter."""
+    """Universelle Direkttemperatur-Steuerung, Gruppensteuerung, Fenster-Entprellung, Hysterese & Idle-Korrektur."""
     from . import sensor as _sensor_mod
 
     if not hass or not config_entry:
@@ -111,7 +110,7 @@ async def async_apply_schedule_to_climate(
             event=event,
             entry_name=entry_name,
             schedule_window_fn=schedule_window_fn,
-            schedule_kickstart_fn=schedule_kickstart_fn,
+            schedule_idle_correction_fn=schedule_idle_correction_fn,
             schedule_retry_fn=schedule_retry_fn,
         )
     finally:
@@ -139,10 +138,10 @@ async def _async_apply_schedule_climate_actions(
     event: Any = None,
     entry_name: str = "",
     schedule_window_fn: Any = None,
-    schedule_kickstart_fn: Any = None,
+    schedule_idle_correction_fn: Any = None,
     schedule_retry_fn: Any = None,
 ) -> None:
-    """Führt Thermostat-Modus-, Sollwert-, Fenster- und Kickstarter-Steuerung aus."""
+    """Führt Thermostat-Modus-, Sollwert-, Fenster- und Idle-Korrektur-Steuerung aus."""
     from . import sensor as _sensor_mod
 
     is_auto = bool(domain_data.get("automation_enabled", False))
@@ -153,7 +152,7 @@ async def _async_apply_schedule_climate_actions(
 
     if not is_auto and not is_manual_heat:
         domain_data["_two_point_heating_cycle"] = False
-        reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=True)
+        reset_idle_correction(domain_data, reset_done=True, clear_target=True)
         clear_window_debounce_timer(domain_data)
         return
 
@@ -250,15 +249,15 @@ async def _async_apply_schedule_climate_actions(
     domain_data["_two_point_heating_cycle"] = bool(state_snap["heating_cycle"])
 
     if effective_win_open and win_pause_enabled:
-        dev_states_pre = domain_data.get("opportunistic_kickstart_devices")
-        was_kickstart = bool(
-            domain_data.get("opportunistic_kickstart", False)
+        dev_states_pre = domain_data.get("idle_correction_heating_devices")
+        was_heating_corr = bool(
+            domain_data.get("idle_correction_heating", False)
             or (
                 isinstance(dev_states_pre, dict)
                 and any(isinstance(v, dict) and v.get("active") for v in dev_states_pre.values())
             )
         )
-        active_kick_ids = {
+        active_heating_ids = {
             cid
             for cid, v in (dev_states_pre or {}).items()
             if isinstance(v, dict) and v.get("active")
@@ -281,16 +280,16 @@ async def _async_apply_schedule_climate_actions(
             if isinstance(v, dict)
             and (v.get("active") or v.get("phase") in ("probing_close_hold", "close_holding"))
         } if isinstance(idle_states_pre, dict) else set()
-        reset_opportunistic_kickstart(domain_data, reset_done=True, clear_target=False)
+        reset_idle_correction(domain_data, reset_done=True, clear_target=False)
 
         now_m_win = _sensor_mod.time_mod.monotonic()
         w_state = domain_data.setdefault("window_state", {})
         saved_modes = w_state.setdefault("saved_hvac_modes", {})
 
         async def _handle_window_pause_trv(cl_id: str, st_obj: Any) -> None:
-            needs_kick_restore = was_kickstart and (not active_kick_ids or cl_id in active_kick_ids)
+            needs_heat_restore = was_heating_corr and (not active_heating_ids or cl_id in active_heating_ids)
             needs_idle_restore = was_idle_corr and (not active_idle_ids or cl_id in active_idle_ids)
-            if needs_kick_restore or needs_idle_restore:
+            if needs_heat_restore or needs_idle_restore:
                 attrs = st_obj.attributes or {}
                 cur_set = attrs.get("temperature")
                 needs_restore = True
@@ -357,35 +356,25 @@ async def _async_apply_schedule_climate_actions(
         w_state.get("saved_hvac_modes", {}) if isinstance(w_state, dict) else {}
     )
 
-    kickstart_boost_cfg = max(
-        0.0,
-        _safe_float(
-            config_entry.options.get(
-                CONF_KICKSTART_BOOST,
-                config_entry.data.get(CONF_KICKSTART_BOOST),
-            ),
-            DEFAULT_KICKSTART_BOOST,
-            allow_zero_or_negative=True,
-        ),
-    )
-    unlearned_initial_boost = round(max(0.1, tolerance, kickstart_boost_cfg), 1)
-    max_boost = max(KICKSTART_MAX_BOOST, unlearned_initial_boost)
+    idle_correction_boost_cfg = get_idle_correction_boost(config_entry)
+    unlearned_initial_boost = round(max(0.1, tolerance, idle_correction_boost_cfg), 1)
+    max_boost = max(IDLE_CORRECTION_MAX_BOOST, unlearned_initial_boost)
 
     now_mono = _sensor_mod.time_mod.monotonic()
-    dev_states = domain_data.setdefault("opportunistic_kickstart_devices", {})
+    dev_states = domain_data.setdefault("idle_correction_heating_devices", {})
     if not isinstance(dev_states, dict):
         dev_states = {}
-        domain_data["opportunistic_kickstart_devices"] = dev_states
+        domain_data["idle_correction_heating_devices"] = dev_states
 
     idle_dev_states = domain_data.setdefault("idle_correction_devices", {})
     if not isinstance(idle_dev_states, dict):
         idle_dev_states = {}
         domain_data["idle_correction_devices"] = idle_dev_states
 
-    trv_profiles = domain_data.setdefault("kickstart_trv_profiles", {})
+    trv_profiles = domain_data.setdefault("idle_correction_trv_profiles", {})
     if not isinstance(trv_profiles, dict):
         trv_profiles = {}
-        domain_data["kickstart_trv_profiles"] = trv_profiles
+        domain_data["idle_correction_trv_profiles"] = trv_profiles
     profiles_dirty = False
 
     def _default_valve_state() -> dict[str, Any]:
@@ -460,13 +449,13 @@ async def _async_apply_schedule_climate_actions(
             if (
                 learned_hold <= 0.0
                 and learned_open > unlearned_initial_boost
-                and stable_cycles >= KICKSTART_DOWNWARD_PROBE_CYCLES
+                and stable_cycles >= IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES
                 and not v_st.get("fallback_locked")
             ):
                 v_st["downward_probing"] = "open"
-                base_start = round(max(0.0, learned_open - KICKSTART_STEP_INCREMENT), 1)
+                base_start = round(max(0.0, learned_open - IDLE_CORRECTION_STEP_INCREMENT), 1)
             else:
-                base_start = round(max(learned_open, learned_hold, kickstart_boost_cfg), 1)
+                base_start = round(max(learned_open, learned_hold, idle_correction_boost_cfg), 1)
         else:
             base_start = unlearned_initial_boost
         return min(max_boost, max(0.1, base_start))
@@ -480,13 +469,13 @@ async def _async_apply_schedule_climate_actions(
             if (
                 learned_close_hold <= 0.0
                 and learned_close > unlearned_initial_boost
-                and close_stable_cycles >= KICKSTART_DOWNWARD_PROBE_CYCLES
+                and close_stable_cycles >= IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES
                 and not v_st.get("fallback_locked")
             ):
                 v_st["downward_probing"] = "close"
-                base_start = round(max(0.0, learned_close - KICKSTART_STEP_INCREMENT), 1)
+                base_start = round(max(0.0, learned_close - IDLE_CORRECTION_STEP_INCREMENT), 1)
             else:
-                base_start = round(max(learned_close, learned_close_hold, kickstart_boost_cfg), 1)
+                base_start = round(max(learned_close, learned_close_hold, idle_correction_boost_cfg), 1)
         else:
             base_start = unlearned_initial_boost
         return min(max_boost, max(0.1, base_start))
@@ -498,7 +487,7 @@ async def _async_apply_schedule_climate_actions(
             if not isinstance(v_st, dict) or not v_st.get("had_heating"):
                 continue
             if v_st.get("downward_probing") == "hold" and not v_st.get("fallback_occurred"):
-                prof = get_trv_kickstart_profile(domain_data, cid)
+                prof = get_trv_idle_correction_profile(domain_data, cid)
                 confirmed_hold = round(
                     max(0.0, min(max_boost, float(v_st.get("probe_target_offset", 0.0) or 0.0))), 1
                 )
@@ -509,7 +498,7 @@ async def _async_apply_schedule_climate_actions(
             elif not v_st.get("downward_probing") and not v_st.get("fallback_occurred"):
                 peek_prof = _peek_trv_profile(cid)
                 if float(peek_prof.get("open_offset", 0.0) or 0.0) > 0.0 or float(peek_prof.get("hold_offset", 0.0) or 0.0) > 0.0:
-                    prof = get_trv_kickstart_profile(domain_data, cid)
+                    prof = get_trv_idle_correction_profile(domain_data, cid)
                     prof["stable_cycles"] = int(prof.get("stable_cycles", 0) or 0) + 1
                     prof["last_updated"] = now_iso
                     profiles_dirty = True
@@ -521,7 +510,7 @@ async def _async_apply_schedule_climate_actions(
             if not isinstance(v_st, dict) or not v_st.get("had_idle"):
                 continue
             if v_st.get("downward_probing") == "close_hold" and not v_st.get("fallback_occurred"):
-                prof = get_trv_kickstart_profile(domain_data, cid)
+                prof = get_trv_idle_correction_profile(domain_data, cid)
                 confirmed_hold = round(
                     max(0.0, min(max_boost, float(v_st.get("probe_target_offset", 0.0) or 0.0))), 1
                 )
@@ -532,12 +521,12 @@ async def _async_apply_schedule_climate_actions(
             elif not v_st.get("downward_probing") and not v_st.get("fallback_occurred"):
                 peek_prof = _peek_trv_profile(cid)
                 if float(peek_prof.get("close_offset", 0.0) or 0.0) > 0.0 or float(peek_prof.get("close_hold_offset", 0.0) or 0.0) > 0.0:
-                    prof = get_trv_kickstart_profile(domain_data, cid)
+                    prof = get_trv_idle_correction_profile(domain_data, cid)
                     prof["close_stable_cycles"] = int(prof.get("close_stable_cycles", 0) or 0) + 1
                     prof["last_updated"] = now_iso
                     profiles_dirty = True
 
-    if domain_data.get("opportunistic_kickstart") and not any(
+    if domain_data.get("idle_correction_heating") and not any(
         isinstance(st, dict) and st.get("active") for st in dev_states.values()
     ):
         for cl_id, _ in available_devices:
@@ -549,10 +538,10 @@ async def _async_apply_schedule_climate_actions(
                 "step": 0,
                 "start_offset": None,
                 "current_offset": unlearned_initial_boost,
-                "next_escalate_at": now_mono + KICKSTART_ESCALATION_SECONDS,
+                "next_escalate_at": now_mono + IDLE_CORRECTION_ESCALATION_SECONDS,
             })
             dev_states[cl_id] = st
-    elif domain_data.get("opportunistic_kickstart_done") and not dev_states:
+    elif domain_data.get("idle_correction_heating_done") and not dev_states:
         for cl_id, _ in available_devices:
             st = _default_valve_state()
             st.update({
@@ -572,8 +561,8 @@ async def _async_apply_schedule_climate_actions(
         if old_cid not in active_cl_ids:
             idle_dev_states.pop(old_cid, None)
 
-    prev_kick_target = domain_data.get("opportunistic_kickstart_target")
-    if prev_kick_target is not None and base_target_temp > prev_kick_target:
+    prev_heat_target = domain_data.get("idle_correction_heating_target")
+    if prev_heat_target is not None and base_target_temp > prev_heat_target:
         for cid, v_state in dev_states.items():
             if isinstance(v_state, dict):
                 v_state["done"] = False
@@ -582,11 +571,11 @@ async def _async_apply_schedule_climate_actions(
                 v_state["hold_settle_until"] = None
                 if v_state.get("active"):
                     v_state["step"] = 0
-                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                    v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
                 elif v_state.get("phase") in ("done", "holding"):
                     v_state["phase"] = "idle"
-        domain_data["opportunistic_kickstart_done"] = False
-        domain_data["opportunistic_kickstart_target"] = base_target_temp
+        domain_data["idle_correction_heating_done"] = False
+        domain_data["idle_correction_heating_target"] = base_target_temp
 
     prev_idle_target = domain_data.get("idle_correction_target")
     if prev_idle_target is not None and abs(base_target_temp - float(prev_idle_target)) >= 0.05:
@@ -608,18 +597,20 @@ async def _async_apply_schedule_climate_actions(
     if window_or_door_open or desired_hvac_action != "heating":
         if not window_or_door_open:
             _finalize_cycle_learning()
-        reset_opportunistic_kickstart(
+        reset_idle_correction(
             domain_data,
             reset_done=True,
             clear_target=True,
+            reset_heating=True,
             reset_idle=False,
+            clear_timer=False,
         )
-        dev_states = domain_data.setdefault("opportunistic_kickstart_devices", {})
+        dev_states = domain_data.setdefault("idle_correction_heating_devices", {})
 
     if window_or_door_open or desired_hvac_action != "idle":
         if not window_or_door_open:
             _finalize_idle_cycle_learning()
-        reset_idle_correction(
+        reset_idle_correction_direction(
             domain_data,
             reset_done=True,
             clear_target=True,
@@ -640,7 +631,7 @@ async def _async_apply_schedule_climate_actions(
                     base_off = float(raw_start) if raw_start is not None else unlearned_initial_boost
                     opened_off = min(
                         max_boost,
-                        round(base_off + int(v_state.get("step", 0)) * KICKSTART_STEP_INCREMENT, 1),
+                        round(base_off + int(v_state.get("step", 0)) * IDLE_CORRECTION_STEP_INCREMENT, 1),
                     )
                     v_state["had_heating"] = True
                     v_state["last_working_offset"] = opened_off
@@ -649,11 +640,11 @@ async def _async_apply_schedule_climate_actions(
                     v_state["step"] = 0
                     v_state["settle_until"] = None
                     v_state["hold_settle_until"] = None
-                    domain_data["opportunistic_kickstart_target"] = base_target_temp
+                    domain_data["idle_correction_heating_target"] = base_target_temp
 
                     if raw_start is not None:
                         if v_state.get("downward_probing") == "open":
-                            prof = get_trv_kickstart_profile(domain_data, cl_id)
+                            prof = get_trv_idle_correction_profile(domain_data, cl_id)
                             if int(v_state.get("step", 0)) == 0:
                                 prof["open_offset"] = opened_off
                             else:
@@ -663,14 +654,14 @@ async def _async_apply_schedule_climate_actions(
                             profiles_dirty = True
                             v_state["downward_probing"] = None
                         elif float(prof.get("open_offset", 0.0) or 0.0) != opened_off:
-                            prof = get_trv_kickstart_profile(domain_data, cl_id)
+                            prof = get_trv_idle_correction_profile(domain_data, cl_id)
                             prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), opened_off) if v_state.get("fallback_locked") else opened_off
                             prof["last_updated"] = now_iso
                             profiles_dirty = True
 
                     learned_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
                     if v_state.get("fallback_locked"):
-                        prof = get_trv_kickstart_profile(domain_data, cl_id)
+                        prof = get_trv_idle_correction_profile(domain_data, cl_id)
                         new_hold = max(learned_hold, opened_off)
                         prof["hold_offset"] = new_hold
                         prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), new_hold)
@@ -682,20 +673,20 @@ async def _async_apply_schedule_climate_actions(
                         v_state["current_offset"] = new_hold
                         v_state["next_escalate_at"] = None
                     elif learned_hold > 0.0:
-                        if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
-                            probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
+                        if int(prof.get("stable_cycles", 0) or 0) >= IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES:
+                            probe_t = round(max(0.0, learned_hold - IDLE_CORRECTION_STEP_INCREMENT), 1)
                             v_state["phase"] = "probing_hold"
                             v_state["downward_probing"] = "hold"
                             v_state["probe_target_offset"] = probe_t
                             v_state["hold_offset"] = probe_t
                             v_state["current_offset"] = probe_t
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                            v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                         elif opened_off > learned_hold:
                             v_state["phase"] = "probing_hold"
                             v_state["probe_target_offset"] = learned_hold
                             v_state["hold_offset"] = learned_hold
                             v_state["current_offset"] = learned_hold
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                            v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                         else:
                             v_state["phase"] = "holding"
                             v_state["hold_offset"] = learned_hold
@@ -706,25 +697,25 @@ async def _async_apply_schedule_climate_actions(
                         v_state["probe_target_offset"] = 0.0
                         v_state["hold_offset"] = 0.0
                         v_state["current_offset"] = 0.0
-                        v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                        v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                 elif not trv_blocked:
                     next_esc = v_state.get("next_escalate_at")
                     if next_esc is not None and now_mono >= float(next_esc):
                         cur_step = int(v_state.get("step", 0))
                         raw_start = v_state.get("start_offset")
                         base_off = float(raw_start) if raw_start is not None else unlearned_initial_boost
-                        cur_boost_t = _boost_temp(base_off + cur_step * KICKSTART_STEP_INCREMENT)
-                        next_off = min(max_boost, round(base_off + (cur_step + 1) * KICKSTART_STEP_INCREMENT, 1))
+                        cur_boost_t = _boost_temp(base_off + cur_step * IDLE_CORRECTION_STEP_INCREMENT)
+                        next_off = min(max_boost, round(base_off + (cur_step + 1) * IDLE_CORRECTION_STEP_INCREMENT, 1))
                         next_boost_t = _boost_temp(next_off)
                         if next_boost_t > cur_boost_t:
                             v_state["step"] = cur_step + 1
                             v_state["current_offset"] = next_off
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                            v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
                             _LOGGER.info(
                                 "Idle-Korrektur [%s]: Ventil noch '%s' nach %ds -> Erhöhe Anhebung (Stufe %d, +%.1f K) auf %.1f °C",
                                 cl_id,
                                 cur_act or "idle",
-                                KICKSTART_ESCALATION_SECONDS,
+                                IDLE_CORRECTION_ESCALATION_SECONDS,
                                 v_state["step"],
                                 next_off,
                                 next_boost_t,
@@ -757,13 +748,13 @@ async def _async_apply_schedule_climate_actions(
                         else:
                             fallback_candidate = float(
                                 v_state.get("last_working_offset")
-                                or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT)
+                                or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + IDLE_CORRECTION_STEP_INCREMENT)
                             )
                         restored_off = round(
-                            max(KICKSTART_STEP_INCREMENT, min(max_boost, fallback_candidate)),
+                            max(IDLE_CORRECTION_STEP_INCREMENT, min(max_boost, fallback_candidate)),
                             1,
                         )
-                        prof = get_trv_kickstart_profile(domain_data, cl_id)
+                        prof = get_trv_idle_correction_profile(domain_data, cl_id)
                         prof["hold_offset"] = restored_off
                         prof["open_offset"] = max(float(prof.get("open_offset", 0.0) or 0.0), restored_off)
                         prof["stable_cycles"] = 0
@@ -776,7 +767,7 @@ async def _async_apply_schedule_climate_actions(
                         v_state["fallback_occurred"] = True
                         v_state["downward_probing"] = None
                         v_state["next_escalate_at"] = None
-                        v_state["hold_settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                        v_state["hold_settle_until"] = now_mono + IDLE_CORRECTION_SETTLE_SECONDS
                         _LOGGER.info(
                             "Idle-Korrektur-Lerner [%s]: Rückfall auf '%s' bei +%.1f K erkannt -> Halte-Offset +%.1f K (%.1f °C) gelernt",
                             cl_id,
@@ -792,7 +783,7 @@ async def _async_apply_schedule_climate_actions(
                     if next_obs is not None and now_mono >= float(next_obs):
                         confirmed_hold = round(float(v_state.get("probe_target_offset", 0.0) or 0.0), 1)
                         if v_state.get("downward_probing") == "hold" or float(prof.get("hold_offset", 0.0) or 0.0) != confirmed_hold:
-                            prof = get_trv_kickstart_profile(domain_data, cl_id)
+                            prof = get_trv_idle_correction_profile(domain_data, cl_id)
                             prof["hold_offset"] = confirmed_hold
                             if v_state.get("downward_probing") == "hold":
                                 prof["stable_cycles"] = 0
@@ -826,11 +817,11 @@ async def _async_apply_schedule_climate_actions(
                     if set_matches:
                         hold_settle = v_state.get("hold_settle_until")
                         if hold_settle is None:
-                            v_state["hold_settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                            v_state["hold_settle_until"] = now_mono + IDLE_CORRECTION_SETTLE_SECONDS
                         elif now_mono >= float(hold_settle):
                             next_start = min(
                                 max_boost,
-                                round(float(v_state.get("hold_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT, 1),
+                                round(float(v_state.get("hold_offset", 0.0) or 0.0) + IDLE_CORRECTION_STEP_INCREMENT, 1),
                             )
                             if next_start > float(v_state.get("hold_offset", 0.0) or 0.0):
                                 v_state["phase"] = "probing_open"
@@ -842,7 +833,7 @@ async def _async_apply_schedule_climate_actions(
                                 v_state["fallback_locked"] = True
                                 v_state["fallback_occurred"] = True
                                 v_state["hold_settle_until"] = None
-                                v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                                v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
 
     elif not window_or_door_open and desired_hvac_action == "idle":
         now_iso = _sensor_mod.dt_util.now().isoformat()
@@ -858,7 +849,7 @@ async def _async_apply_schedule_climate_actions(
                     base_off = float(raw_start) if raw_start is not None else unlearned_initial_boost
                     closed_off = min(
                         max_boost,
-                        round(base_off + int(v_state.get("step", 0)) * KICKSTART_STEP_INCREMENT, 1),
+                        round(base_off + int(v_state.get("step", 0)) * IDLE_CORRECTION_STEP_INCREMENT, 1),
                     )
                     v_state["had_idle"] = True
                     v_state["last_working_offset"] = closed_off
@@ -871,7 +862,7 @@ async def _async_apply_schedule_climate_actions(
 
                     if raw_start is not None:
                         if v_state.get("downward_probing") == "close":
-                            prof = get_trv_kickstart_profile(domain_data, cl_id)
+                            prof = get_trv_idle_correction_profile(domain_data, cl_id)
                             if int(v_state.get("step", 0)) == 0:
                                 prof["close_offset"] = closed_off
                             else:
@@ -881,7 +872,7 @@ async def _async_apply_schedule_climate_actions(
                             profiles_dirty = True
                             v_state["downward_probing"] = None
                         elif float(prof.get("close_offset", 0.0) or 0.0) != closed_off:
-                            prof = get_trv_kickstart_profile(domain_data, cl_id)
+                            prof = get_trv_idle_correction_profile(domain_data, cl_id)
                             prof["close_offset"] = (
                                 max(float(prof.get("close_offset", 0.0) or 0.0), closed_off)
                                 if v_state.get("fallback_locked")
@@ -892,7 +883,7 @@ async def _async_apply_schedule_climate_actions(
 
                     learned_close_hold = round(float(prof.get("close_hold_offset", 0.0) or 0.0), 1)
                     if v_state.get("fallback_locked"):
-                        prof = get_trv_kickstart_profile(domain_data, cl_id)
+                        prof = get_trv_idle_correction_profile(domain_data, cl_id)
                         new_hold = max(learned_close_hold, closed_off)
                         prof["close_hold_offset"] = new_hold
                         prof["close_offset"] = max(float(prof.get("close_offset", 0.0) or 0.0), new_hold)
@@ -904,20 +895,20 @@ async def _async_apply_schedule_climate_actions(
                         v_state["current_offset"] = new_hold
                         v_state["next_escalate_at"] = None
                     elif learned_close_hold > 0.0:
-                        if int(prof.get("close_stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
-                            probe_t = round(max(0.0, learned_close_hold - KICKSTART_STEP_INCREMENT), 1)
+                        if int(prof.get("close_stable_cycles", 0) or 0) >= IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES:
+                            probe_t = round(max(0.0, learned_close_hold - IDLE_CORRECTION_STEP_INCREMENT), 1)
                             v_state["phase"] = "probing_close_hold"
                             v_state["downward_probing"] = "close_hold"
                             v_state["probe_target_offset"] = probe_t
                             v_state["hold_offset"] = probe_t
                             v_state["current_offset"] = probe_t
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                            v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                         elif closed_off > learned_close_hold:
                             v_state["phase"] = "probing_close_hold"
                             v_state["probe_target_offset"] = learned_close_hold
                             v_state["hold_offset"] = learned_close_hold
                             v_state["current_offset"] = learned_close_hold
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                            v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                         else:
                             v_state["phase"] = "close_holding"
                             v_state["hold_offset"] = learned_close_hold
@@ -928,25 +919,25 @@ async def _async_apply_schedule_climate_actions(
                         v_state["probe_target_offset"] = 0.0
                         v_state["hold_offset"] = 0.0
                         v_state["current_offset"] = 0.0
-                        v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                        v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                 elif not trv_blocked:
                     next_esc = v_state.get("next_escalate_at")
                     if next_esc is not None and now_mono >= float(next_esc):
                         cur_step = int(v_state.get("step", 0))
                         raw_start = v_state.get("start_offset")
                         base_off = float(raw_start) if raw_start is not None else unlearned_initial_boost
-                        cur_cool_t = _cool_offset_temp(base_off + cur_step * KICKSTART_STEP_INCREMENT)
-                        next_off = min(max_boost, round(base_off + (cur_step + 1) * KICKSTART_STEP_INCREMENT, 1))
+                        cur_cool_t = _cool_offset_temp(base_off + cur_step * IDLE_CORRECTION_STEP_INCREMENT)
+                        next_off = min(max_boost, round(base_off + (cur_step + 1) * IDLE_CORRECTION_STEP_INCREMENT, 1))
                         next_cool_t = _cool_offset_temp(next_off)
                         if next_cool_t < cur_cool_t:
                             v_state["step"] = cur_step + 1
                             v_state["current_offset"] = next_off
-                            v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                            v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
                             _LOGGER.info(
                                 "Idle-Korrektur [%s]: Ventil noch '%s' nach %ds -> Erhöhe Absenkung (Stufe %d, -%.1f K) auf %.1f °C",
                                 cl_id,
                                 cur_act or "heating",
-                                KICKSTART_ESCALATION_SECONDS,
+                                IDLE_CORRECTION_ESCALATION_SECONDS,
                                 v_state["step"],
                                 next_off,
                                 next_cool_t,
@@ -975,13 +966,13 @@ async def _async_apply_schedule_climate_actions(
                         else:
                             fallback_candidate = float(
                                 v_state.get("last_working_offset")
-                                or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT)
+                                or (float(v_state.get("probe_target_offset", 0.0) or 0.0) + IDLE_CORRECTION_STEP_INCREMENT)
                             )
                         restored_off = round(
-                            max(KICKSTART_STEP_INCREMENT, min(max_boost, fallback_candidate)),
+                            max(IDLE_CORRECTION_STEP_INCREMENT, min(max_boost, fallback_candidate)),
                             1,
                         )
-                        prof = get_trv_kickstart_profile(domain_data, cl_id)
+                        prof = get_trv_idle_correction_profile(domain_data, cl_id)
                         prof["close_hold_offset"] = restored_off
                         prof["close_offset"] = max(float(prof.get("close_offset", 0.0) or 0.0), restored_off)
                         prof["close_stable_cycles"] = 0
@@ -994,7 +985,7 @@ async def _async_apply_schedule_climate_actions(
                         v_state["fallback_occurred"] = True
                         v_state["downward_probing"] = None
                         v_state["next_escalate_at"] = None
-                        v_state["hold_settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                        v_state["hold_settle_until"] = now_mono + IDLE_CORRECTION_SETTLE_SECONDS
                         _LOGGER.info(
                             "Idle-Korrektur-Lerner [%s]: Rückfall auf '%s' bei -%.1f K erkannt -> Halte-Offset -%.1f K (%.1f °C) gelernt",
                             cl_id,
@@ -1010,7 +1001,7 @@ async def _async_apply_schedule_climate_actions(
                     if next_obs is not None and now_mono >= float(next_obs):
                         confirmed_hold = round(float(v_state.get("probe_target_offset", 0.0) or 0.0), 1)
                         if v_state.get("downward_probing") == "close_hold" or float(prof.get("close_hold_offset", 0.0) or 0.0) != confirmed_hold:
-                            prof = get_trv_kickstart_profile(domain_data, cl_id)
+                            prof = get_trv_idle_correction_profile(domain_data, cl_id)
                             prof["close_hold_offset"] = confirmed_hold
                             if v_state.get("downward_probing") == "close_hold":
                                 prof["close_stable_cycles"] = 0
@@ -1040,11 +1031,11 @@ async def _async_apply_schedule_climate_actions(
                     if set_matches:
                         hold_settle = v_state.get("hold_settle_until")
                         if hold_settle is None:
-                            v_state["hold_settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                            v_state["hold_settle_until"] = now_mono + IDLE_CORRECTION_SETTLE_SECONDS
                         elif now_mono >= float(hold_settle):
                             next_start = min(
                                 max_boost,
-                                round(float(v_state.get("hold_offset", 0.0) or 0.0) + KICKSTART_STEP_INCREMENT, 1),
+                                round(float(v_state.get("hold_offset", 0.0) or 0.0) + IDLE_CORRECTION_STEP_INCREMENT, 1),
                             )
                             if next_start > float(v_state.get("hold_offset", 0.0) or 0.0):
                                 v_state["phase"] = "probing_close"
@@ -1056,7 +1047,7 @@ async def _async_apply_schedule_climate_actions(
                                 v_state["fallback_locked"] = True
                                 v_state["fallback_occurred"] = True
                                 v_state["hold_settle_until"] = None
-                                v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                                v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
 
     async def _async_sync_direct_temp(
         cl_id: str,
@@ -1216,10 +1207,10 @@ async def _async_apply_schedule_climate_actions(
                     v_state["start_offset"] = s_off
                     v_state["current_offset"] = s_off
                     v_state["settle_until"] = None
-                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                    v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
                     desired_temp = _boost_temp(s_off)
                     temp_log_ctx = f"Idle-Korrektur-Phase: probing_open (Stufe 0, +{s_off:.1f} K)"
-                    domain_data["opportunistic_kickstart_target"] = base_target_temp
+                    domain_data["idle_correction_heating_target"] = base_target_temp
                 elif (
                     v_state.get("phase") == "idle"
                     and cur_act == "heating"
@@ -1229,14 +1220,14 @@ async def _async_apply_schedule_climate_actions(
                     v_state["done"] = True
                     v_state["settle_until"] = None
                     v_state["last_working_offset"] = learned_hold
-                    if int(prof.get("stable_cycles", 0) or 0) >= KICKSTART_DOWNWARD_PROBE_CYCLES:
-                        probe_t = round(max(0.0, learned_hold - KICKSTART_STEP_INCREMENT), 1)
+                    if int(prof.get("stable_cycles", 0) or 0) >= IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES:
+                        probe_t = round(max(0.0, learned_hold - IDLE_CORRECTION_STEP_INCREMENT), 1)
                         v_state["phase"] = "probing_hold"
                         v_state["downward_probing"] = "hold"
                         v_state["probe_target_offset"] = probe_t
                         v_state["hold_offset"] = probe_t
                         v_state["current_offset"] = probe_t
-                        v_state["next_escalate_at"] = now_mono + KICKSTART_HOLD_OBSERVE_SECONDS
+                        v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_HOLD_OBSERVE_SECONDS
                         desired_temp = _boost_temp(probe_t)
                         temp_log_ctx = f"Idle-Korrektur-Phase: probing_hold (+{probe_t:.1f} K)"
                     else:
@@ -1254,7 +1245,7 @@ async def _async_apply_schedule_climate_actions(
                     and not cur_set_matches_base
                     and v_state.get("settle_until") is None
                 ):
-                    v_state["settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                    v_state["settle_until"] = now_mono + IDLE_CORRECTION_SETTLE_SECONDS
 
                 t_res = await _async_sync_direct_temp(
                     cl_id,
@@ -1263,7 +1254,7 @@ async def _async_apply_schedule_climate_actions(
                     log_context=temp_log_ctx,
                 )
                 if not t_res.get("ok", True) and v_state.get("active") and not v_state.get("had_heating"):
-                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                    v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
 
             try:
                 if len(available_devices) > 1:
@@ -1349,12 +1340,12 @@ async def _async_apply_schedule_climate_actions(
                     v_state["start_offset"] = s_off
                     v_state["current_offset"] = s_off
                     v_state["settle_until"] = None
-                    v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                    v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
                     desired_temp = _cool_offset_temp(s_off)
                     temp_log_ctx = f"Idle-Korrektur-Phase: probing_close (Stufe 0, -{s_off:.1f} K)"
                     domain_data["idle_correction_target"] = base_target_temp
                 elif v_state.get("settle_until") is None:
-                    v_state["settle_until"] = now_mono + KICKSTART_SETTLE_SECONDS
+                    v_state["settle_until"] = now_mono + IDLE_CORRECTION_SETTLE_SECONDS
 
             t_res = await _async_sync_direct_temp(
                 cl_id,
@@ -1363,7 +1354,7 @@ async def _async_apply_schedule_climate_actions(
                 log_context=temp_log_ctx,
             )
             if not t_res.get("ok", True) and v_state.get("active") and not v_state.get("had_idle"):
-                v_state["next_escalate_at"] = now_mono + KICKSTART_ESCALATION_SECONDS
+                v_state["next_escalate_at"] = now_mono + IDLE_CORRECTION_ESCALATION_SECONDS
 
         try:
             if len(available_devices) > 1:
@@ -1383,7 +1374,7 @@ async def _async_apply_schedule_climate_actions(
         if callable(save_fn):
             try:
                 save_res = save_fn(
-                    {"kickstart_trv_profiles": normalize_kickstart_trv_profiles(trv_profiles)}
+                    {"idle_correction_trv_profiles": normalize_idle_correction_trv_profiles(trv_profiles)}
                 )
                 if inspect.isawaitable(save_res):
                     await save_res
@@ -1398,13 +1389,13 @@ async def _async_apply_schedule_climate_actions(
         isinstance(dev_states.get(cid), dict) and dev_states[cid].get("done", False)
         for cid, _ in available_devices
     )
-    domain_data["opportunistic_kickstart"] = any_active
-    domain_data["opportunistic_kickstart_done"] = (not any_active) and all_done
+    domain_data["idle_correction_heating"] = any_active
+    domain_data["idle_correction_heating_done"] = (not any_active) and all_done
     if any_active or any(
         isinstance(dev_states.get(cid), dict) and dev_states[cid].get("done", False)
         for cid, _ in available_devices
     ):
-        domain_data["opportunistic_kickstart_target"] = base_target_temp
+        domain_data["idle_correction_heating_target"] = base_target_temp
 
     any_idle_active = any(
         isinstance(idle_dev_states.get(cid), dict) and idle_dev_states[cid].get("active", False)
@@ -1442,10 +1433,10 @@ async def _async_apply_schedule_climate_actions(
             if ivst.get("phase") == "close_holding" and ivst.get("hold_settle_until") is not None and float(ivst["hold_settle_until"]) > now_mono:
                 next_deadlines.append(float(ivst["hold_settle_until"]))
 
-    if next_deadlines and callable(schedule_kickstart_fn):
-        schedule_kickstart_fn(max(1.0, min(next_deadlines) - now_mono))
+    if next_deadlines and callable(schedule_idle_correction_fn):
+        schedule_idle_correction_fn(max(1.0, min(next_deadlines) - now_mono))
     else:
-        clear_kickstart_timer(domain_data)
+        clear_idle_correction_timer(domain_data)
 
     next_trv_retry = get_next_trv_retry_at(domain_data, now_mono)
     if next_trv_retry is not None and callable(schedule_retry_fn):

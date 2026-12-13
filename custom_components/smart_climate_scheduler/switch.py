@@ -34,7 +34,7 @@ from .helpers import (
     get_entry_entities,
     get_ha_language,
     get_localized_slug_suffix,
-    reset_opportunistic_kickstart,
+    reset_idle_correction,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -196,7 +196,7 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
             resched()
 
         if self._option_key == CONF_OPPORTUNISTIC_HEATING and not target_state:
-            reset_opportunistic_kickstart(domain_data)
+            reset_idle_correction(domain_data)
 
         # Bei Opportunistischem Mitheizen oder Vorheizen direkt Zeitplan anwenden falls Automatik aktiv
         if self._option_key in (CONF_OPPORTUNISTIC_HEATING, CONF_PREHEAT_ENABLED):

@@ -2,6 +2,13 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.0.1 – Bidirektionale Idle-Korrektur (Heiz- & Idle-Richtung)
+
+- **Bidirektionale Idle-Korrektur (Umbenennung von Kickstart → Idle-Korrektur)**: Die bisherige Ventil-Kickstart-Logik heißt nun überall einheitlich **Idle-Korrektur** (`idle_correction_*`) und korrigiert jetzt beide Richtungen automatisch:
+  - **Heiz-Richtung (`heating`)**: Bleibt ein physisches TRV bei Heizbedarf im Leerlauf, wird der Sollwert schrittweise in `+0,1 K`-Schritten angehoben, bis das Ventil öffnet, und der nötige Halte-Offset (`hold_offset`) selbstlernend ermittelt.
+  - **Idle-Richtung (`idle`)**: Wechselt das Raumthermostat auf `idle`, sendet der Scheduler zunächst den regulären Sollwert (`base_target_temp`), wartet 60 Sekunden und senkt den TRV-Sollwert danach bei Bedarf in `-0,1 K`-Schritten ab, bis das physische Ventil ebenfalls auf `idle` wechselt – inklusive Selbstlernen von `close_offset`, `close_hold_offset` und sanftem Abwärtstest nach 3 stabilen Zyklen.
+- **Einheitliche Benennung & nahtlose Migration**: Konfigurationsfeld (`idle_correction_boost`), Service (`smart_climate_scheduler.reset_idle_correction_learning`), Diagnose-Attribute (`idle_correction_trv_profiles`, `idle_correction_heating_devices`, `idle_correction_devices`) und API-Felder wurden vollständig auf `idle_correction_*` umgestellt. Bestehende Einstellungen (`kickstart_boost`) und gelernte Ventilprofile (`kickstart_trv_profiles`) werden beim Start automatisch migriert.
+
 ## v4.0.0 – Universelle Thermostat-Steuerung ohne Better Thermostat, strikte Entity-Picker & Minuten-Verzögerungen
 
 - **Vollständig universelle Direkttemperatur-Steuerung (ohne Better Thermostat)**: Sämtliche Abhängigkeiten und Bezüge zu *Better Thermostat* (`better_thermostat` in `manifest.json`, `control_mode`, `climate.set_preset_mode`, `tolerance_entity`, `bt_preset_*_temperatures`, `external_temp_ema`) wurden entfernt. Smart Climate Scheduler steuert nun universell beliebige Home-Assistant-Thermostate (z. B. Zigbee2MQTT, ZHA, Matter, Homematic, Z-Wave, Shelly TRV) direkt über `climate.set_temperature` und `climate.set_hvac_mode` (`heat` / `off`).

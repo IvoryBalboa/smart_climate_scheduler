@@ -21,7 +21,7 @@ from .const import (
 from .burner_cycles import serialize_burner_cycle_stats
 from .helpers import (
     calculate_overall_average,
-    normalize_kickstart_trv_profiles,
+    normalize_idle_correction_trv_profiles,
     normalize_matrix,
 )
 
@@ -216,8 +216,8 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = normalize_matrix(v)
         elif k == "overrides" and isinstance(v, dict):
             cleaned_patch[k] = dict(v)
-        elif k == "kickstart_trv_profiles":
-            cleaned_patch[k] = normalize_kickstart_trv_profiles(v)
+        elif k == "idle_correction_trv_profiles":
+            cleaned_patch[k] = normalize_idle_correction_trv_profiles(v)
         elif k == "active_session":
             cleaned_patch[k] = serialize_active_session(v)
         elif k == "preheat_state":
@@ -255,7 +255,7 @@ class ClimateSchedulerStorage:
                 "cooling_averages": {},
                 "cooling_average": DEFAULT_FALLBACK_COOLING_RATE,
                 "overrides": {},
-                "kickstart_trv_profiles": {},
+                "idle_correction_trv_profiles": {},
                 "active_session": None,
                 "preheat_state": None,
                 "burner_cycle_stats": None,
@@ -279,12 +279,18 @@ class ClimateSchedulerStorage:
             data["automation_enabled"] = bool(data.get("automation_enabled", False))
             raw_ov = data.get("overrides")
             data["overrides"] = dict(raw_ov) if isinstance(raw_ov, dict) else {}
-            data["kickstart_trv_profiles"] = normalize_kickstart_trv_profiles(
-                data.get("kickstart_trv_profiles")
-            )
+            migrated_legacy_profiles = "kickstart_trv_profiles" in data
+            raw_profiles = data.get("idle_correction_trv_profiles")
+            if not raw_profiles:
+                raw_profiles = data.get("kickstart_trv_profiles")
+            data["idle_correction_trv_profiles"] = normalize_idle_correction_trv_profiles(raw_profiles)
+            if migrated_legacy_profiles:
+                data.pop("kickstart_trv_profiles", None)
             data["active_session"] = serialize_active_session(data.get("active_session"))
             data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
             data["burner_cycle_stats"] = serialize_burner_cycle_stats(data.get("burner_cycle_stats"))
+            if migrated_legacy_profiles:
+                await self._store.async_save(data)
 
         self._cached_data = data
         return data

@@ -27,6 +27,8 @@ from .const import (
     CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
     CONF_FALLBACK_TOLERANCE,
     CONF_HEATING_ACTIVE_SENSOR,
+    CONF_IDLE_CORRECTION_BOOST,
+    CONF_LEGACY_KICKSTART_BOOST,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_PREHEAT_ENABLED,
     CONF_ROOM_TEMP_SENSOR,
@@ -44,6 +46,7 @@ from .const import (
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_PRESET,
     DEFAULT_FALLBACK_TOLERANCE,
+    DEFAULT_IDLE_CORRECTION_BOOST,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_PREHEAT_ENABLED,
     DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
@@ -52,7 +55,7 @@ from .const import (
     DEFAULT_WINDOW_PAUSE_ENABLED,
     DOMAIN,
     EXT_TEMP_TARGETS_CACHE_SECONDS,
-    KICKSTART_MAX_BOOST,
+    IDLE_CORRECTION_MAX_BOOST,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
     STARTUP_GRACE_SECONDS,
@@ -89,6 +92,23 @@ from .weather_helpers import (
 _LOGGER = logging.getLogger(__name__)
 
 _ACTIVE_BURNER_STATES = frozenset({"on", "true", "active", "heat", "heating"})
+
+
+def get_idle_correction_boost(config_entry: Any) -> float:
+    """Liest den Start-Offset der Idle-Korrektur (inkl. Migration von legacy kickstart_boost)."""
+    if not config_entry:
+        return DEFAULT_IDLE_CORRECTION_BOOST
+    options = getattr(config_entry, "options", {}) or {}
+    data = getattr(config_entry, "data", {}) or {}
+    raw = options.get(CONF_IDLE_CORRECTION_BOOST)
+    if raw is None:
+        raw = data.get(CONF_IDLE_CORRECTION_BOOST)
+    if raw is None:
+        raw = options.get(CONF_LEGACY_KICKSTART_BOOST)
+    if raw is None:
+        raw = data.get(CONF_LEGACY_KICKSTART_BOOST)
+    parsed = safe_float(raw, DEFAULT_IDLE_CORRECTION_BOOST, allow_zero_or_negative=True)
+    return round(max(0.0, min(IDLE_CORRECTION_MAX_BOOST, float(parsed if parsed is not None else 0.0))), 1)
 
 
 def get_heating_active_sensor(config_entry: Any) -> str | None:
@@ -1261,11 +1281,11 @@ def clear_window_debounce_timer(domain_data: dict[str, Any] | None) -> None:
                 pass
 
 
-def clear_kickstart_timer(domain_data: dict[str, Any] | None) -> None:
-    """Bricht einen laufenden Kickstart-Eskalations-Timer sauber ab."""
+def clear_idle_correction_timer(domain_data: dict[str, Any] | None) -> None:
+    """Bricht einen laufenden Idle-Korrektur-Timer sauber ab."""
     if not isinstance(domain_data, dict):
         return
-    handle = domain_data.pop("opportunistic_kickstart_timer_handle", None)
+    handle = domain_data.pop("idle_correction_timer_handle", None)
     if handle is not None:
         if callable(handle):
             try:
@@ -1303,7 +1323,7 @@ def clear_event_coalescing_timer(domain_data: dict[str, Any] | None) -> None:
                 pass
 
 
-def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
+def normalize_idle_correction_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
     """Normalisiert gelernte Pro-TRV-Idle-Korrektur-Profile (Heiz- und Idle-Richtung)."""
     if not isinstance(raw, dict):
         return {}
@@ -1314,8 +1334,8 @@ def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
             continue
         open_off = safe_float(raw_prof.get("open_offset"), 0.0, allow_zero_or_negative=True)
         hold_off = safe_float(raw_prof.get("hold_offset"), 0.0, allow_zero_or_negative=True)
-        open_clamped = round(max(0.0, min(KICKSTART_MAX_BOOST, float(open_off if open_off is not None else 0.0))), 1)
-        hold_clamped = round(max(0.0, min(KICKSTART_MAX_BOOST, float(hold_off if hold_off is not None else 0.0))), 1)
+        open_clamped = round(max(0.0, min(IDLE_CORRECTION_MAX_BOOST, float(open_off if open_off is not None else 0.0))), 1)
+        hold_clamped = round(max(0.0, min(IDLE_CORRECTION_MAX_BOOST, float(hold_off if hold_off is not None else 0.0))), 1)
         if hold_clamped > open_clamped:
             open_clamped = hold_clamped
         try:
@@ -1325,8 +1345,8 @@ def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
 
         close_off = safe_float(raw_prof.get("close_offset"), 0.0, allow_zero_or_negative=True)
         close_hold_off = safe_float(raw_prof.get("close_hold_offset"), 0.0, allow_zero_or_negative=True)
-        close_clamped = round(max(0.0, min(KICKSTART_MAX_BOOST, float(close_off if close_off is not None else 0.0))), 1)
-        close_hold_clamped = round(max(0.0, min(KICKSTART_MAX_BOOST, float(close_hold_off if close_hold_off is not None else 0.0))), 1)
+        close_clamped = round(max(0.0, min(IDLE_CORRECTION_MAX_BOOST, float(close_off if close_off is not None else 0.0))), 1)
+        close_hold_clamped = round(max(0.0, min(IDLE_CORRECTION_MAX_BOOST, float(close_hold_off if close_hold_off is not None else 0.0))), 1)
         if close_hold_clamped > close_clamped:
             close_clamped = close_hold_clamped
         try:
@@ -1347,7 +1367,7 @@ def normalize_kickstart_trv_profiles(raw: Any) -> dict[str, dict[str, Any]]:
     return normalized
 
 
-def get_trv_kickstart_profile(domain_data: dict[str, Any] | None, cl_id: str) -> dict[str, Any]:
+def get_trv_idle_correction_profile(domain_data: dict[str, Any] | None, cl_id: str) -> dict[str, Any]:
     """Liefert (und initialisiert bei Bedarf) das gelernte Idle-Korrektur-Profil für ein einzelnes TRV."""
     default_prof: dict[str, Any] = {
         "open_offset": 0.0,
@@ -1360,10 +1380,10 @@ def get_trv_kickstart_profile(domain_data: dict[str, Any] | None, cl_id: str) ->
     }
     if not isinstance(domain_data, dict):
         return dict(default_prof)
-    profiles = domain_data.setdefault("kickstart_trv_profiles", {})
+    profiles = domain_data.setdefault("idle_correction_trv_profiles", {})
     if not isinstance(profiles, dict):
         profiles = {}
-        domain_data["kickstart_trv_profiles"] = profiles
+        domain_data["idle_correction_trv_profiles"] = profiles
     prof = profiles.get(cl_id)
     if not isinstance(prof, dict):
         prof = dict(default_prof)
@@ -1379,7 +1399,7 @@ def get_trv_kickstart_profile(domain_data: dict[str, Any] | None, cl_id: str) ->
     return prof
 
 
-def reset_idle_correction(
+def reset_idle_correction_direction(
     domain_data: dict[str, Any] | None,
     *,
     reset_done: bool = True,
@@ -1406,35 +1426,39 @@ def reset_idle_correction(
         domain_data["idle_correction_target"] = None
 
 
-def reset_opportunistic_kickstart(
+def reset_idle_correction(
     domain_data: dict[str, Any] | None,
     *,
     reset_done: bool = True,
     clear_target: bool = True,
+    reset_heating: bool = True,
     reset_idle: bool = True,
+    clear_timer: bool = True,
 ) -> None:
-    """Setzt den pro-Ventil-Zustand der Idle-Korrektur (Heiz- und optional Idle-Richtung) sowie Timer sauber zurück."""
+    """Setzt den pro-Ventil-Zustand der Idle-Korrektur (Heiz- und/oder Idle-Richtung) sowie Timer sauber zurück."""
     if not isinstance(domain_data, dict):
         return
-    clear_kickstart_timer(domain_data)
-    domain_data["opportunistic_kickstart"] = False
-    dev_states = domain_data.get("opportunistic_kickstart_devices")
-    if reset_done:
-        domain_data["opportunistic_kickstart_done"] = False
-        if isinstance(dev_states, dict):
-            dev_states.clear()
-        else:
-            domain_data["opportunistic_kickstart_devices"] = {}
-    elif isinstance(dev_states, dict):
-        for v_state in dev_states.values():
-            if isinstance(v_state, dict):
-                v_state["active"] = False
-                v_state["step"] = 0
-                v_state["next_escalate_at"] = None
-    if clear_target:
-        domain_data["opportunistic_kickstart_target"] = None
+    if clear_timer:
+        clear_idle_correction_timer(domain_data)
+    if reset_heating:
+        domain_data["idle_correction_heating"] = False
+        dev_states = domain_data.get("idle_correction_heating_devices")
+        if reset_done:
+            domain_data["idle_correction_heating_done"] = False
+            if isinstance(dev_states, dict):
+                dev_states.clear()
+            else:
+                domain_data["idle_correction_heating_devices"] = {}
+        elif isinstance(dev_states, dict):
+            for v_state in dev_states.values():
+                if isinstance(v_state, dict):
+                    v_state["active"] = False
+                    v_state["step"] = 0
+                    v_state["next_escalate_at"] = None
+        if clear_target:
+            domain_data["idle_correction_heating_target"] = None
     if reset_idle:
-        reset_idle_correction(domain_data, reset_done=reset_done, clear_target=clear_target)
+        reset_idle_correction_direction(domain_data, reset_done=reset_done, clear_target=clear_target)
 
 
 def evaluate_window_debounce(

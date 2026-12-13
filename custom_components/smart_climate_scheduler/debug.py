@@ -92,13 +92,13 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             else None
         )
         anomaly_snap = get_anomaly_snapshot(hass_obj, self.config_entry, domain_data)
-        kickstart_profiles = (
-            dict(domain_data.get("kickstart_trv_profiles", {}))
+        idle_correction_profiles = (
+            dict(domain_data.get("idle_correction_trv_profiles", {}))
             if isinstance(domain_data, dict)
             else {}
         )
-        kickstart_devices = (
-            dict(domain_data.get("opportunistic_kickstart_devices", {}))
+        idle_correction_heating_devices = (
+            dict(domain_data.get("idle_correction_heating_devices", {}))
             if isinstance(domain_data, dict)
             else {}
         )
@@ -149,8 +149,8 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             "preheat": preheat,
             "cooldown": cooldown,
             "anomaly": anomaly_snap,
-            "kickstart_trv_profiles": kickstart_profiles,
-            "kickstart_devices": kickstart_devices,
+            "idle_correction_trv_profiles": idle_correction_profiles,
+            "idle_correction_heating_devices": idle_correction_heating_devices,
             "idle_correction_devices": idle_correction_devices,
             "external_temp_sync": ext_sync_diag,
             **debug_info,

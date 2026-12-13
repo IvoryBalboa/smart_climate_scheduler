@@ -48,7 +48,7 @@ from .helpers import (
     calculate_overall_average,
     can_schedule_background_task,
     clear_event_coalescing_timer,
-    clear_kickstart_timer,
+    clear_idle_correction_timer,
     clear_window_debounce_timer,
     compute_room_desired_heating_state,
     evaluate_window_debounce,
@@ -70,18 +70,16 @@ from .helpers import (
     get_room_temp_sensor,
     get_sync_external_temp_config,
     get_target_hvac_mode,
-    get_trv_kickstart_profile,
     get_window_delays,
     get_window_sensors,
     invalidate_external_temp_targets_cache,
     is_hass_starting,
     is_in_startup_grace,
-    normalize_kickstart_trv_profiles,
+    normalize_idle_correction_trv_profiles,
     normalize_matrix,
     parse_time,
     register_entry_entities,
     register_startup_grace_callback,
-    reset_opportunistic_kickstart,
     resolve_entry_entity_id,
     resolve_external_temp_number_targets,
     round_temp_half_up,
@@ -101,7 +99,6 @@ from .const import (
     CONF_FALLBACK_TOLERANCE,
     CONF_NEAR_DISTANCE,
     CONF_OPPORTUNISTIC_HEATING,
-    CONF_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     CONF_ZONE_HOME_ENTITY,
     CONF_ZONE_AWAY_NEAR_ENTITY,
@@ -112,17 +109,10 @@ from .const import (
     DEFAULT_FALLBACK_TOLERANCE,
     DEFAULT_NEAR_DISTANCE,
     DEFAULT_OPPORTUNISTIC_HEATING,
-    DEFAULT_KICKSTART_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DOMAIN,
     EVENT_COALESCING_MAX_WAIT_SECONDS,
     EVENT_COALESCING_SECONDS,
-    KICKSTART_DOWNWARD_PROBE_CYCLES,
-    KICKSTART_ESCALATION_SECONDS,
-    KICKSTART_HOLD_OBSERVE_SECONDS,
-    KICKSTART_MAX_BOOST,
-    KICKSTART_SETTLE_SECONDS,
-    KICKSTART_STEP_INCREMENT,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
     TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS,
@@ -241,12 +231,14 @@ async def async_setup_entry(
         domain_data["active_cooling_session"] = None
     if "last_heating_off_time" not in domain_data:
         domain_data["last_heating_off_time"] = None
-    if "opportunistic_kickstart" not in domain_data:
-        domain_data["opportunistic_kickstart"] = False
-    if "opportunistic_kickstart_done" not in domain_data:
-        domain_data["opportunistic_kickstart_done"] = False
-    if "opportunistic_kickstart_target" not in domain_data:
-        domain_data["opportunistic_kickstart_target"] = None
+    if "idle_correction_heating" not in domain_data:
+        domain_data["idle_correction_heating"] = False
+    if "idle_correction_heating_done" not in domain_data:
+        domain_data["idle_correction_heating_done"] = False
+    if "idle_correction_heating_target" not in domain_data:
+        domain_data["idle_correction_heating_target"] = None
+    if "idle_correction_heating_devices" not in domain_data:
+        domain_data["idle_correction_heating_devices"] = {}
     if "idle_correction_active" not in domain_data:
         domain_data["idle_correction_active"] = False
     if "idle_correction_done" not in domain_data:
@@ -255,9 +247,11 @@ async def async_setup_entry(
         domain_data["idle_correction_target"] = None
     if "idle_correction_devices" not in domain_data:
         domain_data["idle_correction_devices"] = {}
-    if "kickstart_trv_profiles" not in domain_data:
-        domain_data["kickstart_trv_profiles"] = normalize_kickstart_trv_profiles(
-            stored_data.get("kickstart_trv_profiles")
+    if "idle_correction_trv_profiles" not in domain_data:
+        domain_data["idle_correction_trv_profiles"] = normalize_idle_correction_trv_profiles(
+            stored_data.get("idle_correction_trv_profiles")
+            if stored_data.get("idle_correction_trv_profiles") is not None
+            else stored_data.get("kickstart_trv_profiles")
         )
 
     raw_burner_cfg = (
@@ -785,7 +779,7 @@ async def async_setup_entry(
         return call_later(delay_sec, _on_window_timer)
 
     config_entry.async_on_unload(lambda: clear_window_debounce_timer(domain_data))
-    config_entry.async_on_unload(lambda: clear_kickstart_timer(domain_data))
+    config_entry.async_on_unload(lambda: clear_idle_correction_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_trv_retry_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_trv_ext_temp_timer(domain_data))
     config_entry.async_on_unload(lambda: clear_event_coalescing_timer(domain_data))
@@ -800,14 +794,14 @@ async def async_setup_entry(
 
     config_entry.async_on_unload(_clear_hvac_reset_on_unload)
 
-    async def _async_kickstart_timer_fired() -> None:
+    async def _async_idle_correction_timer_fired() -> None:
         invalidate_eval_cache(domain_data)
         await _async_apply_schedule_wrapper()
         evaluate_and_update_anomaly(hass, config_entry, domain_data)
         _async_update_all_entities(invalidate_cache=False)
 
-    def _schedule_kickstart_escalation_timer(delay_sec: float) -> None:
-        clear_kickstart_timer(domain_data)
+    def _schedule_idle_correction_timer(delay_sec: float) -> None:
+        clear_idle_correction_timer(domain_data)
         if delay_sec <= 0:
             return
         loop = getattr(hass, "loop", None)
@@ -816,12 +810,12 @@ async def async_setup_entry(
             return
 
         @ha_callback
-        def _on_kickstart_timer() -> None:
-            domain_data["opportunistic_kickstart_timer_handle"] = None
+        def _on_idle_correction_timer() -> None:
+            domain_data["idle_correction_timer_handle"] = None
             if hasattr(hass, "async_create_task"):
-                hass.async_create_task(_async_kickstart_timer_fired())
+                hass.async_create_task(_async_idle_correction_timer_fired())
 
-        domain_data["opportunistic_kickstart_timer_handle"] = call_later(delay_sec, _on_kickstart_timer)
+        domain_data["idle_correction_timer_handle"] = call_later(delay_sec, _on_idle_correction_timer)
 
     async def _async_trv_retry_timer_fired() -> None:
         invalidate_eval_cache(domain_data)
@@ -906,7 +900,7 @@ async def async_setup_entry(
                 domain_data,
                 event=event,
                 schedule_window_fn=_schedule_window_debounce_timer,
-                schedule_kickstart_fn=_schedule_kickstart_escalation_timer,
+                schedule_idle_correction_fn=_schedule_idle_correction_timer,
                 schedule_retry_fn=_schedule_trv_retry_timer,
                 schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
             )

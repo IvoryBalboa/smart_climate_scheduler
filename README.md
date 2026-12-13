@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.0.0)
+# Smart Climate Scheduler (v4.0.1)
 
 [![GitHub Release](https://img.shields.io/github/v/release/IvoryBalboa/smart_climate_scheduler?style=for-the-badge&color=amber)](https://github.com/IvoryBalboa/smart_climate_scheduler/releases)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
@@ -113,7 +113,7 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 5. Suche nach **Smart Climate Scheduler**, installiere die Integration und starte Home Assistant neu.
 
 ### Methode 2: Manuelle Installation
-1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.0.zip` herunter.
+1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.1.zip` herunter.
 2. Entpacke den Ordner `smart_climate_scheduler` nach:
    ```text
    /config/custom_components/smart_climate_scheduler/
@@ -296,10 +296,10 @@ data:
 ## Changelog
 
 <!-- CURRENT_CHANGELOG_START -->
-Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.0** (*Universelle Thermostat-Steuerung ohne Better Thermostat, strikte Entity-Picker & Minuten-Verzögerungen*):
-* **Vollständig universelle Direkttemperatur-Steuerung (ohne Better Thermostat)**: Sämtliche Abhängigkeiten und Bezüge zu *Better Thermostat* (`better_thermostat` in `manifest.json`, `control_mode`, `climate.set_preset_mode`, `tolerance_entity`, `bt_preset_*_temperatures`, `external_temp_ema`) wurden entfernt. Smart Climate Scheduler steuert nun universell beliebige Home-Assistant-Thermostate (z. B. Zigbee2MQTT, ZHA, Matter, Homematic, Z-Wave, Shelly TRV) direkt über `climate.set_temperature` und `climate.set_hvac_mode` (`heat` / `off`).
-* **Eigene Raum-Presets & synchronisierte Thermostat-Gruppen**: Jeder Raum verwaltet seine komplett eigene Preset-Liste (`custom_presets` mit Name, Zieltemperatur und Farbe) im Options-Flow oder direkt inline in der Lovelace-Karte und regelt beliebig viele verknüpfte `climate.*`-Entitäten synchron als Gruppe.
-* **Rein interne SCS-Hysterese & opportunistisches Mitheizen per Pro-Ventil-Kickstart**: Hysterese (`fallback_tolerance`) und opportunistisches Mitheizen arbeiten komplett autark innerhalb des Smart Climate Scheduler – ohne externe Toleranz-Entität. Bei laufendem Brenner hebt SCS den Sollwert pro Ventil individuell an (`kickstart_boost` oder Raum-Hysterese, mit automatischer stufenweiser Eskalation um `+0,5 K` bei trägen TRVs bis max. `+3,0 K`) und stellt den regulären Zielwert für jedes Ventil direkt nach eigener Ventilöffnung (`hvac_action=heating`), Brenner-Aus oder Fensteröffnung wieder her.
+Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.1** (*Bidirektionale Idle-Korrektur (Heiz- & Idle-Richtung)*):
+* **Bidirektionale Idle-Korrektur (Umbenennung von Kickstart → Idle-Korrektur)**: Die bisherige Ventil-Kickstart-Logik heißt nun überall einheitlich **Idle-Korrektur** (`idle_correction_*`) und korrigiert jetzt beide Richtungen automatisch:
+* **Heiz-Richtung (`heating`)**: Bleibt ein physisches TRV bei Heizbedarf im Leerlauf, wird der Sollwert schrittweise in `+0,1 K`-Schritten angehoben, bis das Ventil öffnet, und der nötige Halte-Offset (`hold_offset`) selbstlernend ermittelt.
+* **Idle-Richtung (`idle`)**: Wechselt das Raumthermostat auf `idle`, sendet der Scheduler zunächst den regulären Sollwert (`base_target_temp`), wartet 60 Sekunden und senkt den TRV-Sollwert danach bei Bedarf in `-0,1 K`-Schritten ab, bis das physische Ventil ebenfalls auf `idle` wechselt – inklusive Selbstlernen von `close_offset`, `close_hold_offset` und sanftem Abwärtstest nach 3 stabilen Zyklen.
 <!-- CURRENT_CHANGELOG_END -->
 
 ---

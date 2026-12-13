@@ -47,7 +47,8 @@ from .const import (
     CONF_FALLBACK_COOLING_RATE,
     CONF_FALLBACK_TOLERANCE,
     CONF_OPPORTUNISTIC_HEATING,
-    CONF_KICKSTART_BOOST,
+    CONF_IDLE_CORRECTION_BOOST,
+    CONF_LEGACY_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     CONF_PREHEAT_IGNORES_AWAY,
     CONF_AWAY_PRESET,
@@ -78,7 +79,7 @@ from .const import (
     DEFAULT_FALLBACK_COOLING_RATE,
     DEFAULT_FALLBACK_TOLERANCE,
     DEFAULT_OPPORTUNISTIC_HEATING,
-    DEFAULT_KICKSTART_BOOST,
+    DEFAULT_IDLE_CORRECTION_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_PREHEAT_IGNORES_AWAY,
     DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
@@ -339,17 +340,23 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                         data.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING),
                     )
                 ),
-                CONF_KICKSTART_BOOST: round(
+                CONF_IDLE_CORRECTION_BOOST: round(
                     max(
                         0.0,
                         min(
                             3.0,
                             _safe_float(
                                 options.get(
-                                    CONF_KICKSTART_BOOST,
-                                    data.get(CONF_KICKSTART_BOOST),
+                                    CONF_IDLE_CORRECTION_BOOST,
+                                    data.get(
+                                        CONF_IDLE_CORRECTION_BOOST,
+                                        options.get(
+                                            CONF_LEGACY_KICKSTART_BOOST,
+                                            data.get(CONF_LEGACY_KICKSTART_BOOST),
+                                        ),
+                                    ),
                                 ),
-                                DEFAULT_KICKSTART_BOOST,
+                                DEFAULT_IDLE_CORRECTION_BOOST,
                                 allow_zero_or_negative=True,
                             ),
                         ),
@@ -472,8 +479,10 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             "active_profile": self.active_profile,
             **self.settings_data,
         }
+        new_options.pop(CONF_LEGACY_KICKSTART_BOOST, None)
         new_data = dict(self.config_entry.data)
         new_data.update(self.settings_data)
+        new_data.pop(CONF_LEGACY_KICKSTART_BOOST, None)
         data_changed = new_data != dict(self.config_entry.data)
         options_changed = new_options != dict(self.config_entry.options)
         if data_changed:
@@ -972,14 +981,14 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             self.settings_data[CONF_OPPORTUNISTIC_HEATING] = bool(
                 user_input.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING)
             )
-            self.settings_data[CONF_KICKSTART_BOOST] = round(
+            self.settings_data[CONF_IDLE_CORRECTION_BOOST] = round(
                 max(
                     0.0,
                     min(
                         3.0,
                         _safe_float(
-                            user_input.get(CONF_KICKSTART_BOOST),
-                            DEFAULT_KICKSTART_BOOST,
+                            user_input.get(CONF_IDLE_CORRECTION_BOOST),
+                            DEFAULT_IDLE_CORRECTION_BOOST,
                             allow_zero_or_negative=True,
                         ),
                     ),
@@ -1026,7 +1035,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                     )
                 ),
                 vol.Optional(CONF_OPPORTUNISTIC_HEATING): BooleanSelector(),
-                vol.Optional(CONF_KICKSTART_BOOST): NumberSelector(
+                vol.Optional(CONF_IDLE_CORRECTION_BOOST): NumberSelector(
                     NumberSelectorConfig(
                         min=0.0, max=3.0, step=0.1, unit_of_measurement="K", mode=NumberSelectorMode.BOX
                     )
