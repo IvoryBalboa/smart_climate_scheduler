@@ -2,6 +2,11 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.0.2 – Persistenter Fensterstatus über Home-Assistant-Neustarts
+
+- **Fenster-Offen-Zustand überlebt Neustarts (`window_open` & Verzögerungstimer)**: Der wirksame Fensterstatus (`window_state` inkl. `effective_open`, `saved_hvac_modes` sowie laufender Öffnungs-/Schließverzögerung samt Ablaufzeitpunkt) wird nun im Raum-Speicher persistiert und beim Start von Home Assistant direkt wiederhergestellt.
+- **Schutz vor Start-Fehlzuständen**: Temporär noch nicht verfügbare Fenstersensoren (`unavailable`/`unknown`) während des Home-Assistant-Starts setzen einen aktiven Fenster-Offen-Zustand nicht mehr zurück. War ein Fenster ohne gespeicherten Zustand bereits länger als die eingestellte Öffnungsverzögerung geöffnet (`last_changed`), greift `window_open = true` ebenfalls sofort ohne erneute Wartezeit.
+
 ## v4.0.1 – Bidirektionale Idle-Korrektur (Heiz- & Idle-Richtung)
 
 - **Bidirektionale Idle-Korrektur (Umbenennung von Kickstart → Idle-Korrektur)**: Die bisherige Ventil-Kickstart-Logik heißt nun überall einheitlich **Idle-Korrektur** (`idle_correction_*`) und korrigiert jetzt beide Richtungen automatisch:

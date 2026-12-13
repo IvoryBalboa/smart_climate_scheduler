@@ -51,6 +51,7 @@ from .storage import (
     ClimateSchedulerStorage,
     deserialize_active_session,
     deserialize_preheat_state,
+    deserialize_window_state,
 )
 
 PLATFORMS: list[Platform] = [
@@ -173,6 +174,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if stored_data.get("preheat_state") is not None and restored_preheat is None:
         await storage.async_save_data({"preheat_state": None})
 
+    restored_window_state = deserialize_window_state(stored_data.get("window_state"))
+
     hass.data[DOMAIN][entry.entry_id] = {
         "data": entry.data,
         "automation_enabled": automation_enabled,
@@ -209,6 +212,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "anomaly_state": {},
         "_defer_registry_sync": True,
     }
+    if restored_window_state is not None:
+        hass.data[DOMAIN][entry.entry_id]["window_state"] = restored_window_state
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

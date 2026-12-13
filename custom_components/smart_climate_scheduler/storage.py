@@ -203,6 +203,57 @@ def deserialize_preheat_state(raw: Any) -> dict[str, Any] | None:
     return serialize_preheat_state(raw)
 
 
+def serialize_window_state(raw: Any) -> dict[str, Any] | None:
+    """Normalisiert den Fenster-Entprellungszustand für persistente Speicherung über HA-Neustarts."""
+    if not isinstance(raw, dict) or not raw.get("initialized"):
+        return None
+    eff_open = bool(raw.get("effective_open", False))
+    p_action = raw.get("pending_action")
+    if p_action not in ("pause", "resume"):
+        p_action = None
+    raw_until = raw.get("pending_until")
+    p_until = str(raw_until).strip() if isinstance(raw_until, str) and raw_until.strip() else None
+    if p_action is None:
+        p_until = None
+    raw_modes = raw.get("saved_hvac_modes")
+    saved_modes = (
+        {
+            str(k).strip(): str(v).strip().lower()
+            for k, v in raw_modes.items()
+            if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+        }
+        if isinstance(raw_modes, dict)
+        else {}
+    )
+    if not eff_open and p_action is None and not saved_modes:
+        return None
+    return {
+        "effective_open": eff_open,
+        "pending_action": p_action,
+        "pending_until": p_until,
+        "saved_hvac_modes": saved_modes,
+        "initialized": True,
+    }
+
+
+def deserialize_window_state(raw: Any) -> dict[str, Any] | None:
+    """Stellt einen gespeicherten Fenster-Entprellungszustand nach HA-Neustart wieder her."""
+    ser = serialize_window_state(raw)
+    if not ser:
+        return None
+    eff_open = bool(ser["effective_open"])
+    return {
+        "raw_open": eff_open,
+        "effective_open": eff_open,
+        "pending_action": ser["pending_action"],
+        "pending_until": ser["pending_until"],
+        "pending_until_mono": None,
+        "timer_handle": None,
+        "saved_hvac_modes": dict(ser["saved_hvac_modes"]),
+        "initialized": True,
+    }
+
+
 def _normalize_patch(patch: dict) -> dict:
     cleaned_patch: dict = {}
     for k, v in patch.items():
@@ -224,6 +275,8 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = serialize_preheat_state(v)
         elif k == "burner_cycle_stats":
             cleaned_patch[k] = serialize_burner_cycle_stats(v)
+        elif k == "window_state":
+            cleaned_patch[k] = serialize_window_state(v)
         else:
             cleaned_patch[k] = v
     return cleaned_patch
@@ -259,6 +312,7 @@ class ClimateSchedulerStorage:
                 "active_session": None,
                 "preheat_state": None,
                 "burner_cycle_stats": None,
+                "window_state": None,
             }
             await self._store.async_save(data)
         else:
@@ -289,6 +343,7 @@ class ClimateSchedulerStorage:
             data["active_session"] = serialize_active_session(data.get("active_session"))
             data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
             data["burner_cycle_stats"] = serialize_burner_cycle_stats(data.get("burner_cycle_stats"))
+            data["window_state"] = serialize_window_state(data.get("window_state"))
             if migrated_legacy_profiles:
                 await self._store.async_save(data)
 

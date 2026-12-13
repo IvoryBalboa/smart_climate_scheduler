@@ -14,6 +14,7 @@ from typing import Any, Callable
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import callback as ha_callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ANOMALY_DETECTION_ENABLED,
@@ -722,7 +723,7 @@ def compute_room_desired_heating_state(
     if isinstance(win_state, dict) and win_state.get("initialized"):
         effective_win_open = bool(win_state.get("effective_open", False))
     elif hass and config_entry:
-        effective_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
+        effective_win_open = get_effective_window_open(domain_data, hass, config_entry)
     else:
         effective_win_open = False
     window_paused = bool(effective_win_open and win_pause_enabled)
@@ -1241,23 +1242,61 @@ def is_sensor_window_open(state_obj: Any) -> bool:
     return st_val in ("on", "open", "true", "1", "detected", "tilted")
 
 
+def _safe_dt_diff_seconds(earlier: Any, later: Any) -> float | None:
+    """Berechnet (later - earlier) in Sekunden tolerant gegenüber tz-naiv/aware."""
+    if not isinstance(earlier, datetime) or not isinstance(later, datetime):
+        return None
+    try:
+        if (earlier.tzinfo is None) != (later.tzinfo is None):
+            return (later.replace(tzinfo=None) - earlier.replace(tzinfo=None)).total_seconds()
+        return (later - earlier).total_seconds()
+    except Exception:
+        return None
+
+
+def get_window_sensors_status(
+    hass: Any,
+    config_entry: Any,
+) -> tuple[bool, list[str], bool, datetime | None]:
+    """Prüft Fenster-/Tür-Sensoren inkl. Start-Verfügbarkeit und frühestem Öffnungszeitpunkt."""
+    states_mgr = getattr(hass, "states", None) if hass else None
+    win_sensors = get_window_sensors(config_entry)
+    if not states_mgr or not win_sensors:
+        return False, [], False, None
+
+    open_sources: list[str] = []
+    any_known = False
+    earliest_open_dt: datetime | None = None
+    for ws_id in win_sensors:
+        st = states_mgr.get(ws_id)
+        if not st:
+            continue
+        st_val = str(getattr(st, "state", "") or "").strip().lower()
+        if st_val not in ("unavailable", "unknown", "none", ""):
+            any_known = True
+        if is_sensor_window_open(st):
+            open_sources.append(ws_id)
+            lc = getattr(st, "last_changed", None)
+            if isinstance(lc, datetime):
+                if earliest_open_dt is None:
+                    earliest_open_dt = lc
+                else:
+                    diff = _safe_dt_diff_seconds(lc, earliest_open_dt)
+                    if diff is not None and diff > 0:
+                        earliest_open_dt = lc
+
+    all_unavailable = bool(win_sensors) and (not any_known)
+    return bool(open_sources), open_sources, all_unavailable, earliest_open_dt
+
+
 def get_raw_window_open(
     hass: Any,
     config_entry: Any,
     climate_entities: list[str] | None = None,
 ) -> tuple[bool, list[str]]:
     """Prüft unverzögert, ob mindestens ein konfigurierter Fenster-/Tür-Sensor 'offen' meldet."""
-    states_mgr = getattr(hass, "states", None) if hass else None
-    if not states_mgr:
-        return False, []
-
-    open_sources: list[str] = []
-    for ws_id in get_window_sensors(config_entry):
-        st = states_mgr.get(ws_id)
-        if is_sensor_window_open(st):
-            open_sources.append(ws_id)
-
-    return bool(open_sources), open_sources
+    is_open, open_sources, _, _ = get_window_sensors_status(hass, config_entry)
+    return is_open, open_sources
 
 
 def clear_window_debounce_timer(domain_data: dict[str, Any] | None) -> None:
@@ -1469,10 +1508,12 @@ def evaluate_window_debounce(
     now_mono: float | None = None,
     now_dt: datetime | None = None,
     schedule_fn: Callable[[float], Any] | None = None,
+    sensors_unavailable: bool = False,
+    open_since_dt: datetime | None = None,
 ) -> dict[str, Any]:
     """Entprellungs-Zustandsautomat für verzögerte Fenster-Auf- und Fenster-Zu-Reaktion."""
     now_m = time_mod.monotonic() if now_mono is None else float(now_mono)
-    cur_dt = now_dt or datetime.now()
+    cur_dt = now_dt or (dt_util.now() if hasattr(dt_util, "now") else datetime.now())
 
     if not isinstance(domain_data, dict):
         return {
@@ -1503,6 +1544,43 @@ def evaluate_window_debounce(
     prev_effective = bool(w_state.get("effective_open", False))
     transition: str | None = None
 
+    def _parse_pending_until(raw_iso: Any) -> datetime | None:
+        if not isinstance(raw_iso, str) or not raw_iso.strip():
+            return None
+        try:
+            return datetime.fromisoformat(raw_iso.strip())
+        except Exception:
+            return None
+
+    # Während des HA-Starts (Sensoren noch unavailable/unknown) einen wiederhergestellten Fensterzustand nicht verwerfen
+    if w_state.get("initialized") and sensors_unavailable:
+        p_action = w_state.get("pending_action")
+        if p_action in ("pause", "resume") and w_state.get("pending_until_mono") is None:
+            p_dt = _parse_pending_until(w_state.get("pending_until"))
+            rem = _safe_dt_diff_seconds(cur_dt, p_dt) if p_dt is not None else None
+            if rem is not None:
+                if rem <= 0:
+                    clear_window_debounce_timer(domain_data)
+                    new_eff = p_action == "pause"
+                    w_state["effective_open"] = new_eff
+                    w_state["raw_open"] = new_eff
+                    w_state["pending_action"] = None
+                    w_state["pending_until"] = None
+                    w_state["pending_until_mono"] = None
+                    transition = "opened" if new_eff else "closed"
+                else:
+                    w_state["pending_until_mono"] = now_m + rem
+                    if callable(schedule_fn):
+                        w_state["timer_handle"] = schedule_fn(rem)
+        return {
+            "raw_open": bool(w_state.get("raw_open", False)),
+            "effective_open": bool(w_state.get("effective_open", False)),
+            "pending_action": w_state.get("pending_action"),
+            "pending_until": w_state.get("pending_until"),
+            "pending_until_mono": w_state.get("pending_until_mono"),
+            "transition": transition,
+        }
+
     if not w_state.get("initialized"):
         w_state["initialized"] = True
         w_state["raw_open"] = bool(raw_open)
@@ -1521,6 +1599,36 @@ def evaluate_window_debounce(
                 "pending_until_mono": None,
                 "transition": transition,
             }
+        elapsed_open = _safe_dt_diff_seconds(open_since_dt, cur_dt) if open_since_dt is not None else None
+        if elapsed_open is not None and elapsed_open >= open_delay:
+            w_state["effective_open"] = True
+            w_state["pending_action"] = None
+            w_state["pending_until"] = None
+            w_state["pending_until_mono"] = None
+            return {
+                "raw_open": True,
+                "effective_open": True,
+                "pending_action": None,
+                "pending_until": None,
+                "pending_until_mono": None,
+                "transition": "opened",
+            }
+        if elapsed_open is not None and 0 < elapsed_open < open_delay:
+            rem_open = max(1.0, float(open_delay) - elapsed_open)
+            clear_window_debounce_timer(domain_data)
+            w_state["pending_action"] = "pause"
+            w_state["pending_until_mono"] = now_m + rem_open
+            w_state["pending_until"] = (cur_dt + timedelta(seconds=rem_open)).isoformat()
+            if callable(schedule_fn):
+                w_state["timer_handle"] = schedule_fn(rem_open)
+            return {
+                "raw_open": True,
+                "effective_open": False,
+                "pending_action": "pause",
+                "pending_until": w_state.get("pending_until"),
+                "pending_until_mono": w_state.get("pending_until_mono"),
+                "transition": None,
+            }
 
     w_state["raw_open"] = bool(raw_open)
 
@@ -1537,22 +1645,42 @@ def evaluate_window_debounce(
             transition = "opened" if raw_open else "closed"
         else:
             pending_until_mono = w_state.get("pending_until_mono")
-            if w_state.get("pending_action") != target_action or pending_until_mono is None:
-                clear_window_debounce_timer(domain_data)
-                until_mono = now_m + delay_sec
-                until_dt = cur_dt + timedelta(seconds=delay_sec)
-                w_state["pending_action"] = target_action
-                w_state["pending_until_mono"] = until_mono
-                w_state["pending_until"] = until_dt.isoformat()
-                if callable(schedule_fn):
-                    w_state["timer_handle"] = schedule_fn(delay_sec)
-            elif now_m >= float(pending_until_mono):
-                clear_window_debounce_timer(domain_data)
-                w_state["effective_open"] = bool(raw_open)
-                w_state["pending_action"] = None
-                w_state["pending_until"] = None
-                w_state["pending_until_mono"] = None
-                transition = "opened" if raw_open else "closed"
+            restored_handled = False
+            if w_state.get("pending_action") == target_action and pending_until_mono is None:
+                p_dt = _parse_pending_until(w_state.get("pending_until"))
+                rem = _safe_dt_diff_seconds(cur_dt, p_dt) if p_dt is not None else None
+                if rem is not None:
+                    restored_handled = True
+                    clear_window_debounce_timer(domain_data)
+                    if rem <= 0:
+                        w_state["effective_open"] = bool(raw_open)
+                        w_state["pending_action"] = None
+                        w_state["pending_until"] = None
+                        w_state["pending_until_mono"] = None
+                        transition = "opened" if raw_open else "closed"
+                    else:
+                        rem_clamped = min(float(delay_sec), max(1.0, rem))
+                        w_state["pending_until_mono"] = now_m + rem_clamped
+                        if callable(schedule_fn):
+                            w_state["timer_handle"] = schedule_fn(rem_clamped)
+
+            if not restored_handled:
+                if w_state.get("pending_action") != target_action or pending_until_mono is None:
+                    clear_window_debounce_timer(domain_data)
+                    until_mono = now_m + delay_sec
+                    until_dt = cur_dt + timedelta(seconds=delay_sec)
+                    w_state["pending_action"] = target_action
+                    w_state["pending_until_mono"] = until_mono
+                    w_state["pending_until"] = until_dt.isoformat()
+                    if callable(schedule_fn):
+                        w_state["timer_handle"] = schedule_fn(delay_sec)
+                elif now_m >= float(pending_until_mono):
+                    clear_window_debounce_timer(domain_data)
+                    w_state["effective_open"] = bool(raw_open)
+                    w_state["pending_action"] = None
+                    w_state["pending_until"] = None
+                    w_state["pending_until_mono"] = None
+                    transition = "opened" if raw_open else "closed"
     else:
         # Rohzustand entspricht bereits dem effektiven Zustand -> laufende Gegen-Verzögerung abbrechen
         if w_state.get("pending_action") is not None:
@@ -1582,12 +1710,17 @@ def get_effective_window_open(
         if isinstance(w_state, dict) and w_state.get("initialized"):
             return bool(w_state.get("effective_open", False))
     if hass and config_entry:
-        raw_open, _ = get_raw_window_open(hass, config_entry)
+        raw_open, _, _, earliest_open_dt = get_window_sensors_status(hass, config_entry)
         open_delay, _, _ = get_window_delays(config_entry)
         if not raw_open:
             return False
         if open_delay == 0 or not get_window_sensors(config_entry):
             return True
+        if earliest_open_dt is not None:
+            now_ref = dt_util.now() if hasattr(dt_util, "now") else datetime.now(earliest_open_dt.tzinfo)
+            elapsed = _safe_dt_diff_seconds(earliest_open_dt, now_ref)
+            if elapsed is not None and elapsed >= open_delay * 60:
+                return True
     return False
 
 

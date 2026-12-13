@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.0.1)
+# Smart Climate Scheduler (v4.0.2)
 
 [![GitHub Release](https://img.shields.io/github/v/release/IvoryBalboa/smart_climate_scheduler?style=for-the-badge&color=amber)](https://github.com/IvoryBalboa/smart_climate_scheduler/releases)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
@@ -113,7 +113,7 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 5. Suche nach **Smart Climate Scheduler**, installiere die Integration und starte Home Assistant neu.
 
 ### Methode 2: Manuelle Installation
-1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.1.zip` herunter.
+1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.2.zip` herunter.
 2. Entpacke den Ordner `smart_climate_scheduler` nach:
    ```text
    /config/custom_components/smart_climate_scheduler/
@@ -296,10 +296,9 @@ data:
 ## Changelog
 
 <!-- CURRENT_CHANGELOG_START -->
-Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.1** (*Bidirektionale Idle-Korrektur (Heiz- & Idle-Richtung)*):
-* **Bidirektionale Idle-Korrektur (Umbenennung von Kickstart → Idle-Korrektur)**: Die bisherige Ventil-Kickstart-Logik heißt nun überall einheitlich **Idle-Korrektur** (`idle_correction_*`) und korrigiert jetzt beide Richtungen automatisch:
-* **Heiz-Richtung (`heating`)**: Bleibt ein physisches TRV bei Heizbedarf im Leerlauf, wird der Sollwert schrittweise in `+0,1 K`-Schritten angehoben, bis das Ventil öffnet, und der nötige Halte-Offset (`hold_offset`) selbstlernend ermittelt.
-* **Idle-Richtung (`idle`)**: Wechselt das Raumthermostat auf `idle`, sendet der Scheduler zunächst den regulären Sollwert (`base_target_temp`), wartet 60 Sekunden und senkt den TRV-Sollwert danach bei Bedarf in `-0,1 K`-Schritten ab, bis das physische Ventil ebenfalls auf `idle` wechselt – inklusive Selbstlernen von `close_offset`, `close_hold_offset` und sanftem Abwärtstest nach 3 stabilen Zyklen.
+Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.2** (*Persistenter Fensterstatus über Home-Assistant-Neustarts*):
+* **Fenster-Offen-Zustand überlebt Neustarts (`window_open` & Verzögerungstimer)**: Der wirksame Fensterstatus (`window_state` inkl. `effective_open`, `saved_hvac_modes` sowie laufender Öffnungs-/Schließverzögerung samt Ablaufzeitpunkt) wird nun im Raum-Speicher persistiert und beim Start von Home Assistant direkt wiederhergestellt.
+* **Schutz vor Start-Fehlzuständen**: Temporär noch nicht verfügbare Fenstersensoren (`unavailable`/`unknown`) während des Home-Assistant-Starts setzen einen aktiven Fenster-Offen-Zustand nicht mehr zurück. War ein Fenster ohne gespeicherten Zustand bereits länger als die eingestellte Öffnungsverzögerung geöffnet (`last_changed`), greift `window_open = true` ebenfalls sofort ohne erneute Wartezeit.
 <!-- CURRENT_CHANGELOG_END -->
 
 ---

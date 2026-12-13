@@ -31,10 +31,10 @@ from .helpers import (
     evaluate_window_debounce,
     get_climate_entities,
     get_idle_correction_boost,
-    get_raw_window_open,
     get_target_hvac_mode,
     get_trv_idle_correction_profile,
     get_window_delays,
+    get_window_sensors_status,
     is_hass_starting,
     is_in_startup_grace,
     normalize_idle_correction_trv_profiles,
@@ -42,6 +42,7 @@ from .helpers import (
     reset_idle_correction_direction,
     safe_float as _safe_float,
 )
+from .storage import serialize_window_state
 from .trv_dispatch import (
     async_dispatch_trv_hvac_mode,
     async_dispatch_trv_temperature,
@@ -220,7 +221,8 @@ async def _async_apply_schedule_climate_actions(
         clear_trv_retry_timer(domain_data)
         return
 
-    raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
+    prev_win_persisted = serialize_window_state(domain_data.get("window_state"))
+    raw_win_open, _, win_sensors_unavail, win_open_since_dt = get_window_sensors_status(hass, config_entry)
     open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
     win_debounce = evaluate_window_debounce(
         domain_data,
@@ -229,12 +231,28 @@ async def _async_apply_schedule_climate_actions(
         close_delay_seconds=close_delay_min * 60,
         now_dt=_sensor_mod.dt_util.now(),
         schedule_fn=schedule_window_fn,
+        sensors_unavailable=win_sensors_unavail,
+        open_since_dt=win_open_since_dt,
     )
     effective_win_open = bool(win_debounce.get("effective_open", False))
     window_or_door_open = effective_win_open
     if win_debounce.get("transition") is not None:
         invalidate_eval_cache(domain_data)
         reset_trv_dispatch_state(domain_data)
+
+    async def _async_persist_window_state_if_changed() -> None:
+        new_win_persisted = serialize_window_state(domain_data.get("window_state"))
+        if new_win_persisted == prev_win_persisted:
+            return
+        storage_obj = domain_data.get("storage")
+        save_fn = getattr(storage_obj, "async_save_data", None) if storage_obj else None
+        if callable(save_fn):
+            try:
+                save_res = save_fn({"window_state": new_win_persisted})
+                if inspect.isawaitable(save_res):
+                    await save_res
+            except Exception as err:
+                _LOGGER.debug("Fehler beim Speichern des Fensterstatus: %s", err)
 
     state_snap = compute_room_desired_heating_state(
         hass, config_entry, domain_data, eval_fn=_sensor_mod.evaluate_state
@@ -344,6 +362,7 @@ async def _async_apply_schedule_climate_actions(
             schedule_retry_fn(max(1.0, next_trv_retry - now_m_win))
         else:
             clear_trv_retry_timer(domain_data)
+        await _async_persist_window_state_if_changed()
         return
 
     ev_data = getattr(event, "data", None) if event is not None else None
@@ -1380,6 +1399,8 @@ async def _async_apply_schedule_climate_actions(
                     await save_res
             except Exception as err:
                 _LOGGER.debug("Fehler beim Speichern der TRV-Idle-Korrektur-Profile: %s", err)
+
+    await _async_persist_window_state_if_changed()
 
     any_active = any(
         isinstance(dev_states.get(cid), dict) and dev_states[cid].get("active", False)

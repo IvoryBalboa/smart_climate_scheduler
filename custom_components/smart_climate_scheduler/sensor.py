@@ -137,6 +137,7 @@ from .storage import (
     ClimateSchedulerStorage,
     deserialize_active_session,
     deserialize_preheat_state,
+    deserialize_window_state,
     serialize_preheat_state,
 )
 from .external_temp_sync import (
@@ -253,6 +254,10 @@ async def async_setup_entry(
             if stored_data.get("idle_correction_trv_profiles") is not None
             else stored_data.get("kickstart_trv_profiles")
         )
+    if "window_state" not in domain_data:
+        restored_win = deserialize_window_state(stored_data.get("window_state"))
+        if restored_win is not None:
+            domain_data["window_state"] = restored_win
 
     raw_burner_cfg = (
         config_entry.options.get(CONF_HEATING_ACTIVE_SENSOR)
