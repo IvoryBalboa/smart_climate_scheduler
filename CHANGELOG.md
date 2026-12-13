@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.0.4 – Zeitbasierte EMA-Glättung für Raumtemperatur und TRV-Sync
+
+- **Konfigurierbare zeitbasierte EMA-Raumtemperaturglättung (`room_temp_ema_minutes`)**: Im Einrichtungsassistenten und unter *Geräte & Sensoren* lässt sich pro Raum eine Zeitkonstante von `0–60` Minuten (`0` = deaktiviert) für einen kontinuierlichen zeitbasierten Tiefpassfilter (`α = 1 - exp(-Δt / (τ · 60))`) festlegen – übersetzt in allen 7 Sprachen.
+- **Beruhigte Hysterese & externer TRV-Abgleich**: Regelung, Hysterese-Schaltung, Vorheiz-/Abkühlbewertung, virtuelles Raumthermostat sowie der externe TRV-Temperatur-Sync (`number.*` inkl. Vorab-Filter) nutzen den EMA-geglätteten Wert; der minütliche Hintergrund-Tick führt die Konvergenz auch ohne neue Sensor-Events nahtlos weiter.
+- **Transparente Diagnose-Attribute & unverfälschte Lernwerte**: Der ungemittelte Rohwert bleibt als Diagnoseattribut (`raw_current_temperature` bzw. im Debug-Sensor) erhalten; Aufheiz-/Abkühlraten-Messung sowie der Anomalie-Wächter arbeiten weiterhin direkt auf den Rohdaten.
+
 ## v4.0.3 – Zuverlässige Fenstererkennung während Home-Assistant-Neustarts
 
 - **Fenster-Entprellung unabhängig von TRV-Verfügbarkeit beim Start**: Fensteröffnungen während eines Neustarts werden jetzt auch dann sofort erfasst und der Öffnungs-Timer gestartet, wenn die Thermostate (`climate.*`) beim Booten kurzzeitig noch `unavailable` sind.

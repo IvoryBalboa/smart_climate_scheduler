@@ -18,12 +18,14 @@ from .const import (
 )
 from .helpers import (
     get_climate_entities,
+    get_room_temp_ema_minutes,
     get_room_temp_sensor,
     get_sync_external_temp_config,
     is_hass_starting,
     is_in_startup_grace,
     resolve_external_temp_number_targets,
     round_temp_half_up,
+    update_room_temp_ema_state,
 )
 from .trv_dispatch import (
     async_dispatch_trv_external_temperature,
@@ -170,6 +172,22 @@ async def async_sync_external_temperature_to_trvs(
         entry_name = getattr(config_entry, "title", None) or config_entry.entry_id
         now_mono = _sensor_mod.time_mod.monotonic()
         now_dt = _sensor_mod.dt_util.utcnow()
+        ema_minutes = get_room_temp_ema_minutes(config_entry)
+        temp_info = update_room_temp_ema_state(
+            domain_data,
+            room_temp_val,
+            room_temp_sensor,
+            ema_minutes,
+            now_mono=now_mono,
+            advance_ema=True,
+        )
+        sync_temp_val = float(temp_info["effective_temp"])
+        domain_data["_last_ext_temp_sync_diag"] = {
+            "raw_temp": temp_info["raw_temp"],
+            "synced_temp": round_temp_half_up(sync_temp_val),
+            "ema_active": temp_info["ema_active"],
+            "ema_minutes": ema_minutes,
+        }
         if len(targets) > 1:
             await asyncio.gather(
                 *(
@@ -179,7 +197,7 @@ async def async_sync_external_temperature_to_trvs(
                         domain_data,
                         target["lock_id"],
                         target["number_entity"],
-                        room_temp_val,
+                        sync_temp_val,
                         climate_id=target.get("climate_entity"),
                         now_mono=now_mono,
                         now_dt=now_dt,
@@ -197,7 +215,7 @@ async def async_sync_external_temperature_to_trvs(
                 domain_data,
                 target["lock_id"],
                 target["number_entity"],
-                room_temp_val,
+                sync_temp_val,
                 climate_id=target.get("climate_entity"),
                 now_mono=now_mono,
                 now_dt=now_dt,
@@ -268,7 +286,16 @@ def _can_skip_ext_temp_sync_task(
         return False
 
     now_mono = _sensor_mod.time_mod.monotonic()
-    raw_round = round_temp_half_up(room_temp_val)
+    ema_minutes = get_room_temp_ema_minutes(config_entry)
+    temp_info = update_room_temp_ema_state(
+        domain_data,
+        room_temp_val,
+        room_temp_sensor,
+        ema_minutes,
+        now_mono=now_mono,
+        advance_ema=False,
+    )
+    raw_round = round_temp_half_up(float(temp_info["effective_temp"]))
 
     for target in targets:
         nid = target["number_entity"]

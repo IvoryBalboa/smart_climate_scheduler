@@ -32,6 +32,7 @@ from .const import (
     CONF_LEGACY_KICKSTART_BOOST,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_PREHEAT_ENABLED,
+    CONF_ROOM_TEMP_EMA_MINUTES,
     CONF_ROOM_TEMP_SENSOR,
     CONF_SYNC_EXTERNAL_TEMP_TO_TRV,
     CONF_WINDOW_CLOSE_DELAY_MINUTES,
@@ -50,6 +51,7 @@ from .const import (
     DEFAULT_IDLE_CORRECTION_BOOST,
     DEFAULT_OPPORTUNISTIC_HEATING,
     DEFAULT_PREHEAT_ENABLED,
+    DEFAULT_ROOM_TEMP_EMA_MINUTES,
     DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
     DEFAULT_WINDOW_CLOSE_DELAY_MINUTES,
     DEFAULT_WINDOW_OPEN_DELAY_MINUTES,
@@ -57,6 +59,7 @@ from .const import (
     DOMAIN,
     EXT_TEMP_TARGETS_CACHE_SECONDS,
     IDLE_CORRECTION_MAX_BOOST,
+    MAX_ROOM_TEMP_EMA_MINUTES,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
     STARTUP_GRACE_SECONDS,
@@ -730,11 +733,25 @@ def compute_room_desired_heating_state(
 
     room_temp_source: str | None = None
     resolved_current_temp: float | None = None
+    raw_current_temp: float | None = None
+    ema_minutes = get_room_temp_ema_minutes(config_entry)
+    ema_active = False
     if current_temp is not None:
         resolved_current_temp = safe_float(current_temp, None, allow_zero_or_negative=True)
+        raw_current_temp = resolved_current_temp
         room_temp_source = "explicit"
     elif hass and config_entry:
-        resolved_current_temp, room_temp_source = get_room_current_temperature(hass, config_entry, climate_entities)
+        temp_info = resolve_room_temperatures(
+            hass,
+            config_entry,
+            domain_data,
+            climate_entities=climate_entities,
+        )
+        resolved_current_temp = temp_info["effective_temp"]
+        raw_current_temp = temp_info["raw_temp"]
+        room_temp_source = temp_info["source"]
+        ema_minutes = temp_info["ema_minutes"]
+        ema_active = temp_info["ema_active"]
 
     available_devices: list[tuple[str, Any]] = []
     heating_thermostats: list[str] = []
@@ -913,6 +930,9 @@ def compute_room_desired_heating_state(
         "climate_mode": climate_mode,
         "target_temp": base_target_temp,
         "current_temp": rounded_current_temp,
+        "raw_current_temp": round(float(raw_current_temp), 2) if raw_current_temp is not None else None,
+        "ema_active": ema_active,
+        "room_temp_ema_minutes": ema_minutes,
         "room_temp_source": room_temp_source,
         "window_open": effective_win_open,
         "window_paused": window_paused,
@@ -1141,6 +1161,142 @@ def get_room_current_temperature(
     """Ermittelt aktuelle Raumtemperatur + aktive Quelle (externer Sensor oder Thermostat-Gruppe)."""
     temp, src, _ = get_room_temp_with_timestamp(hass, config_entry, climate_entities)
     return temp, src
+
+
+def get_room_temp_ema_minutes(config_entry: Any) -> int:
+    """Liest die konfigurierte EMA-Zeitkonstante in Minuten (0 = Glättung deaktiviert)."""
+    if not config_entry:
+        return DEFAULT_ROOM_TEMP_EMA_MINUTES
+    options = getattr(config_entry, "options", None) or {}
+    data = getattr(config_entry, "data", None) or {}
+    raw = options.get(CONF_ROOM_TEMP_EMA_MINUTES)
+    if raw is None:
+        raw = data.get(CONF_ROOM_TEMP_EMA_MINUTES)
+    if raw is None or raw == "":
+        return DEFAULT_ROOM_TEMP_EMA_MINUTES
+    parsed = safe_float(raw, float(DEFAULT_ROOM_TEMP_EMA_MINUTES), allow_zero_or_negative=True)
+    if parsed is None:
+        return DEFAULT_ROOM_TEMP_EMA_MINUTES
+    return max(0, min(MAX_ROOM_TEMP_EMA_MINUTES, int(round(parsed))))
+
+
+def apply_time_based_temp_ema(
+    raw_temp: float,
+    prev_ema: float | None,
+    elapsed_seconds: float,
+    tau_minutes: float,
+) -> float:
+    """Berechnet einen zeitbasierten EMA-Schritt: alpha = 1 - exp(-dt / (tau * 60))."""
+    raw_f = float(raw_temp)
+    if tau_minutes <= 0 or prev_ema is None:
+        return raw_f
+    try:
+        prev_f = float(prev_ema)
+    except (ValueError, TypeError):
+        return raw_f
+    if math.isnan(prev_f) or math.isinf(prev_f):
+        return raw_f
+    dt_sec = max(0.0, float(elapsed_seconds))
+    if dt_sec <= 0.0:
+        return prev_f
+    tau_sec = float(tau_minutes) * 60.0
+    ratio = dt_sec / tau_sec
+    alpha = 1.0 if ratio >= 20.0 else -math.expm1(-ratio)
+    return prev_f + alpha * (raw_f - prev_f)
+
+
+def update_room_temp_ema_state(
+    domain_data: dict[str, Any] | None,
+    raw_temp: float,
+    source: str | None,
+    ema_minutes: int,
+    *,
+    now_mono: float | None = None,
+    advance_ema: bool = True,
+) -> dict[str, Any]:
+    """Aktualisiert bzw. liest den zeitbasierten EMA-Zustand einer Raumtemperatur."""
+    raw_f = float(raw_temp)
+    raw_rounded = round(raw_f, 2)
+    tau = max(0, min(MAX_ROOM_TEMP_EMA_MINUTES, int(ema_minutes)))
+    if tau <= 0:
+        if isinstance(domain_data, dict):
+            domain_data.pop("_room_temp_ema_state", None)
+        return {
+            "effective_temp": raw_rounded,
+            "raw_temp": raw_rounded,
+            "source": source,
+            "ema_minutes": 0,
+            "ema_active": False,
+            "converged": True,
+        }
+
+    cur_mono = time_mod.monotonic() if now_mono is None else float(now_mono)
+    existing = domain_data.get("_room_temp_ema_state") if isinstance(domain_data, dict) else None
+    same_source = isinstance(existing, dict) and existing.get("source") == source
+    prev_val = existing.get("value") if same_source else None
+
+    if prev_val is None:
+        new_val = raw_f
+    else:
+        last_mono = existing.get("last_mono")
+        try:
+            elapsed = max(0.0, cur_mono - float(last_mono)) if last_mono is not None else 0.0
+        except (ValueError, TypeError):
+            elapsed = 0.0
+        new_val = apply_time_based_temp_ema(raw_f, float(prev_val), elapsed, float(tau))
+
+    if advance_ema and isinstance(domain_data, dict):
+        domain_data["_room_temp_ema_state"] = {
+            "value": float(new_val),
+            "last_mono": cur_mono,
+            "last_raw": raw_f,
+            "source": source,
+            "ema_minutes": tau,
+        }
+
+    return {
+        "effective_temp": round(float(new_val), 2),
+        "raw_temp": raw_rounded,
+        "source": source,
+        "ema_minutes": tau,
+        "ema_active": True,
+        "converged": abs(float(new_val) - raw_f) < 0.01,
+    }
+
+
+def resolve_room_temperatures(
+    hass: Any,
+    config_entry: Any,
+    domain_data: dict[str, Any] | None = None,
+    *,
+    climate_entities: list[str] | None = None,
+    now_mono: float | None = None,
+    advance_ema: bool = True,
+) -> dict[str, Any]:
+    """Ermittelt Roh- und ggf. EMA-geglättete Raumtemperatur für Regelung, Hysterese und TRV-Sync."""
+    if domain_data is None and hass is not None and config_entry is not None:
+        domain_data = _get_entry_domain_data_for_cache(hass, config_entry)
+
+    ema_minutes = get_room_temp_ema_minutes(config_entry)
+    raw_temp, source = get_room_current_temperature(hass, config_entry, climate_entities)
+    if raw_temp is None:
+        return {
+            "effective_temp": None,
+            "raw_temp": None,
+            "source": source,
+            "ema_minutes": ema_minutes,
+            "ema_active": False,
+            "converged": True,
+        }
+
+    return update_room_temp_ema_state(
+        domain_data,
+        float(raw_temp),
+        source,
+        ema_minutes,
+        now_mono=now_mono,
+        advance_ema=advance_ema,
+    )
 
 
 def get_group_hvac_heating(hass: Any, climate_entities: list[str]) -> tuple[bool, bool, str | None]:

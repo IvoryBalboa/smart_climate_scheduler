@@ -55,6 +55,7 @@ from .const import (
     CONF_ANOMALY_DETECTION_ENABLED,
     CONF_ANOMALY_NO_HEAT_MINUTES,
     CONF_ENABLE_DEBUG_SENSOR,
+    CONF_ROOM_TEMP_EMA_MINUTES,
     CONF_SYNC_EXTERNAL_TEMP_TO_TRV,
     CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
     CUSTOM_PRESET_COLOR_OPTIONS,
@@ -81,11 +82,13 @@ from .const import (
     DEFAULT_IDLE_CORRECTION_BOOST,
     DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT,
     DEFAULT_PREHEAT_IGNORES_AWAY,
+    DEFAULT_ROOM_TEMP_EMA_MINUTES,
     DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV,
     DEFAULT_WINDOW_CLOSE_DELAY_MINUTES,
     DEFAULT_WINDOW_OPEN_DELAY_MINUTES,
     DEFAULT_WINDOW_PAUSE_ENABLED,
     DOMAIN,
+    MAX_ROOM_TEMP_EMA_MINUTES,
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
 )
@@ -151,6 +154,25 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 raw_room_sensor = user_input.get(CONF_ROOM_TEMP_SENSOR)
                 raw_heating_sensor = user_input.get(CONF_HEATING_ACTIVE_SENSOR)
+                raw_ema_mins = user_input.get(CONF_ROOM_TEMP_EMA_MINUTES)
+                if raw_ema_mins is None:
+                    ema_mins = DEFAULT_ROOM_TEMP_EMA_MINUTES
+                else:
+                    ema_mins = max(
+                        0,
+                        min(
+                            MAX_ROOM_TEMP_EMA_MINUTES,
+                            int(
+                                round(
+                                    _safe_float(
+                                        raw_ema_mins,
+                                        DEFAULT_ROOM_TEMP_EMA_MINUTES,
+                                        allow_zero_or_negative=True,
+                                    )
+                                )
+                            ),
+                        ),
+                    )
                 self._config_data = {
                     "name": name,
                     CONF_CLIMATE_ENTITIES: climate_entities,
@@ -163,6 +185,7 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()
                         else None
                     ),
+                    CONF_ROOM_TEMP_EMA_MINUTES: ema_mins,
                     CONF_SYNC_EXTERNAL_TEMP_TO_TRV: bool(
                         user_input.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV, DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV)
                     ),
@@ -190,6 +213,17 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_CLIMATE_ENTITIES): EntitySelector(climate_selector_cfg),
                 vol.Optional(CONF_ROOM_TEMP_SENSOR): EntitySelector(
                     EntitySelectorConfig(domain="sensor", device_class="temperature")
+                ),
+                vol.Optional(
+                    CONF_ROOM_TEMP_EMA_MINUTES, default=DEFAULT_ROOM_TEMP_EMA_MINUTES
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        max=MAX_ROOM_TEMP_EMA_MINUTES,
+                        step=1,
+                        unit_of_measurement="min",
+                        mode=NumberSelectorMode.BOX,
+                    )
                 ),
                 vol.Optional(
                     CONF_SYNC_EXTERNAL_TEMP_TO_TRV, default=DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV

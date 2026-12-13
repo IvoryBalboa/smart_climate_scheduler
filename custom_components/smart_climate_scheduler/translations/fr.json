@@ -8,6 +8,7 @@
           "name": "Nom de la pièce",
           "climate_entities": "Thermostats / Entités Climate (Groupe)",
           "room_temp_sensor": "Capteur de température ambiante (Optionnel - thermique & hystérésis SCS uniquement)",
+          "room_temp_ema_minutes": "Lissage de température ambiante (constante EMA en min, 0 = désactivé)",
           "sync_external_temp_to_trv": "Synchroniser la température ambiante externe vers les thermostats (incl. maintien 45 min)",
           "external_temp_number_entities": "Entités de température externe du thermostat (Optionnel - remplace la détection auto)",
           "heating_active_sensor": "Capteur de chauffage / brûleur actif",
@@ -87,6 +88,7 @@
         "data": {
           "climate_entities": "Thermostats / Entités Climate (Groupe)",
           "room_temp_sensor": "Capteur de température ambiante (Optionnel - thermique & hystérésis SCS uniquement)",
+          "room_temp_ema_minutes": "Lissage de température ambiante (constante EMA en min, 0 = désactivé)",
           "sync_external_temp_to_trv": "Synchroniser la température ambiante externe vers les thermostats (incl. maintien 45 min)",
           "external_temp_number_entities": "Entités de température externe du thermostat (Optionnel - remplace la détection auto)",
           "heating_active_sensor": "Capteur de chauffage / brûleur actif",

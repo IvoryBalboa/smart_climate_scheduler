@@ -366,6 +366,8 @@ def _build_schedule_payload(
         "anomaly": anomaly_snap,
         "automation_enabled": automation_enabled,
         "current_temperature": current_temp,
+        "raw_current_temperature": state_snap.get("raw_current_temp"),
+        "room_temp_ema_minutes": state_snap.get("room_temp_ema_minutes", 0),
         "target_temperature": target_temp,
         "active_preset": eval_preset,
         "hvac_mode": hvac_mode,

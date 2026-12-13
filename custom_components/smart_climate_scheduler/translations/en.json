@@ -8,6 +8,7 @@
           "name": "Room Name",
           "climate_entities": "Thermostats / Climate Entities (Room Group)",
           "room_temp_sensor": "Room Temperature Sensor (Optional - for SCS thermics & hysteresis only)",
+          "room_temp_ema_minutes": "Room Temperature Smoothing (EMA Time Constant in min, 0 = off)",
           "sync_external_temp_to_trv": "Sync external room temperature to thermostats (incl. 45-min heartbeat)",
           "external_temp_number_entities": "Thermostat external temperature entities (Optional - overrides auto-discovery)",
           "heating_active_sensor": "Burner / Heating Active Entity",
@@ -87,6 +88,7 @@
         "data": {
           "climate_entities": "Thermostats / Climate Entities (Room Group)",
           "room_temp_sensor": "Room Temperature Sensor (Optional - for SCS thermics & hysteresis only)",
+          "room_temp_ema_minutes": "Room Temperature Smoothing (EMA Time Constant in min, 0 = off)",
           "sync_external_temp_to_trv": "Sync external room temperature to thermostats (incl. 45-min heartbeat)",
           "external_temp_number_entities": "Thermostat external temperature entities (Optional - overrides auto-discovery)",
           "heating_active_sensor": "Burner / Heating Active Entity",

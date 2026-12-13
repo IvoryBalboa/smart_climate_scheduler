@@ -8,6 +8,7 @@
           "name": "Name des Raums",
           "climate_entities": "Thermostate / Climate-Entitäten (Raumgruppe)",
           "room_temp_sensor": "Raumtemperatur-Sensor (Optional – nur für SCS-Thermik & Hysterese)",
+          "room_temp_ema_minutes": "Raumtemperatur-Glättung (EMA-Zeitkonstante in Min., 0 = aus)",
           "sync_external_temp_to_trv": "Externe Raumtemperatur an Thermostate synchronisieren (inkl. 45-Min-Heartbeat)",
           "external_temp_number_entities": "Externe Temperatur-Entitäten der Thermostate (Optional – überschreibt Auto-Erkennung)",
           "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",
@@ -87,6 +88,7 @@
         "data": {
           "climate_entities": "Thermostate / Climate-Entitäten (Raumgruppe)",
           "room_temp_sensor": "Raumtemperatur-Sensor (Optional – nur für SCS-Thermik & Hysterese)",
+          "room_temp_ema_minutes": "Raumtemperatur-Glättung (EMA-Zeitkonstante in Min., 0 = aus)",
           "sync_external_temp_to_trv": "Externe Raumtemperatur an Thermostate synchronisieren (inkl. 45-Min-Heartbeat)",
           "external_temp_number_entities": "Externe Temperatur-Entitäten der Thermostate (Optional – überschreibt Auto-Erkennung)",
           "heating_active_sensor": "Brenner- / Heizung-Aktiv-Entität",

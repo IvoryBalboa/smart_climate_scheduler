@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.0.3)
+# Smart Climate Scheduler (v4.0.4)
 
 [![GitHub Release](https://img.shields.io/github/v/release/IvoryBalboa/smart_climate_scheduler?style=for-the-badge&color=amber)](https://github.com/IvoryBalboa/smart_climate_scheduler/releases)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
@@ -113,7 +113,7 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 5. Suche nach **Smart Climate Scheduler**, installiere die Integration und starte Home Assistant neu.
 
 ### Methode 2: Manuelle Installation
-1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.3.zip` herunter.
+1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.4.zip` herunter.
 2. Entpacke den Ordner `smart_climate_scheduler` nach:
    ```text
    /config/custom_components/smart_climate_scheduler/
@@ -296,10 +296,10 @@ data:
 ## Changelog
 
 <!-- CURRENT_CHANGELOG_START -->
-Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.3** (*Zuverlässige Fenstererkennung während Home-Assistant-Neustarts*):
-* **Fenster-Entprellung unabhängig von TRV-Verfügbarkeit beim Start**: Fensteröffnungen während eines Neustarts werden jetzt auch dann sofort erfasst und der Öffnungs-Timer gestartet, wenn die Thermostate (`climate.*`) beim Booten kurzzeitig noch `unavailable` sind.
-* **Toleranter Debounce-Timer & Auto-Nachführung**: Kleine Taktabweichungen zwischen Event-Loop-Timer und Monoton-Uhr (`call_later`) können ablaufende Fenster-Timer nicht mehr verschlucken; abgelaufene oder verpasste Fensterwechsel werden zusätzlich automatisch beim minütlichen Tick nachgeholt.
-* **Saubere Initialisierung bei verzögerten Sensoren & Reloads**: Sind alle Fenstersensoren beim allerersten Start noch `unavailable`, bleibt der Entpreller bis zur ersten gültigen Meldung uninitialisiert, und bereits laufende HA-Instanzen starten die Raum-Synchronisation nach einem Reload sofort.
+Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.4** (*Zeitbasierte EMA-Glättung für Raumtemperatur und TRV-Sync*):
+* **Konfigurierbare zeitbasierte EMA-Raumtemperaturglättung (`room_temp_ema_minutes`)**: Im Einrichtungsassistenten und unter *Geräte & Sensoren* lässt sich pro Raum eine Zeitkonstante von `0–60` Minuten (`0` = deaktiviert) für einen kontinuierlichen zeitbasierten Tiefpassfilter (`α = 1 - exp(-Δt / (τ · 60))`) festlegen – übersetzt in allen 7 Sprachen.
+* **Beruhigte Hysterese & externer TRV-Abgleich**: Regelung, Hysterese-Schaltung, Vorheiz-/Abkühlbewertung, virtuelles Raumthermostat sowie der externe TRV-Temperatur-Sync (`number.*` inkl. Vorab-Filter) nutzen den EMA-geglätteten Wert; der minütliche Hintergrund-Tick führt die Konvergenz auch ohne neue Sensor-Events nahtlos weiter.
+* **Transparente Diagnose-Attribute & unverfälschte Lernwerte**: Der ungemittelte Rohwert bleibt als Diagnoseattribut (`raw_current_temperature` bzw. im Debug-Sensor) erhalten; Aufheiz-/Abkühlraten-Messung sowie der Anomalie-Wächter arbeiten weiterhin direkt auf den Rohdaten.
 <!-- CURRENT_CHANGELOG_END -->
 
 ---

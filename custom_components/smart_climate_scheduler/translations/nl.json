@@ -8,6 +8,7 @@
           "name": "Kamernaam",
           "climate_entities": "Thermostaten / Climate-entiteiten (Kamergroep)",
           "room_temp_sensor": "Kamertemperatuursensor (Optioneel - alleen voor SCS-thermiek & hysterese)",
+          "room_temp_ema_minutes": "Kamertemperatuur-demping (EMA-tijdconstante in min, 0 = uit)",
           "sync_external_temp_to_trv": "Externe kamertemperatuur naar thermostaten synchroniseren (incl. 45-min heartbeat)",
           "external_temp_number_entities": "Externe temperatuurentiteiten van thermostaten (Optioneel - overschrijft auto-detectie)",
           "heating_active_sensor": "Brander- / verwarming actief sensor",
@@ -87,6 +88,7 @@
         "data": {
           "climate_entities": "Thermostaten / Climate-entiteiten (Kamergroep)",
           "room_temp_sensor": "Kamertemperatuursensor (Optioneel - alleen voor SCS-thermiek & hysterese)",
+          "room_temp_ema_minutes": "Kamertemperatuur-demping (EMA-tijdconstante in min, 0 = uit)",
           "sync_external_temp_to_trv": "Externe kamertemperatuur naar thermostaten synchroniseren (incl. 45-min heartbeat)",
           "external_temp_number_entities": "Externe temperatuurentiteiten van thermostaten (Optioneel - overschrijft auto-detectie)",
           "heating_active_sensor": "Brander- / verwarming actief sensor",

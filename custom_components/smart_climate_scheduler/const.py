@@ -1,8 +1,8 @@
-"""Konstanten für den Smart Climate Scheduler (Version 4.0.3)."""
+"""Konstanten für den Smart Climate Scheduler (Version 4.0.4)."""
 from __future__ import annotations
 
 DOMAIN = "smart_climate_scheduler"
-VERSION = "4.0.3"
+VERSION = "4.0.4"
 
 CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_CLIMATE_ENTITIES = "climate_entities"
@@ -39,10 +39,13 @@ CONF_AWAY_NEAR_PRESET = "away_near_preset"
 CONF_ANOMALY_DETECTION_ENABLED = "anomaly_detection_enabled"
 CONF_ANOMALY_NO_HEAT_MINUTES = "anomaly_no_heat_minutes"
 CONF_ENABLE_DEBUG_SENSOR = "enable_debug_sensor"
+CONF_ROOM_TEMP_EMA_MINUTES = "room_temp_ema_minutes"
 CONF_SYNC_EXTERNAL_TEMP_TO_TRV = "sync_external_temp_to_trv"
 CONF_EXTERNAL_TEMP_NUMBER_ENTITIES = "external_temp_number_entities"
 
 CLIMATE_MANUAL_OVERRIDE_ID = "climate_manual"
+DEFAULT_ROOM_TEMP_EMA_MINUTES = 0
+MAX_ROOM_TEMP_EMA_MINUTES = 60
 DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV = False
 TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS = 45 * 60
 TRV_EXTERNAL_TEMP_MIN_VALUE = 0.0

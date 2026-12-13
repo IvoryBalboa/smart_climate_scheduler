@@ -63,13 +63,13 @@ from .helpers import (
     get_preset_temperature,
     get_raw_window_open,
     get_resolved_outside_info,
-    get_room_current_temperature,
     get_room_temp_sensor,
     get_window_delays,
     get_window_sensors,
     is_burner_entity_active,
     parse_time,
     resolve_preset_key,
+    resolve_room_temperatures,
     round_temp_half_up,
     safe_float,
 )
@@ -159,7 +159,18 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
 
     climate_state = hass.states.get(climate_entity) if climate_entity and hass else None
 
-    measured_temp, room_temp_source = get_room_current_temperature(hass, config_entry, climate_entities)
+    temp_info = resolve_room_temperatures(
+        hass,
+        config_entry,
+        entry_data,
+        climate_entities=climate_entities,
+        now_mono=now_mono,
+    )
+    measured_temp = temp_info["effective_temp"]
+    raw_measured_temp = temp_info["raw_temp"]
+    room_temp_source = temp_info["source"]
+    ema_minutes = temp_info["ema_minutes"]
+    ema_active = temp_info["ema_active"]
     if measured_temp is None:
         real_measured_temp = 20.0
     else:
@@ -816,6 +827,9 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         },
         "temperatures": {
             "current": real_measured_temp,
+            "raw_current": raw_measured_temp,
+            "ema_active": ema_active,
+            "ema_minutes": ema_minutes,
             "room_temp_source": room_temp_source,
             "active_target": active_temp,
             "override_temperature": active_override_temp,
@@ -841,6 +855,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         "settings": {
             "climate_entities": climate_entities,
             "room_temp_sensor": room_temp_sensor,
+            "room_temp_ema_minutes": ema_minutes,
             "window_sensors": window_sensors,
             "window_open_delay_minutes": open_delay_min,
             "window_close_delay_minutes": close_delay_min,

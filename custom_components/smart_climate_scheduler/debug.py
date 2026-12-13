@@ -119,9 +119,18 @@ class SmartClimateSchedulerDebugSensor(SensorEntity):
             if isinstance(domain_data, dict)
             else {}
         )
+        ext_sync_diag_meta = (
+            domain_data.get("_last_ext_temp_sync_diag", {})
+            if isinstance(domain_data, dict)
+            else {}
+        )
         ext_sync_diag = {
             "enabled": ext_enabled,
             "room_temp_sensor": get_room_temp_sensor(self.config_entry),
+            "raw_temp": ext_sync_diag_meta.get("raw_temp"),
+            "synced_temp": ext_sync_diag_meta.get("synced_temp"),
+            "ema_active": bool(ext_sync_diag_meta.get("ema_active", False)),
+            "ema_minutes": int(ext_sync_diag_meta.get("ema_minutes", 0) or 0),
             "manual_entities": ext_manual,
             "resolved_targets": ext_targets,
             "entities": {

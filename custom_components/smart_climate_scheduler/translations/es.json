@@ -8,6 +8,7 @@
           "name": "Nombre de la habitación",
           "climate_entities": "Termostatos / Entidades Climate (Grupo)",
           "room_temp_sensor": "Sensor de temperatura ambiente (Opcional - solo para térmica e histéresis SCS)",
+          "room_temp_ema_minutes": "Suavizado de temperatura ambiente (constante EMA en min, 0 = desactivado)",
           "sync_external_temp_to_trv": "Sincronizar temperatura ambiente externa con termostatos (incl. refresco cada 45 min)",
           "external_temp_number_entities": "Entidades de temperatura externa del termostato (Opcional - anula detección automática)",
           "heating_active_sensor": "Entidad de calefacción / quemador activo",
@@ -87,6 +88,7 @@
         "data": {
           "climate_entities": "Termostatos / Entidades Climate (Grupo)",
           "room_temp_sensor": "Sensor de temperatura ambiente (Opcional - solo para térmica e histéresis SCS)",
+          "room_temp_ema_minutes": "Suavizado de temperatura ambiente (constante EMA en min, 0 = desactivado)",
           "sync_external_temp_to_trv": "Sincronizar temperatura ambiente externa con termostatos (incl. refresco cada 45 min)",
           "external_temp_number_entities": "Entidades de temperatura externa del termostato (Opcional - anula detección automática)",
           "heating_active_sensor": "Entidad de calefacción / quemador activo",

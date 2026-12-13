@@ -340,6 +340,8 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         return {
             "climate_entities": snap["climate_entities"],
             "room_temp_source": snap["room_temp_source"],
+            "raw_current_temperature": snap.get("raw_current_temp"),
+            "room_temp_ema_minutes": snap.get("room_temp_ema_minutes", 0),
             "tolerance": round(float(snap.get("tolerance", 0.0)), 2),
             "window_open": snap["window_open"],
             "window_pause_active": snap["window_paused"],

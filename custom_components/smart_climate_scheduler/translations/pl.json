@@ -8,6 +8,7 @@
           "name": "Nazwa pomieszczenia",
           "climate_entities": "Termostaty / Encje Climate (Grupa pomieszczenia)",
           "room_temp_sensor": "Czujnik temperatury pokojowej (Opcjonalnie - tylko dla termiki i histerezy SCS)",
+          "room_temp_ema_minutes": "Wygładzanie temperatury pokojowej (stała czasowa EMA w min, 0 = wył.)",
           "sync_external_temp_to_trv": "Synchronizuj zewnętrzną temperaturę pokoju z termostatami (z odświeżaniem co 45 min)",
           "external_temp_number_entities": "Encje temperatury zewnętrznej termostatów (Opcjonalnie - nadpisuje auto-wykrywanie)",
           "heating_active_sensor": "Czujnik pracy palnika / ogrzewania",
@@ -87,6 +88,7 @@
         "data": {
           "climate_entities": "Termostaty / Encje Climate (Grupa pomieszczenia)",
           "room_temp_sensor": "Czujnik temperatury pokojowej (Opcjonalnie - tylko dla termiki i histerezy SCS)",
+          "room_temp_ema_minutes": "Wygładzanie temperatury pokojowej (stała czasowa EMA w min, 0 = wył.)",
           "sync_external_temp_to_trv": "Synchronizuj zewnętrzną temperaturę pokoju z termostatami (z odświeżaniem co 45 min)",
           "external_temp_number_entities": "Encje temperatury zewnętrznej termostatów (Opcjonalnie - nadpisuje auto-wykrywanie)",
           "heating_active_sensor": "Czujnik pracy ogrzewania / palnika",

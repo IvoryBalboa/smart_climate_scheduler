@@ -67,6 +67,7 @@ from .helpers import (
     get_profiles_and_active,
     get_raw_window_open,
     get_room_current_temperature,
+    get_room_temp_ema_minutes,
     get_room_temp_sensor,
     get_sync_external_temp_config,
     get_target_hvac_mode,
@@ -83,6 +84,7 @@ from .helpers import (
     register_startup_grace_callback,
     resolve_entry_entity_id,
     resolve_external_temp_number_targets,
+    resolve_room_temperatures,
     round_temp_half_up,
     safe_float as _safe_float,
     unregister_startup_grace_callback,
@@ -1457,6 +1459,30 @@ async def async_setup_entry(
                         ):
                             needs_window_sync = True
                 if needs_window_sync:
+                    invalidate_eval_cache(domain_data)
+                    await _async_apply_schedule_wrapper()
+                    evaluate_and_update_anomaly(hass, config_entry, domain_data)
+                    _async_update_all_entities(invalidate_cache=False)
+
+        # Zeitbasierte EMA-Raumtemperatur im Minutentakt weiterführen, falls noch nicht konvergiert
+        if get_room_temp_ema_minutes(config_entry) > 0:
+            prev_ema_state = domain_data.get("_room_temp_ema_state")
+            prev_ema_val = (
+                prev_ema_state.get("value")
+                if isinstance(prev_ema_state, dict)
+                else None
+            )
+            temp_info = resolve_room_temperatures(
+                hass,
+                config_entry,
+                domain_data,
+                climate_entities=climate_entities,
+                now_mono=time_mod.monotonic(),
+                advance_ema=True,
+            )
+            new_ema_val = temp_info.get("effective_temp")
+            if temp_info.get("ema_active") and new_ema_val is not None:
+                if prev_ema_val is None or round_temp_half_up(float(prev_ema_val)) != round_temp_half_up(float(new_ema_val)):
                     invalidate_eval_cache(domain_data)
                     await _async_apply_schedule_wrapper()
                     evaluate_and_update_anomaly(hass, config_entry, domain_data)
