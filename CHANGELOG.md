@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.0.3 – Zuverlässige Fenstererkennung während Home-Assistant-Neustarts
+
+- **Fenster-Entprellung unabhängig von TRV-Verfügbarkeit beim Start**: Fensteröffnungen während eines Neustarts werden jetzt auch dann sofort erfasst und der Öffnungs-Timer gestartet, wenn die Thermostate (`climate.*`) beim Booten kurzzeitig noch `unavailable` sind.
+- **Toleranter Debounce-Timer & Auto-Nachführung**: Kleine Taktabweichungen zwischen Event-Loop-Timer und Monoton-Uhr (`call_later`) können ablaufende Fenster-Timer nicht mehr verschlucken; abgelaufene oder verpasste Fensterwechsel werden zusätzlich automatisch beim minütlichen Tick nachgeholt.
+- **Saubere Initialisierung bei verzögerten Sensoren & Reloads**: Sind alle Fenstersensoren beim allerersten Start noch `unavailable`, bleibt der Entpreller bis zur ersten gültigen Meldung uninitialisiert, und bereits laufende HA-Instanzen starten die Raum-Synchronisation nach einem Reload sofort.
+
 ## v4.0.2 – Persistenter Fensterstatus über Home-Assistant-Neustarts
 
 - **Fenster-Offen-Zustand überlebt Neustarts (`window_open` & Verzögerungstimer)**: Der wirksame Fensterstatus (`window_state` inkl. `effective_open`, `saved_hvac_modes` sowie laufender Öffnungs-/Schließverzögerung samt Ablaufzeitpunkt) wird nun im Raum-Speicher persistiert und beim Start von Home Assistant direkt wiederhergestellt.

@@ -72,6 +72,7 @@ from .helpers import (
     get_target_hvac_mode,
     get_window_delays,
     get_window_sensors,
+    get_window_sensors_status,
     invalidate_external_temp_targets_cache,
     is_hass_starting,
     is_in_startup_grace,
@@ -1363,7 +1364,9 @@ async def async_setup_entry(
         )
     else:
         register_startup_grace_callback(hass, config_entry.entry_id, _async_post_startup_check)
-        if ext_sync_enabled and hasattr(hass, "async_create_task"):
+        if can_schedule_background_task(hass):
+            hass.async_create_task(_async_on_ha_started())
+        elif ext_sync_enabled and hasattr(hass, "async_create_task"):
             hass.async_create_task(_async_ext_temp_timer_fired())
 
     config_entry.async_on_unload(
@@ -1434,6 +1437,30 @@ async def async_setup_entry(
                     await async_check_heating_session()
                 except Exception:
                     pass
+
+        # Sicherheitsnetz: verpasste Fenster-Events oder abgelaufene/verlorene Entprell-Timer spätestens im Minutentakt nachziehen
+        if window_sensors:
+            raw_win_open, _, win_unavail, _ = get_window_sensors_status(hass, config_entry)
+            if not win_unavail:
+                w_st = domain_data.get("window_state")
+                needs_window_sync = False
+                if not isinstance(w_st, dict) or not w_st.get("initialized"):
+                    if raw_win_open:
+                        needs_window_sync = True
+                else:
+                    if bool(w_st.get("raw_open", False)) != bool(raw_win_open):
+                        needs_window_sync = True
+                    elif w_st.get("pending_action") in ("pause", "resume"):
+                        p_mono = w_st.get("pending_until_mono")
+                        if w_st.get("timer_handle") is None or (
+                            p_mono is not None and time_mod.monotonic() + 0.05 >= float(p_mono)
+                        ):
+                            needs_window_sync = True
+                if needs_window_sync:
+                    invalidate_eval_cache(domain_data)
+                    await _async_apply_schedule_wrapper()
+                    evaluate_and_update_anomaly(hass, config_entry, domain_data)
+                    _async_update_all_entities(invalidate_cache=False)
 
     domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(

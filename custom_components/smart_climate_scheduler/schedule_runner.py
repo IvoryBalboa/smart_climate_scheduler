@@ -216,11 +216,6 @@ async def _async_apply_schedule_climate_actions(
                     cur_state,
                 )
 
-    if not available_devices:
-        domain_data["_last_state_snap"] = None
-        clear_trv_retry_timer(domain_data)
-        return
-
     prev_win_persisted = serialize_window_state(domain_data.get("window_state"))
     raw_win_open, _, win_sensors_unavail, win_open_since_dt = get_window_sensors_status(hass, config_entry)
     open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
@@ -253,6 +248,12 @@ async def _async_apply_schedule_climate_actions(
                     await save_res
             except Exception as err:
                 _LOGGER.debug("Fehler beim Speichern des Fensterstatus: %s", err)
+
+    if not available_devices:
+        domain_data["_last_state_snap"] = None
+        clear_trv_retry_timer(domain_data)
+        await _async_persist_window_state_if_changed()
+        return
 
     state_snap = compute_room_desired_heating_state(
         hass, config_entry, domain_data, eval_fn=_sensor_mod.evaluate_state
@@ -368,6 +369,7 @@ async def _async_apply_schedule_climate_actions(
     ev_data = getattr(event, "data", None) if event is not None else None
     ev_entity = ev_data.get("entity_id") if isinstance(ev_data, dict) else None
     if ev_entity and ev_entity in climate_entities and domain_data.get("is_setting_hvac", False):
+        await _async_persist_window_state_if_changed()
         return
 
     w_state = domain_data.get("window_state")

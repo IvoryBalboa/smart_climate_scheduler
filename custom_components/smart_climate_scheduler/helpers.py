@@ -1552,26 +1552,31 @@ def evaluate_window_debounce(
         except Exception:
             return None
 
-    # Während des HA-Starts (Sensoren noch unavailable/unknown) einen wiederhergestellten Fensterzustand nicht verwerfen
-    if w_state.get("initialized") and sensors_unavailable:
-        p_action = w_state.get("pending_action")
-        if p_action in ("pause", "resume") and w_state.get("pending_until_mono") is None:
-            p_dt = _parse_pending_until(w_state.get("pending_until"))
-            rem = _safe_dt_diff_seconds(cur_dt, p_dt) if p_dt is not None else None
-            if rem is not None:
-                if rem <= 0:
-                    clear_window_debounce_timer(domain_data)
-                    new_eff = p_action == "pause"
-                    w_state["effective_open"] = new_eff
-                    w_state["raw_open"] = new_eff
-                    w_state["pending_action"] = None
-                    w_state["pending_until"] = None
-                    w_state["pending_until_mono"] = None
-                    transition = "opened" if new_eff else "closed"
-                else:
-                    w_state["pending_until_mono"] = now_m + rem
-                    if callable(schedule_fn):
-                        w_state["timer_handle"] = schedule_fn(rem)
+    TIMER_EPSILON = 0.05
+
+    # Während des HA-Starts (Sensoren noch unavailable/unknown):
+    # - Einen bereits wiederhergestellten Fensterzustand nicht verwerfen
+    # - Einen noch nicht initialisierten Raum noch nicht als 'geschlossen' festschreiben
+    if sensors_unavailable:
+        if w_state.get("initialized"):
+            p_action = w_state.get("pending_action")
+            if p_action in ("pause", "resume") and w_state.get("pending_until_mono") is None:
+                p_dt = _parse_pending_until(w_state.get("pending_until"))
+                rem = _safe_dt_diff_seconds(cur_dt, p_dt) if p_dt is not None else None
+                if rem is not None:
+                    if rem <= TIMER_EPSILON:
+                        clear_window_debounce_timer(domain_data)
+                        new_eff = p_action == "pause"
+                        w_state["effective_open"] = new_eff
+                        w_state["raw_open"] = new_eff
+                        w_state["pending_action"] = None
+                        w_state["pending_until"] = None
+                        w_state["pending_until_mono"] = None
+                        transition = "opened" if new_eff else "closed"
+                    else:
+                        w_state["pending_until_mono"] = now_m + rem
+                        if callable(schedule_fn):
+                            w_state["timer_handle"] = schedule_fn(rem)
         return {
             "raw_open": bool(w_state.get("raw_open", False)),
             "effective_open": bool(w_state.get("effective_open", False)),
@@ -1616,6 +1621,7 @@ def evaluate_window_debounce(
         if elapsed_open is not None and 0 < elapsed_open < open_delay:
             rem_open = max(1.0, float(open_delay) - elapsed_open)
             clear_window_debounce_timer(domain_data)
+            w_state["effective_open"] = False
             w_state["pending_action"] = "pause"
             w_state["pending_until_mono"] = now_m + rem_open
             w_state["pending_until"] = (cur_dt + timedelta(seconds=rem_open)).isoformat()
@@ -1652,7 +1658,7 @@ def evaluate_window_debounce(
                 if rem is not None:
                     restored_handled = True
                     clear_window_debounce_timer(domain_data)
-                    if rem <= 0:
+                    if rem <= TIMER_EPSILON:
                         w_state["effective_open"] = bool(raw_open)
                         w_state["pending_action"] = None
                         w_state["pending_until"] = None
@@ -1674,13 +1680,16 @@ def evaluate_window_debounce(
                     w_state["pending_until"] = until_dt.isoformat()
                     if callable(schedule_fn):
                         w_state["timer_handle"] = schedule_fn(delay_sec)
-                elif now_m >= float(pending_until_mono):
+                elif now_m + TIMER_EPSILON >= float(pending_until_mono):
                     clear_window_debounce_timer(domain_data)
                     w_state["effective_open"] = bool(raw_open)
                     w_state["pending_action"] = None
                     w_state["pending_until"] = None
                     w_state["pending_until_mono"] = None
                     transition = "opened" if raw_open else "closed"
+                elif w_state.get("timer_handle") is None and callable(schedule_fn):
+                    rem_left = max(0.1, float(pending_until_mono) - now_m)
+                    w_state["timer_handle"] = schedule_fn(rem_left)
     else:
         # Rohzustand entspricht bereits dem effektiven Zustand -> laufende Gegen-Verzögerung abbrechen
         if w_state.get("pending_action") is not None:

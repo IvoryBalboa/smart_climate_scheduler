@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.0.2)
+# Smart Climate Scheduler (v4.0.3)
 
 [![GitHub Release](https://img.shields.io/github/v/release/IvoryBalboa/smart_climate_scheduler?style=for-the-badge&color=amber)](https://github.com/IvoryBalboa/smart_climate_scheduler/releases)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
@@ -113,7 +113,7 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 5. Suche nach **Smart Climate Scheduler**, installiere die Integration und starte Home Assistant neu.
 
 ### Methode 2: Manuelle Installation
-1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.2.zip` herunter.
+1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.3.zip` herunter.
 2. Entpacke den Ordner `smart_climate_scheduler` nach:
    ```text
    /config/custom_components/smart_climate_scheduler/
@@ -296,9 +296,10 @@ data:
 ## Changelog
 
 <!-- CURRENT_CHANGELOG_START -->
-Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.2** (*Persistenter Fensterstatus über Home-Assistant-Neustarts*):
-* **Fenster-Offen-Zustand überlebt Neustarts (`window_open` & Verzögerungstimer)**: Der wirksame Fensterstatus (`window_state` inkl. `effective_open`, `saved_hvac_modes` sowie laufender Öffnungs-/Schließverzögerung samt Ablaufzeitpunkt) wird nun im Raum-Speicher persistiert und beim Start von Home Assistant direkt wiederhergestellt.
-* **Schutz vor Start-Fehlzuständen**: Temporär noch nicht verfügbare Fenstersensoren (`unavailable`/`unknown`) während des Home-Assistant-Starts setzen einen aktiven Fenster-Offen-Zustand nicht mehr zurück. War ein Fenster ohne gespeicherten Zustand bereits länger als die eingestellte Öffnungsverzögerung geöffnet (`last_changed`), greift `window_open = true` ebenfalls sofort ohne erneute Wartezeit.
+Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.3** (*Zuverlässige Fenstererkennung während Home-Assistant-Neustarts*):
+* **Fenster-Entprellung unabhängig von TRV-Verfügbarkeit beim Start**: Fensteröffnungen während eines Neustarts werden jetzt auch dann sofort erfasst und der Öffnungs-Timer gestartet, wenn die Thermostate (`climate.*`) beim Booten kurzzeitig noch `unavailable` sind.
+* **Toleranter Debounce-Timer & Auto-Nachführung**: Kleine Taktabweichungen zwischen Event-Loop-Timer und Monoton-Uhr (`call_later`) können ablaufende Fenster-Timer nicht mehr verschlucken; abgelaufene oder verpasste Fensterwechsel werden zusätzlich automatisch beim minütlichen Tick nachgeholt.
+* **Saubere Initialisierung bei verzögerten Sensoren & Reloads**: Sind alle Fenstersensoren beim allerersten Start noch `unavailable`, bleibt der Entpreller bis zur ersten gültigen Meldung uninitialisiert, und bereits laufende HA-Instanzen starten die Raum-Synchronisation nach einem Reload sofort.
 <!-- CURRENT_CHANGELOG_END -->
 
 ---

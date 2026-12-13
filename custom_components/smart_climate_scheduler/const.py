@@ -1,8 +1,8 @@
-"""Konstanten für den Smart Climate Scheduler (Version 4.0.2)."""
+"""Konstanten für den Smart Climate Scheduler (Version 4.0.3)."""
 from __future__ import annotations
 
 DOMAIN = "smart_climate_scheduler"
-VERSION = "4.0.2"
+VERSION = "4.0.3"
 
 CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_CLIMATE_ENTITIES = "climate_entities"
