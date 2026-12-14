@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -28,8 +29,11 @@ from .helpers import (
     clear_idle_correction_timer,
     clear_window_debounce_timer,
     compute_room_desired_heating_state,
+    convert_from_celsius,
+    convert_to_celsius,
     evaluate_window_debounce,
     get_climate_entities,
+    get_ha_temperature_unit,
     get_idle_correction_boost,
     get_target_hvac_mode,
     get_trv_idle_correction_profile,
@@ -71,6 +75,33 @@ def _resolve_storage_save_fn(storage_obj: Any, *, prefer_delayed: bool) -> Any:
             return delay_fn
     save_fn = getattr(storage_obj, "async_save_data", None)
     return save_fn if callable(save_fn) else None
+
+
+def _cur_set_matches_celsius(
+    hass: Any,
+    st_obj: Any,
+    cur_set_raw: Any,
+    desired_c: float,
+) -> bool:
+    """Prüft, ob die aktuelle TRV-Solltemperatur (°C oder °F) dem internen °C-Zielwert entspricht."""
+    if cur_set_raw is None:
+        return False
+    try:
+        cur_val = float(cur_set_raw)
+    except (ValueError, TypeError):
+        return False
+    cur_c = convert_to_celsius(hass, cur_val, st_obj)
+    if abs(cur_c - float(desired_c)) < 0.05:
+        return True
+    if get_ha_temperature_unit(hass) == UnitOfTemperature.FAHRENHEIT:
+        attrs = getattr(st_obj, "attributes", None) or {}
+        step_val = _safe_float(attrs.get("target_temperature_step"), None)
+        if step_val is not None and step_val >= 0.5:
+            desired_f = convert_from_celsius(hass, float(desired_c), UnitOfTemperature.FAHRENHEIT)
+            quantized_f = round(desired_f / step_val) * step_val
+            if abs(cur_val - quantized_f) < 0.05:
+                return True
+    return False
 
 
 async def async_apply_schedule_to_climate(
@@ -311,13 +342,7 @@ async def _async_apply_schedule_climate_actions(
             if needs_heat_restore or needs_idle_restore:
                 attrs = st_obj.attributes or {}
                 cur_set = attrs.get("temperature")
-                needs_restore = True
-                if cur_set is not None:
-                    try:
-                        if abs(float(cur_set) - base_target_temp) < 0.05:
-                            needs_restore = False
-                    except (ValueError, TypeError):
-                        pass
+                needs_restore = not _cur_set_matches_celsius(hass, st_obj, cur_set, base_target_temp)
                 if needs_restore:
                     await async_dispatch_trv_temperature(
                         hass,
@@ -756,12 +781,11 @@ async def _async_apply_schedule_climate_actions(
                 ):
                     cur_set_probe = (st_obj.attributes or {}).get("temperature")
                     expected_probe_t = _boost_temp(float(v_state.get("probe_target_offset", 0.0) or 0.0))
-                    probe_set_matches = True
-                    if cur_set_probe is not None:
-                        try:
-                            probe_set_matches = abs(float(cur_set_probe) - expected_probe_t) < 0.05
-                        except (ValueError, TypeError):
-                            probe_set_matches = False
+                    probe_set_matches = (
+                        True
+                        if cur_set_probe is None
+                        else _cur_set_matches_celsius(hass, st_obj, cur_set_probe, expected_probe_t)
+                    )
                     if probe_set_matches:
                         prior_hold = round(float(prof.get("hold_offset", 0.0) or 0.0), 1)
                         if v_state.get("downward_probing") == "hold" and prior_hold > 0.0:
@@ -829,12 +853,7 @@ async def _async_apply_schedule_climate_actions(
                 ):
                     cur_set = (st_obj.attributes or {}).get("temperature")
                     expected_t = _boost_temp(float(v_state.get("hold_offset", 0.0) or 0.0))
-                    set_matches = False
-                    if cur_set is not None:
-                        try:
-                            set_matches = abs(float(cur_set) - expected_t) < 0.05
-                        except (ValueError, TypeError):
-                            pass
+                    set_matches = _cur_set_matches_celsius(hass, st_obj, cur_set, expected_t)
                     if set_matches:
                         hold_settle = v_state.get("hold_settle_until")
                         if hold_settle is None:
@@ -974,12 +993,11 @@ async def _async_apply_schedule_climate_actions(
                 if not trv_blocked and cur_act == "heating":
                     cur_set_probe = (st_obj.attributes or {}).get("temperature")
                     expected_probe_t = _cool_offset_temp(float(v_state.get("probe_target_offset", 0.0) or 0.0))
-                    probe_set_matches = True
-                    if cur_set_probe is not None:
-                        try:
-                            probe_set_matches = abs(float(cur_set_probe) - expected_probe_t) < 0.05
-                        except (ValueError, TypeError):
-                            probe_set_matches = False
+                    probe_set_matches = (
+                        True
+                        if cur_set_probe is None
+                        else _cur_set_matches_celsius(hass, st_obj, cur_set_probe, expected_probe_t)
+                    )
                     if probe_set_matches:
                         prior_hold = round(float(prof.get("close_hold_offset", 0.0) or 0.0), 1)
                         if v_state.get("downward_probing") == "close_hold" and prior_hold > 0.0:
@@ -1043,12 +1061,7 @@ async def _async_apply_schedule_climate_actions(
                 elif not trv_blocked and cur_act == "heating":
                     cur_set = (st_obj.attributes or {}).get("temperature")
                     expected_t = _cool_offset_temp(float(v_state.get("hold_offset", 0.0) or 0.0))
-                    set_matches = False
-                    if cur_set is not None:
-                        try:
-                            set_matches = abs(float(cur_set) - expected_t) < 0.05
-                        except (ValueError, TypeError):
-                            pass
+                    set_matches = _cur_set_matches_celsius(hass, st_obj, cur_set, expected_t)
                     if set_matches:
                         hold_settle = v_state.get("hold_settle_until")
                         if hold_settle is None:
@@ -1079,13 +1092,7 @@ async def _async_apply_schedule_climate_actions(
     ) -> dict[str, Any]:
         attrs = st_obj.attributes or {}
         cur_set = attrs.get("temperature")
-        needs_set = True
-        if cur_set is not None:
-            try:
-                if abs(float(cur_set) - desired_t) < 0.05:
-                    needs_set = False
-            except (ValueError, TypeError):
-                pass
+        needs_set = not _cur_set_matches_celsius(hass, st_obj, cur_set, desired_t)
         if not needs_set:
             confirm_trv_temp_synced(domain_data, cl_id, desired_t)
             return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
@@ -1163,13 +1170,7 @@ async def _async_apply_schedule_climate_actions(
                 attrs = st_obj.attributes or {}
                 cur_act = str(attrs.get("hvac_action") or "").strip().lower()
                 cur_set = attrs.get("temperature")
-                cur_set_matches_base = False
-                if cur_set is not None:
-                    try:
-                        if abs(float(cur_set) - base_target_temp) < 0.05:
-                            cur_set_matches_base = True
-                    except (ValueError, TypeError):
-                        pass
+                cur_set_matches_base = _cur_set_matches_celsius(hass, st_obj, cur_set, base_target_temp)
                 saved_mode = saved_hvac_modes.pop(cl_id, None)
                 target_mode = saved_mode or get_target_hvac_mode(st_obj)
                 was_off = str(st_obj.state or "").strip().lower() == "off"
@@ -1317,13 +1318,7 @@ async def _async_apply_schedule_climate_actions(
             attrs = st_obj.attributes or {}
             cur_act = str(attrs.get("hvac_action") or "").strip().lower()
             cur_set = attrs.get("temperature")
-            cur_set_matches_base = False
-            if cur_set is not None:
-                try:
-                    if abs(float(cur_set) - base_target_temp) < 0.05:
-                        cur_set_matches_base = True
-                except (ValueError, TypeError):
-                    pass
+            cur_set_matches_base = _cur_set_matches_celsius(hass, st_obj, cur_set, base_target_temp)
 
             v_state = _ensure_idle_valve_state(cl_id)
             if cur_act in ("idle", "off"):

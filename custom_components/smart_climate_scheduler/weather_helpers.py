@@ -113,10 +113,12 @@ async def async_get_hourly_forecast(
         except Exception as e:
             _LOGGER.debug("weather.get_forecasts Service Call fehlgeschlagen für %s: %s", weather_entity, e)
 
-        if not forecast_items and hasattr(hass, "states"):
-            st = hass.states.get(weather_entity)
-            if st and isinstance(st.attributes.get("forecast"), list):
-                forecast_items = st.attributes.get("forecast", [])
+        weather_st = hass.states.get(weather_entity) if hasattr(hass, "states") else None
+        if not forecast_items and weather_st is not None:
+            if isinstance(weather_st.attributes.get("forecast"), list):
+                forecast_items = weather_st.attributes.get("forecast", [])
+
+        from .helpers import convert_to_celsius
 
         parsed_forecast = []
         for item in forecast_items:
@@ -126,9 +128,10 @@ async def async_get_hourly_forecast(
             temp = item.get("temperature")
             if dt is not None and temp is not None:
                 try:
+                    temp_c = convert_to_celsius(hass, float(temp), weather_st)
                     parsed_forecast.append({
                         "datetime": dt,
-                        "temperature": float(temp),
+                        "temperature": round(temp_c, 2),
                     })
                 except (ValueError, TypeError):
                     continue

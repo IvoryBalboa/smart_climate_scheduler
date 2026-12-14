@@ -17,6 +17,7 @@ from .const import (
     TRV_EXTERNAL_TEMP_MIN_VALUE,
 )
 from .helpers import (
+    convert_to_celsius,
     get_climate_entities,
     get_room_temp_ema_minutes,
     get_room_temp_sensor,
@@ -31,6 +32,7 @@ from .trv_dispatch import (
     async_dispatch_trv_external_temperature,
     clear_trv_ext_temp_timer,
     get_next_ext_temp_wakeup_delay,
+    resolve_ext_temp_dispatch_values,
 )
 
 _LOGGER = logging.getLogger("custom_components.smart_climate_scheduler.sensor")
@@ -147,7 +149,7 @@ async def async_sync_external_temperature_to_trvs(
             return
 
         try:
-            room_temp_val = float(raw_sensor)
+            room_temp_val = convert_to_celsius(hass, float(raw_sensor), sensor_st)
         except (ValueError, TypeError):
             return
         if math.isnan(room_temp_val) or math.isinf(room_temp_val):
@@ -259,7 +261,7 @@ def _can_skip_ext_temp_sync_task(
         return True
 
     try:
-        room_temp_val = float(raw_sensor)
+        room_temp_val = convert_to_celsius(hass, float(raw_sensor), sensor_st)
     except (ValueError, TypeError):
         return True
     if math.isnan(room_temp_val) or math.isinf(room_temp_val):
@@ -326,23 +328,9 @@ def _can_skip_ext_temp_sync_task(
             if not climate_state or raw_clim_st in ("unavailable", "unknown", "none", ""):
                 return False
 
-        desired_val = raw_round
-        num_attrs = getattr(num_state, "attributes", None) or {}
-        try:
-            if num_attrs.get("min") is not None:
-                f_min = float(num_attrs["min"])
-                if not math.isnan(f_min) and not math.isinf(f_min):
-                    desired_val = max(f_min, desired_val)
-        except (ValueError, TypeError):
-            pass
-        try:
-            if num_attrs.get("max") is not None:
-                f_max = float(num_attrs["max"])
-                if not math.isnan(f_max) and not math.isinf(f_max):
-                    desired_val = min(f_max, desired_val)
-        except (ValueError, TypeError):
-            pass
-        desired_round = round_temp_half_up(desired_val)
+        _, desired_round, _ = resolve_ext_temp_dispatch_values(
+            hass, float(temp_info["effective_temp"]), num_state
+        )
 
         prev_target = st.get("target_temp")
         if prev_target is None or abs(float(prev_target) - desired_round) >= 0.05:
@@ -355,11 +343,12 @@ def _can_skip_ext_temp_sync_task(
         )
         if raw_cur is None:
             return False
+        cur_src_state = climate_state if cid is not None else num_state
         try:
             f_cur = float(raw_cur)
             if math.isnan(f_cur) or math.isinf(f_cur):
                 return False
-            cur_round = round_temp_half_up(f_cur)
+            cur_round = round_temp_half_up(convert_to_celsius(hass, f_cur, cur_src_state))
         except (ValueError, TypeError):
             return False
         if cur_round != desired_round:
@@ -370,7 +359,7 @@ def _can_skip_ext_temp_sync_task(
                 try:
                     f_num = float(raw_num_val)
                     if not math.isnan(f_num) and not math.isinf(f_num):
-                        num_round = round_temp_half_up(f_num)
+                        num_round = round_temp_half_up(convert_to_celsius(hass, f_num, num_state))
                 except (ValueError, TypeError):
                     num_round = None
             soft_confirmed = (

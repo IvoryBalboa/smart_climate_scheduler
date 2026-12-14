@@ -177,9 +177,6 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "name": name,
                     CONF_CLIMATE_ENTITIES: climate_entities,
                     CONF_CLIMATE_ENTITY: climate_entities[0],
-                    CONF_CUSTOM_PRESETS: normalize_custom_presets(
-                        user_input.get(CONF_CUSTOM_PRESETS), fallback_to_default=True
-                    ),
                     CONF_ROOM_TEMP_SENSOR: (
                         raw_room_sensor.strip()
                         if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()
@@ -512,11 +509,10 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 user_input.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR)
             )
 
-            default_schedule = {day: [] for day in DAYS}
             return self.async_create_entry(
                 title=self._config_data.get("name", "Room"),
                 data=dict(self._config_data),
-                options={"schedule": default_schedule},
+                options={},
             )
 
         schema = vol.Schema(

@@ -2,19 +2,22 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import math
 import re
 import time as time_mod
+import weakref
 from collections.abc import Mapping
 from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Callable
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, UnitOfTemperature
 from homeassistant.core import callback as ha_callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import (
     CONF_ANOMALY_DETECTION_ENABLED,
@@ -41,6 +44,7 @@ from .const import (
     CONF_WINDOW_SENSORS,
     CUSTOM_PRESET_COLOR_MAP,
     CUSTOM_PRESET_PALETTE,
+    DAYS,
     DEFAULT_ANOMALY_DETECTION_ENABLED,
     DEFAULT_COOLDOWN_ENABLED,
     DEFAULT_CUSTOM_PRESETS,
@@ -155,6 +159,97 @@ def round_temp_half_up(val: Any) -> float:
         return 0.0 if rounded == 0.0 else rounded
     except (InvalidOperation, ValueError, TypeError):
         return round(f_val, 1)
+
+
+def normalize_temp_unit(unit: Any) -> str:
+    """Normalisiert eine Temperatureinheit auf UnitOfTemperature ('°C', '°F', 'K'); unbekannt/Mock -> °C."""
+    if not isinstance(unit, str):
+        return UnitOfTemperature.CELSIUS
+    cleaned = unit.strip()
+    upper = cleaned.upper()
+    if cleaned in (UnitOfTemperature.FAHRENHEIT, "℉") or upper in ("F", "°F", "FAHRENHEIT"):
+        return UnitOfTemperature.FAHRENHEIT
+    if cleaned == UnitOfTemperature.KELVIN or upper in ("K", "KELVIN"):
+        return UnitOfTemperature.KELVIN
+    if cleaned in (UnitOfTemperature.CELSIUS, "℃") or upper in ("C", "°C", "CELSIUS"):
+        return UnitOfTemperature.CELSIUS
+    return UnitOfTemperature.CELSIUS
+
+
+def get_ha_temperature_unit(hass: Any) -> str:
+    """Ermittelt die konfigurierte Temperatureinheit der Home-Assistant-Instanz (Fallback: °C)."""
+    if hass is not None:
+        cfg = getattr(hass, "config", None)
+        if cfg is not None:
+            units = getattr(cfg, "units", None)
+            if units is not None:
+                raw_unit = getattr(units, "temperature_unit", None)
+                if isinstance(raw_unit, str) and raw_unit.strip():
+                    return normalize_temp_unit(raw_unit)
+            unit_sys = getattr(cfg, "unit_system", None)
+            if isinstance(unit_sys, Mapping):
+                raw_sys_unit = unit_sys.get("temperature")
+                if isinstance(raw_sys_unit, str) and raw_sys_unit.strip():
+                    return normalize_temp_unit(raw_sys_unit)
+    return UnitOfTemperature.CELSIUS
+
+
+def convert_temperature(value: float, from_unit: Any, to_unit: Any) -> float:
+    """Konvertiert eine Temperatur sicher über HA TemperatureConverter mit arithmetischem Fallback."""
+    src_u = normalize_temp_unit(from_unit)
+    dst_u = normalize_temp_unit(to_unit)
+    val = float(value)
+    if src_u == dst_u or math.isnan(val) or math.isinf(val):
+        return val
+    try:
+        res = TemperatureConverter.convert(val, src_u, dst_u)
+        if isinstance(res, (int, float)) and not math.isnan(float(res)) and not math.isinf(float(res)):
+            return float(res)
+    except Exception:
+        pass
+    if src_u == UnitOfTemperature.FAHRENHEIT:
+        celsius = (val - 32.0) * 5.0 / 9.0
+    elif src_u == UnitOfTemperature.KELVIN:
+        celsius = val - 273.15
+    else:
+        celsius = val
+    if dst_u == UnitOfTemperature.FAHRENHEIT:
+        return celsius * 9.0 / 5.0 + 32.0
+    if dst_u == UnitOfTemperature.KELVIN:
+        return celsius + 273.15
+    return celsius
+
+
+def convert_to_celsius(
+    hass: Any,
+    value: float,
+    entity_state: Any = None,
+    *,
+    prefer_attr_unit: bool = True,
+) -> float:
+    """Konvertiert einen Mess-/Sollwert aus der Entitäts- oder HA-Einheit zuverlässig in °C."""
+    src_unit: str | None = None
+    if prefer_attr_unit and entity_state is not None:
+        attrs = getattr(entity_state, "attributes", None)
+        if isinstance(attrs, Mapping):
+            for key in ("unit_of_measurement", "temperature_unit"):
+                raw_attr = attrs.get(key)
+                if isinstance(raw_attr, str) and raw_attr.strip():
+                    src_unit = normalize_temp_unit(raw_attr)
+                    break
+    if src_unit is None:
+        src_unit = get_ha_temperature_unit(hass)
+    return convert_temperature(float(value), src_unit, UnitOfTemperature.CELSIUS)
+
+
+def convert_from_celsius(
+    hass: Any,
+    value_c: float,
+    target_unit: Any = None,
+) -> float:
+    """Konvertiert eine interne °C-Temperatur in die HA-Ziel-Einheit (oder explizite target_unit)."""
+    dst_unit = normalize_temp_unit(target_unit) if isinstance(target_unit, str) and target_unit.strip() else get_ha_temperature_unit(hass)
+    return convert_temperature(float(value_c), UnitOfTemperature.CELSIUS, dst_unit)
 
 
 def can_schedule_background_task(hass: Any) -> bool:
@@ -834,7 +929,11 @@ def compute_room_desired_heating_state(
             {},
         )
 
-    custom_presets = get_custom_presets(config_entry) if config_entry else [dict(p) for p in DEFAULT_CUSTOM_PRESETS]
+    custom_presets = (
+        get_custom_presets(config_entry, hass=hass, domain_data=domain_data)
+        if config_entry
+        else [dict(p) for p in DEFAULT_CUSTOM_PRESETS]
+    )
 
     if target_temp is not None:
         base_val = safe_float(target_temp, 20.0, allow_zero_or_negative=True)
@@ -850,6 +949,8 @@ def compute_room_desired_heating_state(
                 preset,
                 config_entry=config_entry,
                 custom_presets=custom_presets,
+                hass=hass,
+                domain_data=domain_data,
             )
     else:
         preheat_took_over_override = bool(
@@ -884,6 +985,8 @@ def compute_room_desired_heating_state(
                 preset,
                 config_entry=config_entry,
                 custom_presets=custom_presets,
+                hass=hass,
+                domain_data=domain_data,
             )
 
     base_target_temp = round(
@@ -1036,43 +1139,210 @@ def normalize_custom_presets(
     return items
 
 
-def get_custom_presets(config_entry: Any) -> list[dict[str, Any]]:
-    """Liest die konfigurierten eigenen Raum-Presets (mit Starter-Defaults bei Direkttemperatur)."""
+_ENTRY_DOMAIN_DATA_REFS: weakref.WeakKeyDictionary[Any, dict[str, Any]] = weakref.WeakKeyDictionary()
+
+
+def bind_entry_runtime(
+    hass: Any,
+    config_entry: Any,
+    domain_data: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Verknüpft ein ConfigEntry-Objekt schwach mit seinem Laufzeit-Dict (Store/Cache)."""
+    if config_entry is None:
+        return domain_data if isinstance(domain_data, dict) else None
+
+    target_data = domain_data if isinstance(domain_data, dict) else None
+    if target_data is None and hass is not None:
+        entry_id = getattr(config_entry, "entry_id", None)
+        hass_data = getattr(hass, "data", None)
+        if entry_id and isinstance(hass_data, dict):
+            candidate = hass_data.get(DOMAIN, {}).get(entry_id)
+            if isinstance(candidate, dict):
+                target_data = candidate
+
+    if isinstance(target_data, dict):
+        try:
+            _ENTRY_DOMAIN_DATA_REFS[config_entry] = target_data
+        except TypeError:
+            pass
+    return target_data
+
+
+def unbind_entry_runtime(config_entry: Any) -> None:
+    """Entfernt eine schwach gehaltene ConfigEntry-Laufzeitverknüpfung."""
+    if config_entry is None:
+        return
+    try:
+        _ENTRY_DOMAIN_DATA_REFS.pop(config_entry, None)
+    except TypeError:
+        pass
+
+
+def get_entry_domain_data(
+    config_entry: Any,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Liefert das Laufzeit-Dict eines ConfigEntry aus Argument, hass.data oder WeakRef."""
+    if isinstance(domain_data, dict):
+        return domain_data
+
+    entry_id = getattr(config_entry, "entry_id", None) if config_entry is not None else None
+    hass_obj = hass or (getattr(config_entry, "hass", None) if config_entry is not None else None)
+    if hass_obj is not None and entry_id:
+        hass_data = getattr(hass_obj, "data", None)
+        if isinstance(hass_data, dict):
+            domain_map = hass_data.get(DOMAIN)
+            if isinstance(domain_map, dict):
+                candidate = domain_map.get(entry_id)
+                if isinstance(candidate, dict):
+                    return candidate
+
+    if config_entry is not None:
+        try:
+            ref_data = _ENTRY_DOMAIN_DATA_REFS.get(config_entry)
+            if isinstance(ref_data, dict):
+                return ref_data
+        except TypeError:
+            pass
+    return None
+
+
+async def async_save_entry_store_data(
+    domain_data: dict[str, Any] | None,
+    patch: dict[str, Any],
+) -> bool:
+    """Persistiert Änderungen sicher über den zugehörigen ClimateSchedulerStorage."""
+    if not isinstance(domain_data, dict) or not isinstance(patch, dict) or not patch:
+        return False
+    storage = domain_data.get("storage")
+    save_fn = getattr(storage, "async_save_data", None) if storage is not None else None
+    if not callable(save_fn):
+        return False
+    res = save_fn(patch)
+    if asyncio.iscoroutine(res) or hasattr(res, "__await__"):
+        await res
+    return True
+
+
+def _normalize_slot_time_str(raw_val: Any) -> str | None:
+    if raw_val is None:
+        return None
+    s = str(raw_val).strip()
+    if s.startswith("24:00"):
+        return "23:59:00"
+    parsed = parse_time(s)
+    if not parsed:
+        return None
+    return f"{parsed.hour:02d}:{parsed.minute:02d}:00"
+
+
+def normalize_schedule_dict(raw_schedule: Any) -> dict[str, list[dict[str, Any]]]:
+    """Normalisiert ein 7-Tage-Zeitplan-Dict konsistent für Store und Laufzeit."""
+    result: dict[str, list[dict[str, Any]]] = {day: [] for day in DAYS}
+    if not isinstance(raw_schedule, dict):
+        return result
+    for day in DAYS:
+        day_slots = raw_schedule.get(day, [])
+        cleaned: list[dict[str, Any]] = []
+        if isinstance(day_slots, list):
+            for slot in day_slots:
+                if not isinstance(slot, dict):
+                    continue
+                from_norm = _normalize_slot_time_str(slot.get("from"))
+                to_norm = _normalize_slot_time_str(slot.get("to"))
+                if not from_norm or not to_norm or from_norm >= to_norm:
+                    continue
+                preset = slot.get("preset")
+                if not preset and isinstance(slot.get("data"), dict):
+                    preset = slot["data"].get("preset")
+                cleaned.append(
+                    {
+                        "from": from_norm,
+                        "to": to_norm,
+                        "preset": str(preset or "none").strip() or "none",
+                        "preheat": bool(slot.get("preheat", True)),
+                        "cooldown": bool(slot.get("cooldown", True)),
+                    }
+                )
+        cleaned.sort(key=lambda item: item["from"])
+        result[day] = cleaned
+    return result
+
+
+def normalize_profiles_dict(raw_profiles: Any) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Normalisiert ein Profil-Dict {profile_name: schedule_dict} für den Store."""
+    if not isinstance(raw_profiles, dict):
+        return {"Standard": normalize_schedule_dict({})}
+    normalized: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for name, sched in raw_profiles.items():
+        clean_name = str(name or "").strip()
+        if not clean_name:
+            continue
+        normalized[clean_name] = normalize_schedule_dict(sched)
+    if not normalized:
+        normalized["Standard"] = normalize_schedule_dict({})
+    return normalized
+
+
+def get_custom_presets(
+    config_entry: Any,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Liest die konfigurierten eigenen Raum-Presets (vorrangig aus Store/Laufzeit, mit ConfigEntry-Fallback)."""
     if not config_entry:
         return [dict(p) for p in DEFAULT_CUSTOM_PRESETS]
-    options = getattr(config_entry, "options", None) or {}
-    data = getattr(config_entry, "data", None) or {}
-    raw = options.get(CONF_CUSTOM_PRESETS)
+
+    ddata = get_entry_domain_data(config_entry, hass=hass, domain_data=domain_data)
+    raw = None
+    if isinstance(ddata, dict) and CONF_CUSTOM_PRESETS in ddata:
+        raw = ddata.get(CONF_CUSTOM_PRESETS)
+
     if raw is None:
-        raw = data.get(CONF_CUSTOM_PRESETS)
+        options = getattr(config_entry, "options", None) or {}
+        data = getattr(config_entry, "data", None) or {}
+        raw = options.get(CONF_CUSTOM_PRESETS)
+        if raw is None:
+            raw = data.get(CONF_CUSTOM_PRESETS)
     if raw is None:
         return [dict(p) for p in DEFAULT_CUSTOM_PRESETS]
     normalized = normalize_custom_presets(raw, fallback_to_default=False)
     return normalized if normalized else [dict(p) for p in DEFAULT_CUSTOM_PRESETS]
 
 
-def get_custom_presets_map(config_entry: Any) -> dict[str, dict[str, Any]]:
+def get_custom_presets_map(
+    config_entry: Any,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
     """Liefert ein Dict {preset_id: {id, name, temperature, color}}."""
-    return {p["id"]: p for p in get_custom_presets(config_entry)}
+    return {p["id"]: p for p in get_custom_presets(config_entry, hass=hass, domain_data=domain_data)}
 
 
-def get_preset_labels_map(config_entry: Any) -> dict[str, str]:
+def get_preset_labels_map(
+    config_entry: Any,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
+) -> dict[str, str]:
     """Liefert die Anzeigenamen-Zuordnung der konfigurierten Raum-Presets."""
     if not config_entry:
         return {}
-    return {p["id"]: p["name"] for p in get_custom_presets(config_entry)}
+    return {p["id"]: p["name"] for p in get_custom_presets(config_entry, hass=hass, domain_data=domain_data)}
 
 
 def resolve_preset_key(
     preset_name: str | None,
     config_entry: Any = None,
     fallback_preset: str | None = None,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
 ) -> str:
     """Löst einen Preset-Key robust gegen die Raum-Presets auf und fängt gelöschte Presets sicher ab."""
     key = str(preset_name or "none").strip().lower()
     if key == "none":
         return "none"
-    custom_list = get_custom_presets(config_entry)
+    custom_list = get_custom_presets(config_entry, hass=hass, domain_data=domain_data)
     valid_ids = {p["id"] for p in custom_list}
     if key in valid_ids:
         return key
@@ -1117,7 +1387,8 @@ def get_room_temp_with_timestamp(
             try:
                 val = float(st.state)
                 if not math.isnan(val) and not math.isinf(val):
-                    return round(val, 2), ext_sensor, getattr(st, "last_updated", None)
+                    val_c = convert_to_celsius(hass, val, st)
+                    return round(val_c, 2), ext_sensor, getattr(st, "last_updated", None)
             except (ValueError, TypeError):
                 pass
 
@@ -1136,7 +1407,7 @@ def get_room_temp_with_timestamp(
         try:
             f_val = float(raw_t)
             if not math.isnan(f_val) and not math.isinf(f_val):
-                temps.append(f_val)
+                temps.append(convert_to_celsius(hass, f_val, st))
                 sources.append(ent_id)
                 lu = getattr(st, "last_updated", None)
                 if isinstance(lu, datetime):
@@ -1894,6 +2165,8 @@ def get_preset_temperature(
     preset_name: str | None,
     config_entry: Any = None,
     custom_presets: list[dict[str, Any]] | None = None,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
 ) -> float:
     """Ermittelt die Zieltemperatur für ein Raum-Preset aus der konfigurierten Preset-Liste."""
     if not preset_name:
@@ -1904,14 +2177,14 @@ def get_preset_temperature(
 
     preset_list = custom_presets
     if preset_list is None and config_entry is not None:
-        preset_list = get_custom_presets(config_entry)
+        preset_list = get_custom_presets(config_entry, hass=hass, domain_data=domain_data)
 
     if isinstance(preset_list, list) and preset_list:
         for item in preset_list:
             if str(item.get("id", "")).strip().lower() == p_lower:
                 return _clamp_preset_temp(item.get("temperature"), 20.0)
         if config_entry is not None:
-            resolved_key = resolve_preset_key(p_lower, config_entry)
+            resolved_key = resolve_preset_key(p_lower, config_entry, hass=hass, domain_data=domain_data)
             for item in preset_list:
                 if str(item.get("id", "")).strip().lower() == resolved_key:
                     return _clamp_preset_temp(item.get("temperature"), 20.0)
@@ -1961,7 +2234,7 @@ def get_resolved_outside_info(
         st = hass.states.get(outside_sensor)
         if st and st.state not in ("unavailable", "unknown", "None", None):
             try:
-                return float(st.state), outside_sensor
+                return round(convert_to_celsius(hass, float(st.state), st), 2), outside_sensor
             except (ValueError, TypeError):
                 pass
 
@@ -1972,7 +2245,7 @@ def get_resolved_outside_info(
             temp_attr = st.attributes.get("temperature")
             if temp_attr is not None:
                 try:
-                    return float(temp_attr), outside_weather_entity
+                    return round(convert_to_celsius(hass, float(temp_attr), st), 2), outside_weather_entity
                 except (ValueError, TypeError):
                     pass
 
@@ -2129,15 +2402,23 @@ async def async_sync_device_registry_version(hass: Any, config_entry: Any) -> st
     return live_version
 
 
-def get_profiles_and_active(config_entry: Any) -> tuple[dict[str, dict[str, list[dict]]], str]:
-    """Extrahiert alle Zeitplan-Profile und den Namen des aktiven Profils (mit automatischer Migration von 'schedule')."""
+def get_profiles_and_active(
+    config_entry: Any,
+    hass: Any = None,
+    domain_data: dict[str, Any] | None = None,
+) -> tuple[dict[str, dict[str, list[dict]]], str]:
+    """Extrahiert alle Zeitplan-Profile und das aktive Profil (vorrangig aus Store/Laufzeit, mit ConfigEntry-Fallback)."""
     if not config_entry:
         return {"Standard": {}}, "Standard"
 
+    ddata = get_entry_domain_data(config_entry, hass=hass, domain_data=domain_data)
     options = getattr(config_entry, "options", {}) or {}
     data = getattr(config_entry, "data", {}) or {}
 
-    raw_profiles = options.get("profiles") or data.get("profiles")
+    raw_profiles = ddata.get("profiles") if isinstance(ddata, dict) else None
+    if not (isinstance(raw_profiles, dict) and raw_profiles):
+        raw_profiles = options.get("profiles") or data.get("profiles")
+
     if isinstance(raw_profiles, dict) and raw_profiles:
         profiles = {str(k): (v if isinstance(v, dict) else {}) for k, v in raw_profiles.items()}
     else:
@@ -2148,7 +2429,12 @@ def get_profiles_and_active(config_entry: Any) -> tuple[dict[str, dict[str, list
     if not profiles:
         profiles = {"Standard": {}}
 
-    active_profile = options.get("active_profile") or data.get("active_profile") or "Standard"
+    active_profile = (
+        (ddata.get("active_profile") if isinstance(ddata, dict) else None)
+        or options.get("active_profile")
+        or data.get("active_profile")
+        or "Standard"
+    )
     if active_profile not in profiles:
         active_profile = list(profiles.keys())[0]
 

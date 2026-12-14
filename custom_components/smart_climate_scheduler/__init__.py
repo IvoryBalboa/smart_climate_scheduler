@@ -12,10 +12,12 @@ from homeassistant.util import dt as dt_util
 
 from .helpers import (
     async_delete_matrix_entry,
+    async_save_entry_store_data,
     async_set_matrix_entry,
     async_sync_device_registry_version,
     async_sync_entity_registry_disabled,
     async_write_ha_state_if_enabled,
+    bind_entry_runtime,
     calculate_overall_average,
     can_schedule_background_task,
     clear_event_coalescing_timer,
@@ -25,11 +27,14 @@ from .helpers import (
     get_profiles_and_active,
     invalidate_external_temp_targets_cache,
     invalidate_weather_forecast_cache,
+    normalize_custom_presets,
     normalize_idle_correction_trv_profiles,
     normalize_matrix,
+    normalize_profiles_dict,
     parse_time,
     reset_idle_correction,
     safe_float as _safe_float,
+    unbind_entry_runtime,
     unregister_entry_entities,
 )
 from .burner_cycles import clear_burner_cycle_trackers
@@ -41,6 +46,7 @@ from .zones import clear_shared_zone_cache
 
 from .const import (
     CONF_CLIMATE_ENTITY,
+    CONF_CUSTOM_PRESETS,
     CONF_FALLBACK_COOLING_RATE,
     CONF_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
@@ -176,11 +182,73 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     restored_window_state = deserialize_window_state(stored_data.get("window_state"))
 
+    entry_options = entry.options if isinstance(getattr(entry, "options", None), dict) else {}
+    entry_data_dict = entry.data if isinstance(getattr(entry, "data", None), dict) else {}
+    migrated_store: dict = {}
+
+    stored_profiles = stored_data.get("profiles")
+    if isinstance(stored_profiles, dict) and stored_profiles:
+        profiles = normalize_profiles_dict(stored_profiles)
+    else:
+        raw_profiles = entry_options.get("profiles") or entry_data_dict.get("profiles")
+        if not (isinstance(raw_profiles, dict) and raw_profiles):
+            legacy_sched = entry_options.get("schedule") or entry_data_dict.get("schedule") or {}
+            raw_profiles = {"Standard": legacy_sched if isinstance(legacy_sched, dict) else {}}
+        profiles = normalize_profiles_dict(raw_profiles)
+        migrated_store["profiles"] = profiles
+
+    stored_active = str(stored_data.get("active_profile") or "").strip()
+    if stored_active and stored_active in profiles:
+        active_profile = stored_active
+    else:
+        raw_active = str(
+            entry_options.get("active_profile")
+            or entry_data_dict.get("active_profile")
+            or "Standard"
+        ).strip()
+        active_profile = raw_active if raw_active in profiles else list(profiles.keys())[0]
+        migrated_store["active_profile"] = active_profile
+
+    stored_presets = stored_data.get(CONF_CUSTOM_PRESETS)
+    if isinstance(stored_presets, list) and stored_presets:
+        custom_presets = normalize_custom_presets(stored_presets, fallback_to_default=True)
+    else:
+        raw_presets = (
+            entry_options.get(CONF_CUSTOM_PRESETS)
+            if CONF_CUSTOM_PRESETS in entry_options
+            else entry_data_dict.get(CONF_CUSTOM_PRESETS)
+        )
+        custom_presets = normalize_custom_presets(raw_presets, fallback_to_default=True)
+        migrated_store[CONF_CUSTOM_PRESETS] = custom_presets
+
+    if migrated_store:
+        await storage.async_save_data(migrated_store)
+
+    legacy_keys = ("profiles", "active_profile", "schedule", CONF_CUSTOM_PRESETS)
+    has_legacy_data = any(k in entry_data_dict for k in legacy_keys)
+    has_legacy_options = any(k in entry_options for k in legacy_keys)
+    if has_legacy_data or has_legacy_options:
+        update_kwargs: dict = {}
+        if has_legacy_data:
+            update_kwargs["data"] = {
+                k: v for k, v in entry_data_dict.items() if k not in legacy_keys
+            }
+        if has_legacy_options:
+            update_kwargs["options"] = {
+                k: v for k, v in entry_options.items() if k not in legacy_keys
+            }
+        config_entries_mgr = getattr(hass, "config_entries", None)
+        if config_entries_mgr and hasattr(config_entries_mgr, "async_update_entry"):
+            config_entries_mgr.async_update_entry(entry, **update_kwargs)
+
     hass.data[DOMAIN][entry.entry_id] = {
         "data": entry.data,
         "automation_enabled": automation_enabled,
         "climate_mode": climate_mode,
         "manual_temperature": manual_temperature,
+        "profiles": profiles,
+        "active_profile": active_profile,
+        CONF_CUSTOM_PRESETS: custom_presets,
         "overrides": active_overrides,
         "averages": norm_averages,
         "average": overall_avg,
@@ -214,6 +282,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
     if restored_window_state is not None:
         hass.data[DOMAIN][entry.entry_id]["window_state"] = restored_window_state
+    bind_entry_runtime(hass, entry, hass.data[DOMAIN][entry.entry_id])
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -654,7 +723,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if not entry_obj:
                 continue
 
-            profiles, _ = get_profiles_and_active(entry_obj)
+            profiles, _ = get_profiles_and_active(entry_obj, hass=hass)
             if profile_name not in profiles:
                 _LOGGER.warning(
                     "Profil '%s' existiert nicht für Eintrag '%s'. Verfügbare Profile: %s",
@@ -664,14 +733,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
                 continue
 
-            reset_trv_dispatch_state(hass.data.get(DOMAIN, {}).get(target_entry_id))
-            select_entity = hass.data.get(DOMAIN, {}).get(target_entry_id, {}).get("profile_select")
+            target_domain_data = hass.data.get(DOMAIN, {}).get(target_entry_id)
+            reset_trv_dispatch_state(target_domain_data)
+            select_entity = (
+                target_domain_data.get("profile_select")
+                if isinstance(target_domain_data, dict)
+                else None
+            )
             if select_entity and hasattr(select_entity, "async_select_option"):
                 await select_entity.async_select_option(profile_name)
             else:
-                new_options = dict(entry_obj.options)
-                new_options["active_profile"] = profile_name
-                hass.config_entries.async_update_entry(entry_obj, options=new_options)
+                if isinstance(target_domain_data, dict):
+                    target_domain_data["active_profile"] = profile_name
+                    bind_entry_runtime(hass, entry_obj, target_domain_data)
+                clear_day_slots_cache(target_entry_id)
+                await async_save_entry_store_data(
+                    target_domain_data, {"active_profile": profile_name}
+                )
                 await _async_update_sensors(hass, target_entry_id)
 
             _LOGGER.info("Zeitplan-Profil für '%s' auf '%s' gewechselt.", target_entry_id, profile_name)
@@ -746,6 +824,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         unregister_entry_entities(hass, entry.entry_id)
+        unbind_entry_runtime(entry)
         clear_day_slots_cache(entry.entry_id)
         unloaded_store = hass.data[DOMAIN].pop(entry.entry_id, None)
         if isinstance(unloaded_store, dict):

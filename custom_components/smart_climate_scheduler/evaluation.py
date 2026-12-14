@@ -125,8 +125,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         options.get(CONF_CLIMATE_ENTITY)
         or data.get(CONF_CLIMATE_ENTITY, "")
     )
-    custom_presets = get_custom_presets(config_entry)
-    custom_labels = get_preset_labels_map(config_entry)
+    custom_presets = get_custom_presets(config_entry, hass=hass, domain_data=entry_data)
+    custom_labels = get_preset_labels_map(config_entry, hass=hass, domain_data=entry_data)
 
     zone_home_entity = (
         config_entry.options.get(CONF_ZONE_HOME_ENTITY)
@@ -219,24 +219,38 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
 
     schedule_preset = active_slot.get("preset", "none") if active_slot else "none"
     if schedule_preset != "none":
-        schedule_preset = resolve_preset_key(schedule_preset, config_entry)
+        schedule_preset = resolve_preset_key(
+            schedule_preset, config_entry, hass=hass, domain_data=entry_data
+        )
 
     active_override_temp = _extract_override_temp(active_slot)
     if active_override_temp is not None:
         active_temp = active_override_temp
     else:
         active_temp = get_preset_temperature(
-            climate_state, schedule_preset, config_entry=config_entry, custom_presets=custom_presets
+            climate_state,
+            schedule_preset,
+            config_entry=config_entry,
+            custom_presets=custom_presets,
+            hass=hass,
+            domain_data=entry_data,
         )
     next_preset_name = next_slot.get("preset") if next_slot else None
     if next_preset_name and next_preset_name != "none":
-        next_preset_name = resolve_preset_key(next_preset_name, config_entry)
+        next_preset_name = resolve_preset_key(
+            next_preset_name, config_entry, hass=hass, domain_data=entry_data
+        )
     next_override_temp = _extract_override_temp(next_slot)
     if next_override_temp is not None:
         next_temp = next_override_temp
     else:
         next_temp = get_preset_temperature(
-            climate_state, next_preset_name, config_entry=config_entry, custom_presets=custom_presets
+            climate_state,
+            next_preset_name,
+            config_entry=config_entry,
+            custom_presets=custom_presets,
+            hass=hass,
+            domain_data=entry_data,
         )
 
     preheat_enabled = bool(options.get(CONF_PREHEAT_ENABLED, data.get(CONF_PREHEAT_ENABLED, True)))
@@ -290,7 +304,9 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     )
 
     target_cooldown_preset = (
-        next_preset_name if (next_preset_name and next_preset_name != "none") else resolve_preset_key("eco", config_entry)
+        next_preset_name
+        if (next_preset_name and next_preset_name != "none")
+        else resolve_preset_key("eco", config_entry, hass=hass, domain_data=entry_data)
     )
 
     cooldown = {
@@ -634,7 +650,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         base_preset = (
             schedule_preset
             if schedule_preset != "none"
-            else resolve_preset_key("home", config_entry)
+            else resolve_preset_key("home", config_entry, hass=hass, domain_data=entry_data)
         )
 
     if not is_active_override:
@@ -652,7 +668,9 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                 except (ValueError, TypeError):
                     pass
             if ov_raw_preset and str(ov_raw_preset).strip().lower() != "none":
-                base_preset = resolve_preset_key(ov_raw_preset, config_entry)
+                base_preset = resolve_preset_key(
+                    ov_raw_preset, config_entry, hass=hass, domain_data=entry_data
+                )
             elif active_override_temp is not None:
                 base_preset = "none"
             if active_slot:
@@ -676,8 +694,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         or data.get(CONF_AWAY_NEAR_PRESET)
         or DEFAULT_AWAY_NEAR_PRESET
     )
-    away_preset = resolve_preset_key(away_preset, config_entry)
-    away_near_preset = resolve_preset_key(away_near_preset, config_entry)
+    away_preset = resolve_preset_key(away_preset, config_entry, hass=hass, domain_data=entry_data)
+    away_near_preset = resolve_preset_key(away_near_preset, config_entry, hass=hass, domain_data=entry_data)
 
     preheat_takes_over_override = bool(
         is_active_override
@@ -722,7 +740,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         preset = away_preset
 
     if preset != "none":
-        preset = resolve_preset_key(preset, config_entry)
+        preset = resolve_preset_key(preset, config_entry, hass=hass, domain_data=entry_data)
 
     lang = get_ha_language(hass)
     next_action = calculate_next_action(
@@ -755,7 +773,12 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         eval_target_temp = next_temp
     elif preset != "none":
         eval_target_temp = get_preset_temperature(
-            climate_state, preset, config_entry=config_entry, custom_presets=custom_presets
+            climate_state,
+            preset,
+            config_entry=config_entry,
+            custom_presets=custom_presets,
+            hass=hass,
+            domain_data=entry_data,
         )
     else:
         eval_target_temp = active_temp

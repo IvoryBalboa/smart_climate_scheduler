@@ -8,16 +8,18 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, CONF_CLIMATE_ENTITY
-from .evaluation import evaluate_state, invalidate_eval_cache
+from .const import DOMAIN
+from .evaluation import invalidate_eval_cache
 from .helpers import (
+    async_save_entry_store_data,
+    bind_entry_runtime,
     get_config_entry_slug,
     get_device_info,
     get_ha_language,
     get_localized_slug_suffix,
     get_profiles_and_active,
-    get_preset_temperature,
 )
+from .timeline import clear_day_slots_cache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,10 +30,12 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the select platform from a config entry."""
+    domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
+    bind_entry_runtime(hass, config_entry, domain_data)
+
     entity = SmartClimateSchedulerProfileSelect(hass, config_entry)
     async_add_entities([entity], False)
 
-    domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
     domain_data["profile_select"] = entity
 
 
@@ -56,26 +60,26 @@ class SmartClimateSchedulerProfileSelect(SelectEntity):
         self._update_from_entry()
 
     def _update_from_entry(self) -> None:
-        """Load available profiles and the active profile from the config entry."""
-        profiles, active_profile = get_profiles_and_active(self.config_entry)
+        """Load available profiles and the active profile from the Store/entry."""
+        profiles, active_profile = get_profiles_and_active(self.config_entry, hass=self.hass)
         self._attr_options = list(profiles.keys())
         self._attr_current_option = active_profile
 
     @property
     def options(self) -> list[str]:
         """Return the list of available schedule profiles."""
-        profiles, _ = get_profiles_and_active(self.config_entry)
+        profiles, _ = get_profiles_and_active(self.config_entry, hass=self.hass)
         return list(profiles.keys())
 
     @property
     def current_option(self) -> str | None:
         """Return the currently active schedule profile."""
-        _, active_profile = get_profiles_and_active(self.config_entry)
+        _, active_profile = get_profiles_and_active(self.config_entry, hass=self.hass)
         return active_profile
 
     async def async_select_option(self, option: str) -> None:
-        """Switch the active schedule profile."""
-        profiles, current_profile = get_profiles_and_active(self.config_entry)
+        """Switch the active schedule profile in Store without modifying ConfigEntry."""
+        profiles, current_profile = get_profiles_and_active(self.config_entry, hass=self.hass)
         if option not in profiles:
             _LOGGER.warning("Invalid schedule profile '%s' selected. Available: %s", option, list(profiles.keys()))
             return
@@ -85,16 +89,14 @@ class SmartClimateSchedulerProfileSelect(SelectEntity):
 
         _LOGGER.info("Schedule profile for '%s' switched: %s -> %s", self.entity_id, current_profile, option)
 
-        # 1. Update config entry options without triggering integration reload or duplicate listener sync
+        # 1. Update runtime Store state without touching ConfigEntry or triggering reload
         domain_data = self.hass.data.setdefault(DOMAIN, {}).setdefault(self.config_entry.entry_id, {})
-        domain_data["_updating_from_switch"] = True
-        domain_data["_skip_next_update_listener_sync"] = True
+        domain_data["active_profile"] = option
+        bind_entry_runtime(self.hass, self.config_entry, domain_data)
+        await async_save_entry_store_data(domain_data, {"active_profile": option})
 
-        new_options = dict(self.config_entry.options)
-        new_options["active_profile"] = option
-        self.hass.config_entries.async_update_entry(self.config_entry, options=new_options)
-
-        # 2. Invalidate eval cache so subsequent calls re-evaluate with the new profile immediately
+        # 2. Clear day slot & evaluation caches so subsequent calls use the new profile immediately
+        clear_day_slots_cache(self.config_entry.entry_id)
         invalidate_eval_cache(domain_data)
 
         # 3. Write state of select entity

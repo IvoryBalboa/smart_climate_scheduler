@@ -23,8 +23,11 @@ from .const import (
 )
 from .evaluation import evaluate_state, invalidate_eval_cache
 from .helpers import (
+    async_save_entry_store_data,
     async_write_ha_state_if_enabled,
+    bind_entry_runtime,
     compute_room_desired_heating_state,
+    convert_to_celsius,
     get_climate_entities,
     get_custom_presets,
     get_effective_window_open,
@@ -35,12 +38,14 @@ from .helpers import (
     get_window_delays,
     get_window_sensors,
     normalize_custom_presets,
+    normalize_profiles_dict,
     parse_time,
     reset_idle_correction,
     resolve_entry_entity_id,
     resolve_preset_key,
     safe_float as _safe_float,
 )
+from .timeline import clear_day_slots_cache
 from .trv_dispatch import async_dispatch_trv_hvac_mode, reset_trv_dispatch_state
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,9 +116,15 @@ def _normalize_schedule_dict(raw_schedule: dict | None) -> dict[str, list[dict[s
     return result
 
 
-def _normalize_all_profiles(config_entry: Any) -> tuple[dict[str, dict[str, list[dict[str, Any]]]], str]:
-    """Read and normalize all schedule profiles + active profile name from a config entry."""
-    raw_profiles, active_profile = get_profiles_and_active(config_entry)
+def _normalize_all_profiles(
+    config_entry: Any,
+    hass: Any = None,
+    domain_data: dict | None = None,
+) -> tuple[dict[str, dict[str, list[dict[str, Any]]]], str]:
+    """Read and normalize all schedule profiles + active profile name from Store/runtime or entry fallback."""
+    raw_profiles, active_profile = get_profiles_and_active(
+        config_entry, hass=hass, domain_data=domain_data
+    )
     normalized = {
         str(name): _normalize_schedule_dict(sched)
         for name, sched in raw_profiles.items()
@@ -170,6 +181,8 @@ def _resolve_target_entry(hass: Any, entry_id: str | None = None, entity_id: str
 
     entry_obj = hass.config_entries.async_get_entry(target_eid)
     domain_data = domain_entries.get(target_eid)
+    if entry_obj is not None and isinstance(domain_data, dict):
+        bind_entry_runtime(hass, entry_obj, domain_data)
     return entry_obj, domain_data
 
 
@@ -213,11 +226,13 @@ def _build_schedule_payload(
         runtime_key="climate_entity",
     )
 
-    profiles, active_profile = _normalize_all_profiles(entry_obj)
+    profiles, active_profile = _normalize_all_profiles(
+        entry_obj, hass=hass, domain_data=domain_data
+    )
 
     climate_entities = get_climate_entities(entry_obj)
     climate_entity = climate_entities[0] if climate_entities else ""
-    custom_presets = get_custom_presets(entry_obj)
+    custom_presets = get_custom_presets(entry_obj, hass=hass, domain_data=domain_data)
     room_temp_sensor = get_room_temp_sensor(entry_obj)
     window_sensors = get_window_sensors(entry_obj)
     open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(entry_obj)
@@ -226,7 +241,9 @@ def _build_schedule_payload(
         CONF_DEFAULT_PRESET,
         entry_obj.data.get(CONF_DEFAULT_PRESET, DEFAULT_FALLBACK_PRESET),
     )
-    default_preset = resolve_preset_key(raw_default_preset, entry_obj)
+    default_preset = resolve_preset_key(
+        raw_default_preset, entry_obj, hass=hass, domain_data=domain_data
+    )
 
     states_mgr = getattr(hass, "states", None)
     climate_state = states_mgr.get(climate_entity) if climate_entity and states_mgr else None
@@ -240,12 +257,14 @@ def _build_schedule_payload(
             and str(st_val or "").strip().lower() not in ("unavailable", "unknown", "none", "")
         )
         raw_t = attrs.get("current_temperature")
-        cur_t = _safe_float(raw_t, None, allow_zero_or_negative=True) if raw_t is not None else None
-        tgt_t = (
+        cur_t_raw = _safe_float(raw_t, None, allow_zero_or_negative=True) if raw_t is not None else None
+        cur_t = round(convert_to_celsius(hass, cur_t_raw, st), 2) if cur_t_raw is not None else None
+        tgt_t_raw = (
             _safe_float(attrs.get("temperature"), None, allow_zero_or_negative=True)
             if attrs.get("temperature") is not None
             else None
         )
+        tgt_t = round(convert_to_celsius(hass, tgt_t_raw, st), 2) if tgt_t_raw is not None else None
         ic_profiles = (
             domain_data.get("idle_correction_trv_profiles", {})
             if isinstance(domain_data, dict)
@@ -393,35 +412,46 @@ async def _async_persist_profiles_and_apply(
     profiles: dict[str, dict[str, list[dict[str, Any]]]],
     active_profile: str,
 ) -> None:
-    """Persist updated profiles & active schedule quietly without triggering a full platform reload."""
-    new_options = dict(entry_obj.options)
-    new_options["profiles"] = profiles
-    new_options["active_profile"] = active_profile
-    new_options["schedule"] = copy.deepcopy(profiles.get(active_profile, {d: [] for d in DAYS}))
+    """Persist updated profiles & active schedule in the integration Store without touching ConfigEntry."""
+    if not isinstance(domain_data, dict):
+        domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(entry_obj.entry_id, {})
 
-    if isinstance(domain_data, dict):
-        domain_data["_updating_from_card"] = True
-        domain_data["_skip_next_update_listener_sync"] = True
-        invalidate_eval_cache(domain_data)
+    clean_profiles = normalize_profiles_dict(profiles)
+    clean_active = (
+        active_profile
+        if active_profile in clean_profiles
+        else list(clean_profiles.keys())[0]
+    )
 
-    hass.config_entries.async_update_entry(entry_obj, options=new_options)
+    domain_data["profiles"] = copy.deepcopy(clean_profiles)
+    domain_data["active_profile"] = clean_active
+    bind_entry_runtime(hass, entry_obj, domain_data)
+    clear_day_slots_cache(entry_obj.entry_id)
+    invalidate_eval_cache(domain_data)
 
-    if isinstance(domain_data, dict):
-        update_all = domain_data.get("update_all_entities")
-        if not callable(update_all):
-            async_write_ha_state_if_enabled(domain_data.get("profile_select"))
+    await async_save_entry_store_data(
+        domain_data,
+        {
+            "profiles": clean_profiles,
+            "active_profile": clean_active,
+        },
+    )
 
-        reset_trv_dispatch_state(domain_data)
-        apply_fn = domain_data.get("async_apply_schedule")
-        if callable(apply_fn):
-            await apply_fn()
+    update_all = domain_data.get("update_all_entities")
+    if not callable(update_all):
+        async_write_ha_state_if_enabled(domain_data.get("profile_select"))
 
-        if callable(update_all):
-            update_all()
+    reset_trv_dispatch_state(domain_data)
+    apply_fn = domain_data.get("async_apply_schedule")
+    if callable(apply_fn):
+        await apply_fn()
 
-        resched = domain_data.get("reschedule_target_timer")
-        if callable(resched):
-            resched()
+    if callable(update_all):
+        update_all()
+
+    resched = domain_data.get("reschedule_target_timer")
+    if callable(resched):
+        resched()
 
 
 def _list_available_rooms(hass: Any) -> list[dict[str, Any]]:
@@ -552,7 +582,9 @@ async def async_ws_save_day_slots(hass: Any, msg: dict[str, Any]) -> tuple[dict[
         )
     cleaned_slots.sort(key=lambda item: item["from"])
 
-    profiles, active_profile = _normalize_all_profiles(entry_obj)
+    profiles, active_profile = _normalize_all_profiles(
+        entry_obj, hass=hass, domain_data=domain_data
+    )
     target_profile = str(msg.get("profile") or active_profile).strip() or active_profile
     if target_profile not in profiles:
         return None, ("profile_not_found", f"Profile '{target_profile}' does not exist")
@@ -584,7 +616,9 @@ async def async_ws_copy_day_slots(hass: Any, msg: dict[str, Any]) -> tuple[dict[
     if not target_days:
         return None, ("invalid_targets", "No valid target weekdays provided")
 
-    profiles, active_profile = _normalize_all_profiles(entry_obj)
+    profiles, active_profile = _normalize_all_profiles(
+        entry_obj, hass=hass, domain_data=domain_data
+    )
     target_profile = str(msg.get("profile") or active_profile).strip() or active_profile
     if target_profile not in profiles:
         return None, ("profile_not_found", f"Profile '{target_profile}' does not exist")
@@ -608,7 +642,9 @@ async def async_ws_manage_profile(hass: Any, msg: dict[str, Any]) -> tuple[dict[
         return None, ("not_found", "Smart Climate Scheduler room entry not found")
 
     action = str(msg.get("action", "")).strip().lower()
-    profiles, active_profile = _normalize_all_profiles(entry_obj)
+    profiles, active_profile = _normalize_all_profiles(
+        entry_obj, hass=hass, domain_data=domain_data
+    )
 
     if action == "switch":
         target = str(msg.get("profile", "")).strip()
@@ -839,7 +875,7 @@ async def async_ws_set_automation(hass: Any, msg: dict[str, Any]) -> tuple[dict[
 async def async_ws_save_custom_presets(
     hass: Any, msg: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, tuple[str, str] | None]:
-    """Validate and persist custom_presets for a room."""
+    """Validate and persist custom_presets in the integration Store without touching ConfigEntry."""
     entry_obj, domain_data = _resolve_target_entry(
         hass,
         entry_id=msg.get("config_entry") or msg.get("entry_id"),
@@ -853,60 +889,61 @@ async def async_ws_save_custom_presets(
     if not normalized:
         return None, ("invalid_presets", "At least one valid custom preset is required")
 
-    new_options = dict(entry_obj.options)
-    new_data = dict(entry_obj.data)
-    new_options[CONF_CUSTOM_PRESETS] = normalized
-    new_data[CONF_CUSTOM_PRESETS] = copy.deepcopy(normalized)
+    if not isinstance(domain_data, dict):
+        domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(entry_obj.entry_id, {})
 
-    profiles, active_profile = _normalize_all_profiles(entry_obj)
+    profiles, active_profile = _normalize_all_profiles(
+        entry_obj, hass=hass, domain_data=domain_data
+    )
     valid_ids = {p["id"] for p in normalized}
     first_id = normalized[0]["id"]
+    options = getattr(entry_obj, "options", None) or {}
+    data = getattr(entry_obj, "data", None) or {}
     raw_def = str(
-        new_options.get(CONF_DEFAULT_PRESET, new_data.get(CONF_DEFAULT_PRESET, DEFAULT_FALLBACK_PRESET)) or ""
+        options.get(CONF_DEFAULT_PRESET, data.get(CONF_DEFAULT_PRESET, DEFAULT_FALLBACK_PRESET)) or ""
     ).strip().lower()
-    new_def = raw_def if raw_def in valid_ids else ("eco" if "eco" in valid_ids else first_id)
-    new_options[CONF_DEFAULT_PRESET] = new_def
-    new_data[CONF_DEFAULT_PRESET] = new_def
-    for key in (CONF_AWAY_PRESET, CONF_AWAY_NEAR_PRESET):
-        cur_p = str(new_options.get(key, new_data.get(key, new_def)) or "").strip().lower()
-        if cur_p not in valid_ids:
-            new_options[key] = new_def
-            new_data[key] = new_def
+    replacement_preset = raw_def if raw_def in valid_ids else ("eco" if "eco" in valid_ids else first_id)
+
     for p_sched in profiles.values():
         for d_slots in p_sched.values():
             for slot in d_slots:
                 sp = str(slot.get("preset") or "none").strip().lower()
                 if sp != "none" and sp not in valid_ids:
-                    slot["preset"] = new_def
+                    slot["preset"] = replacement_preset
 
-    new_options["profiles"] = profiles
-    new_options["active_profile"] = active_profile
-    new_options["schedule"] = copy.deepcopy(profiles.get(active_profile, {d: [] for d in DAYS}))
+    clean_profiles = normalize_profiles_dict(profiles)
+    domain_data[CONF_CUSTOM_PRESETS] = copy.deepcopy(normalized)
+    domain_data["profiles"] = copy.deepcopy(clean_profiles)
+    domain_data["active_profile"] = active_profile
+    bind_entry_runtime(hass, entry_obj, domain_data)
+    clear_day_slots_cache(entry_obj.entry_id)
+    invalidate_eval_cache(domain_data)
 
-    if isinstance(domain_data, dict):
-        domain_data["_updating_from_card"] = True
-        domain_data["_skip_next_update_listener_sync"] = True
-        invalidate_eval_cache(domain_data)
+    await async_save_entry_store_data(
+        domain_data,
+        {
+            CONF_CUSTOM_PRESETS: normalized,
+            "profiles": clean_profiles,
+            "active_profile": active_profile,
+        },
+    )
 
-    hass.config_entries.async_update_entry(entry_obj, data=new_data, options=new_options)
+    update_all = domain_data.get("update_all_entities")
+    if not callable(update_all):
+        async_write_ha_state_if_enabled(domain_data.get("main_sensor"))
+        async_write_ha_state_if_enabled(domain_data.get("profile_select"))
 
-    if isinstance(domain_data, dict):
-        update_all = domain_data.get("update_all_entities")
-        if not callable(update_all):
-            async_write_ha_state_if_enabled(domain_data.get("main_sensor"))
-            async_write_ha_state_if_enabled(domain_data.get("profile_select"))
+    reset_trv_dispatch_state(domain_data)
+    apply_fn = domain_data.get("async_apply_schedule")
+    if callable(apply_fn):
+        await apply_fn()
 
-        reset_trv_dispatch_state(domain_data)
-        apply_fn = domain_data.get("async_apply_schedule")
-        if callable(apply_fn):
-            await apply_fn()
+    if callable(update_all):
+        update_all()
 
-        if callable(update_all):
-            update_all()
-
-        resched = domain_data.get("reschedule_target_timer")
-        if callable(resched):
-            resched()
+    resched = domain_data.get("reschedule_target_timer")
+    if callable(resched):
+        resched()
 
     return _build_schedule_payload(hass, entry_obj, domain_data), None
 

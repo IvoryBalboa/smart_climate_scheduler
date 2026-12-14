@@ -168,11 +168,13 @@ class SmartClimateSchedulerOptionSwitch(SwitchEntity):
         new_options[self._option_key] = target_state
 
         # Markieren, damit der update_listener keinen Reload oder doppelten Sensor-Sync ausführt
-        domain_data["_updating_from_switch"] = True
-        domain_data["_skip_next_update_listener_sync"] = True
-
         if hasattr(self.hass, "config_entries") and hasattr(self.hass.config_entries, "async_update_entry"):
-            self.hass.config_entries.async_update_entry(self.config_entry, options=new_options)
+            domain_data["_updating_from_switch"] = True
+            domain_data["_skip_next_update_listener_sync"] = True
+            updated = self.hass.config_entries.async_update_entry(self.config_entry, options=new_options)
+            if updated is False:
+                domain_data.pop("_updating_from_switch", None)
+                domain_data.pop("_skip_next_update_listener_sync", None)
 
         self.async_write_ha_state()
 

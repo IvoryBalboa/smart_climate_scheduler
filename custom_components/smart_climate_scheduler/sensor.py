@@ -45,6 +45,7 @@ from .helpers import (
     async_get_hourly_forecast,
     async_sync_entity_registry_disabled,
     async_write_ha_state_if_enabled,
+    bind_entry_runtime,
     calculate_overall_average,
     can_schedule_background_task,
     clear_event_coalescing_timer,
@@ -77,8 +78,10 @@ from .helpers import (
     invalidate_external_temp_targets_cache,
     is_hass_starting,
     is_in_startup_grace,
+    normalize_custom_presets,
     normalize_idle_correction_trv_profiles,
     normalize_matrix,
+    normalize_profiles_dict,
     parse_time,
     register_entry_entities,
     register_startup_grace_callback,
@@ -92,6 +95,7 @@ from .helpers import (
 )
 from .const import (
     CONF_CLIMATE_ENTITY,
+    CONF_CUSTOM_PRESETS,
     CONF_ENABLE_DEBUG_SENSOR,
     CONF_OUTSIDE_TEMP_SENSOR,
     CONF_OUTSIDE_WEATHER_ENTITY,
@@ -261,6 +265,36 @@ async def async_setup_entry(
         restored_win = deserialize_window_state(stored_data.get("window_state"))
         if restored_win is not None:
             domain_data["window_state"] = restored_win
+    if "profiles" not in domain_data:
+        sp = stored_data.get("profiles")
+        if isinstance(sp, dict) and sp:
+            domain_data["profiles"] = normalize_profiles_dict(sp)
+        else:
+            fallback_profs, fallback_ap = get_profiles_and_active(
+                config_entry, hass=hass, domain_data=domain_data
+            )
+            domain_data["profiles"] = normalize_profiles_dict(fallback_profs)
+            if "active_profile" not in domain_data:
+                domain_data["active_profile"] = fallback_ap
+    if "active_profile" not in domain_data:
+        sap = str(stored_data.get("active_profile") or "").strip()
+        profs = domain_data.get("profiles") or {}
+        if sap and sap in profs:
+            domain_data["active_profile"] = sap
+        else:
+            _, fallback_ap = get_profiles_and_active(
+                config_entry, hass=hass, domain_data=domain_data
+            )
+            domain_data["active_profile"] = fallback_ap
+    if CONF_CUSTOM_PRESETS not in domain_data:
+        scp = stored_data.get(CONF_CUSTOM_PRESETS)
+        if isinstance(scp, list) and scp:
+            domain_data[CONF_CUSTOM_PRESETS] = normalize_custom_presets(scp, fallback_to_default=True)
+        else:
+            domain_data[CONF_CUSTOM_PRESETS] = get_custom_presets(
+                config_entry, hass=hass, domain_data=domain_data
+            )
+    bind_entry_runtime(hass, config_entry, domain_data)
 
     raw_burner_cfg = (
         config_entry.options.get(CONF_HEATING_ACTIVE_SENSOR)

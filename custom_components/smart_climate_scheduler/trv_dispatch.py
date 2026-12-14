@@ -10,6 +10,14 @@ import time as time_mod
 from typing import Any
 
 try:
+    from homeassistant.const import UnitOfTemperature
+except Exception:  # pragma: no cover - Test-Umgebung ohne HA
+    class UnitOfTemperature:  # type: ignore[no-redef]
+        CELSIUS = "°C"
+        FAHRENHEIT = "°F"
+        KELVIN = "K"
+
+try:
     from homeassistant.util import dt as dt_util
 except Exception:  # pragma: no cover - Test-Umgebung ohne HA
     dt_util = None  # type: ignore[assignment]
@@ -24,7 +32,14 @@ from .const import (
     TRV_SAME_COMMAND_COOLDOWN_SECONDS,
     TRV_SERVICE_CALL_TIMEOUT_SECONDS,
 )
-from .helpers import round_temp_half_up
+from .helpers import (
+    convert_from_celsius,
+    convert_temperature,
+    convert_to_celsius,
+    get_ha_temperature_unit,
+    normalize_temp_unit,
+    round_temp_half_up,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -544,27 +559,33 @@ async def async_dispatch_trv_temperature(
                 "retry_at": float(last_ts) + TRV_SAME_COMMAND_COOLDOWN_SECONDS,
             }
 
+        dispatch_unit = get_ha_temperature_unit(hass)
+        dispatch_temp = round_temp_half_up(convert_from_celsius(hass, desired_round, dispatch_unit))
         is_retry_unconfirmed = bool(st.get("temp_awaiting_confirm"))
         if log_context:
             _LOGGER.info(
-                "Automatik [%s]: Setze Zieltemperatur %.1f °C (bisher: %s °C, Preset: '%s', %s)",
+                "Automatik [%s]: Setze Zieltemperatur %.1f °C (Dispatch: %.1f %s, bisher: %s, Preset: '%s', %s)",
                 cl_id,
                 desired_round,
+                dispatch_temp,
+                dispatch_unit,
                 cur_set,
                 target_preset or "-",
                 log_context,
             )
         else:
             _LOGGER.info(
-                "Automatik [%s]: Setze Zieltemperatur %.1f °C (bisher: %s °C, Preset: '%s')",
+                "Automatik [%s]: Setze Zieltemperatur %.1f °C (Dispatch: %.1f %s, bisher: %s, Preset: '%s')",
                 cl_id,
                 desired_round,
+                dispatch_temp,
+                dispatch_unit,
                 cur_set,
                 target_preset or "-",
             )
 
         try:
-            await _async_execute_climate_service(hass, cl_id, "set_temperature", {"temperature": desired_round})
+            await _async_execute_climate_service(hass, cl_id, "set_temperature", {"temperature": dispatch_temp})
         except Exception as err:
             fail_count = int(st.get("temp_retry_count", 0) or 0) + 1
             err_text = _format_dispatch_error(err)
@@ -813,27 +834,68 @@ def _compute_state_age_seconds(num_state: Any, cur_dt: datetime) -> float | None
         return None
 
 
+def resolve_ext_temp_dispatch_values(
+    hass: Any,
+    room_temp_c: float,
+    num_state: Any,
+) -> tuple[float, float, str]:
+    """Berechnet (Zielwert in Number-Einheit, Zielwert in °C, Number-Einheit) inkl. min/max-Clamping."""
+    attrs = getattr(num_state, "attributes", None) or {}
+    raw_unit_attr = attrs.get("unit_of_measurement") or attrs.get("temperature_unit")
+    num_unit = (
+        normalize_temp_unit(raw_unit_attr)
+        if isinstance(raw_unit_attr, str) and raw_unit_attr.strip()
+        else get_ha_temperature_unit(hass)
+    )
+    desired_val = round_temp_half_up(convert_from_celsius(hass, float(room_temp_c), num_unit))
+    try:
+        min_attr = attrs.get("min")
+        if min_attr is not None:
+            f_min = float(min_attr)
+            if not math.isnan(f_min) and not math.isinf(f_min):
+                desired_val = max(f_min, desired_val)
+    except (ValueError, TypeError):
+        pass
+    try:
+        max_attr = attrs.get("max")
+        if max_attr is not None:
+            f_max = float(max_attr)
+            if not math.isnan(f_max) and not math.isinf(f_max):
+                desired_val = min(f_max, desired_val)
+    except (ValueError, TypeError):
+        pass
+    desired_num_round = round_temp_half_up(desired_val)
+    desired_c_round = round_temp_half_up(
+        convert_temperature(desired_num_round, num_unit, UnitOfTemperature.CELSIUS)
+    )
+    return desired_num_round, desired_c_round, num_unit
+
+
 def _read_ext_temp_current_round(
     climate_state: Any,
     num_state: Any,
     *,
     use_climate: bool,
+    hass: Any = None,
 ) -> float | None:
-    """Liest die aktuelle TRV-Temperatur (0,1 °C gerundet) aus climate.current_temperature (Fallback: number.state)."""
+    """Liest die aktuelle TRV-Temperatur (0,1 °C gerundet in °C) aus climate.current_temperature (Fallback: number.state)."""
     raw_val: Any = None
+    src_state: Any = None
     if use_climate:
         if climate_state is not None:
             attrs_c = getattr(climate_state, "attributes", None) or {}
             raw_val = attrs_c.get("current_temperature")
+            src_state = climate_state
     else:
         if num_state is not None:
             raw_val = getattr(num_state, "state", None)
+            src_state = num_state
     if raw_val is None:
         return None
     try:
         f_cur = float(raw_val)
         if not math.isnan(f_cur) and not math.isinf(f_cur):
-            return round_temp_half_up(f_cur)
+            return round_temp_half_up(convert_to_celsius(hass, f_cur, src_state))
     except (ValueError, TypeError):
         pass
     return None
@@ -902,25 +964,7 @@ async def async_dispatch_trv_external_temperature(
             mark_ext_temp_availability(domain_data, number_id, available=False)
             return {"sent": False, "ok": True, "error": False, "throttled": False, "retry_at": None}
 
-    attrs = getattr(num_state, "attributes", None) or {}
-    desired_val = round_temp_half_up(raw_val)
-    try:
-        min_attr = attrs.get("min")
-        if min_attr is not None:
-            f_min = float(min_attr)
-            if not math.isnan(f_min) and not math.isinf(f_min):
-                desired_val = max(f_min, desired_val)
-    except (ValueError, TypeError):
-        pass
-    try:
-        max_attr = attrs.get("max")
-        if max_attr is not None:
-            f_max = float(max_attr)
-            if not math.isnan(f_max) and not math.isinf(f_max):
-                desired_val = min(f_max, desired_val)
-    except (ValueError, TypeError):
-        pass
-    desired_round = round_temp_half_up(desired_val)
+    desired_num_round, desired_round, _ = resolve_ext_temp_dispatch_values(hass, raw_val, num_state)
 
     lock = _get_trv_lock(domain_data, lock_id)
     async with lock:
@@ -949,9 +993,10 @@ async def async_dispatch_trv_external_temperature(
             climate_state,
             num_state,
             use_climate=use_climate_check,
+            hass=hass,
         )
         num_round = (
-            _read_ext_temp_current_round(climate_state, num_state, use_climate=False)
+            _read_ext_temp_current_round(climate_state, num_state, use_climate=False, hass=hass)
             if use_climate_check
             else cur_round
         )
@@ -1127,7 +1172,7 @@ async def async_dispatch_trv_external_temperature(
             )
 
         try:
-            await _async_execute_number_service(hass, number_id, desired_round)
+            await _async_execute_number_service(hass, number_id, desired_num_round)
         except Exception as err:
             fail_count = int(st.get("retry_count", 0) or 0) + 1
             err_text = _format_dispatch_error(err)
@@ -1186,6 +1231,7 @@ async def async_dispatch_trv_external_temperature(
             post_climate_state,
             post_num_state,
             use_climate=use_climate_check,
+            hass=hass,
         )
         confirmed_now = (post_cur_round is not None and post_cur_round == desired_round) or (not value_differs)
 
@@ -1211,7 +1257,7 @@ async def async_dispatch_trv_external_temperature(
                 st["retry_count"] = next_cnt
                 if next_cnt >= TRV_MAX_CONSECUTIVE_FAILURES - 1:
                     post_num_round = (
-                        _read_ext_temp_current_round(post_climate_state, post_num_state, use_climate=False)
+                        _read_ext_temp_current_round(post_climate_state, post_num_state, use_climate=False, hass=hass)
                         if use_climate_check
                         else post_cur_round
                     )

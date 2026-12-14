@@ -72,7 +72,7 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
     def options(self) -> list[str]:
         """Gibt ausschließlich 'none' sowie die tatsächlich konfigurierten Raum-Presets als ENUM-Optionen zurück."""
         opts: list[str] = ["none"]
-        for cp in get_custom_presets(self.config_entry):
+        for cp in get_custom_presets(self.config_entry, hass=getattr(self, "hass", None)):
             cid = str(cp.get("id", "")).strip().lower()
             if cid and cid not in opts:
                 opts.append(cid)
@@ -116,7 +116,7 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
         _, _, _, active_slot, next_slot, _, _ = _sensor_mod.evaluate_state(
             hass_obj, self.config_entry
         )
-        _, active_profile = get_profiles_and_active(self.config_entry)
+        _, active_profile = get_profiles_and_active(self.config_entry, hass=hass_obj)
 
         return {
             "profile": active_profile,

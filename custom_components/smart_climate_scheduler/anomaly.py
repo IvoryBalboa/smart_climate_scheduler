@@ -20,6 +20,7 @@ from .const import (
     DEFAULT_ANOMALY_NO_HEAT_MINUTES,
 )
 from .helpers import (
+    convert_to_celsius,
     get_climate_entities,
     get_effective_window_open,
     get_group_hvac_heating,
@@ -199,7 +200,7 @@ def evaluate_and_update_anomaly(
         for _, st in available_states:
             t_val = _to_float_or_none((getattr(st, "attributes", None) or {}).get("temperature"))
             if t_val is not None:
-                valid_targets.append(t_val)
+                valid_targets.append(convert_to_celsius(hass, t_val, st))
         target_temp = max(valid_targets) if valid_targets else None
 
         # 2a. Eingefrorener Temperatursensor (beachtet externen Raumsensor vor Thermostat-Mittelwert)

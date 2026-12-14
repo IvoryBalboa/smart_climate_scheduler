@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.0.5 – Eigener Store für Zeitpläne & Presets, Fahrenheit-Unterstützung & HACS-Compliance
+
+- **Eigener Speicher (`Store`) für Zeitpläne, Profile & Presets (Haushaltsmitglieder)**: `profiles`, `active_profile`, `schedule` und `custom_presets` werden nicht mehr im `ConfigEntry`, sondern im eigenen Integrations-Store (`ClimateSchedulerStorage`) verwaltet und beim Start automatisch migriert. Damit können auch nicht-administrative Haushaltsmitglieder Zeitpläne, Profile und eigene Presets direkt über die Lovelace-Karten sowie die zugehörigen WebSocket-Kommandos (`save_day_slots`, `copy_day_slots`, `manage_profile`, `save_custom_presets`) ohne Integrations-Reload bearbeiten.
+- **Vollständige Unterstützung für Fahrenheit-Installationen (`°F`)**: Raumtemperatursensoren, physische TRVs (`current_temperature`, `temperature`, `climate.set_temperature` inkl. ganzzahliger Schrittweiten-Erkennung), Außensensoren, stündliche Wettervorhersagen, der externe TRV-Sync (`number.set_value` inkl. `°C`/`°F`-Attributerkennung), der Anomalie-Wächter und beide Lovelace-Karten konvertieren automatisch zwischen Home-Assistant-Anzeigeeinheit und interner `°C`-Logik.
+- **Bereinigung von Config-Entry-Update-Flags, HACS-Metadaten & Dokumentation**: Verhindert hängende `_updating_from_*`/`_skip_next_update_listener_sync`-Flags bei unverändertem `async_update_entry` (`False`), hebt `hacs.json` auf Home Assistant `2026.11.0` an und aktualisiert `README.md` auf aktuelle Action-Namen (`reset_idle_correction_learning`), den optionalen TRV-Temperatur-Sync sowie `smart_climate_scheduler.zip`.
+
 ## v4.0.4 – Zeitbasierte EMA-Glättung für Raumtemperatur und TRV-Sync
 
 - **Konfigurierbare zeitbasierte EMA-Raumtemperaturglättung (`room_temp_ema_minutes`)**: Im Einrichtungsassistenten und unter *Geräte & Sensoren* lässt sich pro Raum eine Zeitkonstante von `0–60` Minuten (`0` = deaktiviert) für einen kontinuierlichen zeitbasierten Tiefpassfilter (`α = 1 - exp(-Δt / (τ · 60))`) festlegen – übersetzt in allen 7 Sprachen.

@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.0.4)
+# Smart Climate Scheduler (v4.0.5)
 
 [![GitHub Release](https://img.shields.io/github/v/release/IvoryBalboa/smart_climate_scheduler?style=for-the-badge&color=amber)](https://github.com/IvoryBalboa/smart_climate_scheduler/releases)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
@@ -30,7 +30,7 @@ Smart Climate Scheduler lernt fortlaufend die reale **Aufheizrate (K/h)** und **
 ## Alle Features im Überblick
 
 ### 1. Native Raum-Thermostat-Entität (`climate.<raum>`) & 3-Wege-Betriebsmodus
-* **Zentrale Raum-Entität**: Für jeden Raum wird eine native `climate`-Entität mit moderner `native_*`-API (voll kompatibel mit Home Assistant 2025.1 bis 2026.12+) angelegt.
+* **Zentrale Raum-Entität**: Für jeden Raum wird eine native `climate`-Entität mit moderner `native_*`-API (voll kompatibel mit Home Assistant 2026.11+) angelegt.
 * **3 Betriebsmodi**:
   * **Auto (`auto`)**: Vollautomatische Regelung nach aktivem Zeitplan-Profil, Vorheizen, Auskühlen, Anwesenheit und Overrides.
   * **Heizen (`heat`)**: Dauerhafter manueller Heizbetrieb mit frei wählbarer Solltemperatur (inklusive Fensterpause und dauerhafter Hysterese).
@@ -41,7 +41,7 @@ Smart Climate Scheduler lernt fortlaufend die reale **Aufheizrate (K/h)** und **
 ### 2. Thermostat-Gruppen, eigene Raum-Presets & externer Raumsensor
 * **Synchronisierte Thermostat-Gruppen**: Verknüpfe beliebig viele physische `climate.*`-Entitäten pro Raum. Alle Geräte werden per Delta-Synchronisation gemeinsam geregelt; fällt ein Thermostat kurzzeitig aus (`unavailable`), arbeiten die übrigen Geräte nahtlos weiter. Eine versehentliche Selbstreferenz auf eigene SCS-Thermostate wird automatisch blockiert.
 * **Freie Raum-Presets (`custom_presets`)**: Jeder Raum definiert seine eigene Preset-Liste mit individuellem Namen, Zieltemperatur in **0,1 °C-Schritten (`5,0–30,0 °C`)** und eigener Farbe – bearbeitbar sowohl im Options-Flow als auch direkt inline in der Lovelace-Karte. Gelöschte Presets werden sicher auf ein gültiges Fallback-Preset umgeleitet.
-* **Optionaler externer Raumtemperatursensor**: Ein separater Temperatursensor (`sensor` mit `device_class=temperature`) speist ausschließlich die interne SCS-Thermik (Vorheizen, Auskühlen, Hysterese, Mitheizen und Anomalie-Wächter), ohne Kalibrierungsdaten in fremde Thermostate zu schreiben. Ohne externen Sensor nutzt SCS automatisch den Mittelwert aller verfügbaren Gruppenthermostate.
+* **Optionaler externer Raumtemperatursensor (`room_temp_sensor`) & TRV-Sync**: Ein separater Temperatursensor (`sensor` mit `device_class=temperature`) speist standardmäßig ausschließlich die interne SCS-Thermik (Vorheizen, Auskühlen, Hysterese, Mitheizen und Anomalie-Wächter). Optional lässt sich per `sync_external_temp_to_trv` zusätzlich der kontinuierliche Abgleich über `number.set_value` an verknüpfte TRV-`number.*`-Entitäten (`external_temp_number_entities`, inklusive EMA-Glättung und 45-Minuten-Heartbeat) aktivieren. Ohne externen Sensor nutzt SCS automatisch den Mittelwert aller verfügbaren Gruppenthermostate.
 
 ### 3. Selbstlernende Dual-Matrix-Thermik (K/h) & Wettervorhersage
 * **Außentemperatur-Matrix für Aufheizen & Abkühlen**:
@@ -50,13 +50,13 @@ Smart Climate Scheduler lernt fortlaufend die reale **Aufheizrate (K/h)** und **
 * **Wetter- & Vorhersage-Integration**: Nutzt wahlweise einen dedizierten Außentemperatursensor (Vorrang) oder eine `weather.*`-Entität. Optional (`use_weather_forecast_for_preheat`) wird der stündliche Durchschnitt aus der Wettervorhersage für bevorstehende Vorheiz-Fenster herangezogen.
 * **Persistente Lern- & Thermik-Zustände**: Laufende Heizsessions, Vorheiz-Latches und aktive Overrides überstehen Home-Assistant-Neustarts.
 
-### 4. Raum-Hysterese, opportunistisches Mitheizen & lernender Ventil-Kickstart
+### 4. Raum-Hysterese, opportunistisches Mitheizen & lernende Idle-Korrektur
 * **Immer aktive Raum-Hysterese (`fallback_tolerance`, Standard `0,3 K`)**: Im Zeitplanmodus bleibt das Raumthermostat (`climate.<raum>`) beim Abkühlen auf `idle`, bis `Ist <= Soll − Toleranz` erreicht ist, und schaltet dann auf `heating`, bis `Ist >= Soll` erreicht ist (`idle`). Die physischen Thermostate bleiben dabei durchgängig im Heizmodus und werden nur bei offener Fensterpause oder manuellem Raummodus `off` ausgeschaltet.
 * **Opportunistisches Mitheizen (`opportunistic_heating`)**: Ist ein optionaler zentraler Brenner-/Heizung-Aktiv-Sensor (`heating_active_sensor`) aktiv und liegt die Raumtemperatur im Zwischenbereich `(Soll − Toleranz, Soll)`, springt das Raumthermostat direkt auf `heating` und nutzt systembereite Wärme effizient mit.
-* **Lernender Pro-Ventil-Kickstart (`kickstart_boost`)**:
-  * Überwindet geschlossene oder träge Thermostatventile durch eine gezielte, temporäre Sollwert-Anhebung pro physischem Thermostat.
-  * Bei Einstellung **`0,0 K`** startet der **automatische Lern-Kickstart**: Bleibt ein Ventil trotz Heizbedarf geschlossen, erhöht SCS den temporären Boost alle `60 s` um **`+0,1 K`** (bis maximal **`+3,0 K`**), speichert den erfolgreichen Öffnungs- sowie Halte-Offset dauerhaft pro Thermostat und prüft nach **`3` stabilen Zyklen** automatisch, ob ein kleinerer Boost ausreicht (Downward Probe).
-  * Alternativ kann ein fester manueller Start-Boost (`> 0,0 K`) konfiguriert werden. Sobald das Ziel erreicht ist, der Brenner abschaltet oder ein Fenster geöffnet wird, stellt SCS sofort den regulären Sollwert wieder her.
+* **Bidirektionale Pro-Ventil-Idle-Korrektur (`idle_correction_boost`)**:
+  * Korrigiert träge oder abweichende Thermostatventile sowohl in **Heiz-Richtung (`heating`)** als auch in **Idle-Richtung (`idle`)** durch gezielte temporäre Sollwert-Offsets je physischem Thermostat.
+  * Bei Einstellung **`0,0 K`** startet das **automatische Lernen**: Bleibt ein Ventil trotz Heizbedarf im Leerlauf (oder schließt trotz Erreichen des Ziels nicht), passt SCS den Offset alle `60 s` schrittweise um **`±0,1 K`** an (bis maximal **`±3,0 K`**), speichert erfolgreiche Öffnungs-/Schließ- und Halte-Offsets dauerhaft pro Thermostat und prüft nach **`3` stabilen Zyklen** behutsam kleinere Offsets (Downward Probe).
+  * Alternativ kann ein fester manueller Start-Offset (`> 0,0 K`) konfiguriert werden. Sobald das Ziel erreicht ist oder ein Fenster geöffnet wird, stellt SCS sofort den regulären Sollwert wieder her.
 
 ### 5. Fenster- & Tür-Erkennung mit getrennten Minuten-Verzögerungen
 * **Kontakte & native TRV-Meldungen**: Überwacht optionale `binary_sensor`-Kontakte (`device_class=window` oder `door`) sowie native `window_open`-/`door_open`-Attribute der Thermostate.
@@ -113,11 +113,12 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 5. Suche nach **Smart Climate Scheduler**, installiere die Integration und starte Home Assistant neu.
 
 ### Methode 2: Manuelle Installation
-1. Lade das Release-Archiv `smart_climate_scheduler_v4.0.4.zip` herunter.
-2. Entpacke den Ordner `smart_climate_scheduler` nach:
+1. Lade das Release-Archiv `smart_climate_scheduler.zip` von den GitHub Releases herunter.
+2. Entpacke den Inhalt des Archivs direkt nach:
    ```text
    /config/custom_components/smart_climate_scheduler/
    ```
+   *(Hinweis: Das Release-Archiv enthält direkt die Integrationsdateien ohne zusätzlichen Überordner.)*
 3. Starte Home Assistant unter **Entwicklerwerkzeuge → Neu starten** neu.
 
 ---
@@ -126,12 +127,12 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 
 Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen → Smart Climate Scheduler**. Der geführte Einrichtungsassistent gliedert sich in 4 übersichtliche Schritte:
 
-1. **Raum & Geräte (1/4)**: Raumname, ein oder mehrere Thermostate (`climate.*`), optionaler externer Raumtemperatursensor (`sensor` mit `device_class=temperature`), optionaler Brenner-/Heizung-Aktiv-Sensor sowie Standard-Preset für Zeitplan-Lücken.
+1. **Raum & Geräte (1/4)**: Raumname, ein oder mehrere Thermostate (`climate.*`), optionaler externer Raumtemperatursensor (`sensor` mit `device_class=temperature`), optionaler TRV-Temperatur-Sync (`sync_external_temp_to_trv` inkl. EMA-Glättung & `external_temp_number_entities`), optionaler Brenner-/Heizung-Aktiv-Sensor sowie Standard-Preset für Zeitplan-Lücken.
 2. **Fenster & Türen (2/4)**: Optionale Fenster-/Türkontakte (`binary_sensor` mit `device_class=window` oder `door`), Heizpause an/aus sowie getrennte Minuten-Verzögerungen beim Öffnen (Standard `1 Min`) und Schließen (Standard `2 Min`).
-3. **Thermik, Wetter & Regelung (3/4)**: Außentemperatursensor / Wetter-Entität, Wettervorhersage für Vorheizen, Vorheiz-/Auskühl-Parameter & Maximalzeiten, adaptives Lernen, Fallback-Raten, Hysterese (`0,3 K`), opportunistisches Mitheizen und Kickstarter-Boost (`0,0 K` = Auto-Lernen).
+3. **Thermik, Wetter & Regelung (3/4)**: Außentemperatursensor / Wetter-Entität, Wettervorhersage für Vorheizen, Vorheiz-/Auskühl-Parameter & Maximalzeiten, adaptives Lernen, Fallback-Raten, Hysterese (`0,3 K`), opportunistisches Mitheizen und Idle-Korrektur-Offset (`0,0 K` = Auto-Lernen).
 4. **Anwesenheit & Diagnose (4/4)**: Home-Zone, optionale Anfahrts-/Nahzone, GPS-Distanzschwelle (`0,5 km`), Presets für Nahbereich & Abwesenheit, *Vorheizen trotz Abwesenheit*, Anomalie-Wächter inkl. Warnschwelle (Standard `45 Min`) sowie optionaler Diagnose-Sensor.
 
-Alle Einstellungen, Zeitpläne, Profile und eigenen Presets lassen sich jederzeit über **Konfigurieren** (Options-Flow) anpassen – Profil- und Zeitplan-Änderungen über die Lovelace-Karten greifen sofort ohne Integrations-Reload.
+Alle Geräteeinstellungen lassen sich jederzeit über **Konfigurieren** (Options-Flow) anpassen – Zeitpläne, Profile und eigene Presets werden separat im Integrations-Store gespeichert und lassen sich auch von Haushaltsmitgliedern direkt über die Lovelace-Karten ohne Integrations-Reload bearbeiten.
 
 ---
 
@@ -283,10 +284,10 @@ data:
   device_id: <DEVICE_ID_DES_RAUMS>
 ```
 
-### 10. `smart_climate_scheduler.reset_kickstart_learning`
-Setzt alle gelernten Pro-Ventil-Kickstart-Öffnungs- und Halte-Offsets des Raums zurück.
+### 10. `smart_climate_scheduler.reset_idle_correction_learning`
+Setzt alle gelernten Pro-Ventil-Idle-Korrektur-Offsets (`heating`-Öffnungs-/Halte-Offsets sowie `idle`-Schließ-/Halte-Offsets) des Raums zurück.
 ```yaml
-action: smart_climate_scheduler.reset_kickstart_learning
+action: smart_climate_scheduler.reset_idle_correction_learning
 data:
   device_id: <DEVICE_ID_DES_RAUMS>
 ```
@@ -296,10 +297,10 @@ data:
 ## Changelog
 
 <!-- CURRENT_CHANGELOG_START -->
-Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.4** (*Zeitbasierte EMA-Glättung für Raumtemperatur und TRV-Sync*):
-* **Konfigurierbare zeitbasierte EMA-Raumtemperaturglättung (`room_temp_ema_minutes`)**: Im Einrichtungsassistenten und unter *Geräte & Sensoren* lässt sich pro Raum eine Zeitkonstante von `0–60` Minuten (`0` = deaktiviert) für einen kontinuierlichen zeitbasierten Tiefpassfilter (`α = 1 - exp(-Δt / (τ · 60))`) festlegen – übersetzt in allen 7 Sprachen.
-* **Beruhigte Hysterese & externer TRV-Abgleich**: Regelung, Hysterese-Schaltung, Vorheiz-/Abkühlbewertung, virtuelles Raumthermostat sowie der externe TRV-Temperatur-Sync (`number.*` inkl. Vorab-Filter) nutzen den EMA-geglätteten Wert; der minütliche Hintergrund-Tick führt die Konvergenz auch ohne neue Sensor-Events nahtlos weiter.
-* **Transparente Diagnose-Attribute & unverfälschte Lernwerte**: Der ungemittelte Rohwert bleibt als Diagnoseattribut (`raw_current_temperature` bzw. im Debug-Sensor) erhalten; Aufheiz-/Abkühlraten-Messung sowie der Anomalie-Wächter arbeiten weiterhin direkt auf den Rohdaten.
+Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.5** (*Eigener Store für Zeitpläne & Presets, Fahrenheit-Unterstützung & HACS-Compliance*):
+* **Eigener Speicher (`Store`) für Zeitpläne, Profile & Presets (Haushaltsmitglieder)**: `profiles`, `active_profile`, `schedule` und `custom_presets` werden nicht mehr im `ConfigEntry`, sondern im eigenen Integrations-Store (`ClimateSchedulerStorage`) verwaltet und beim Start automatisch migriert. Damit können auch nicht-administrative Haushaltsmitglieder Zeitpläne, Profile und eigene Presets direkt über die Lovelace-Karten sowie die zugehörigen WebSocket-Kommandos (`save_day_slots`, `copy_day_slots`, `manage_profile`, `save_custom_presets`) ohne Integrations-Reload bearbeiten.
+* **Vollständige Unterstützung für Fahrenheit-Installationen (`°F`)**: Raumtemperatursensoren, physische TRVs (`current_temperature`, `temperature`, `climate.set_temperature` inkl. ganzzahliger Schrittweiten-Erkennung), Außensensoren, stündliche Wettervorhersagen, der externe TRV-Sync (`number.set_value` inkl. `°C`/`°F`-Attributerkennung), der Anomalie-Wächter und beide Lovelace-Karten konvertieren automatisch zwischen Home-Assistant-Anzeigeeinheit und interner `°C`-Logik.
+* **Bereinigung von Config-Entry-Update-Flags, HACS-Metadaten & Dokumentation**: Verhindert hängende `_updating_from_*`/`_skip_next_update_listener_sync`-Flags bei unverändertem `async_update_entry` (`False`), hebt `hacs.json` auf Home Assistant `2026.11.0` an und aktualisiert `README.md` auf aktuelle Action-Namen (`reset_idle_correction_learning`), den optionalen TRV-Temperatur-Sync sowie `smart_climate_scheduler.zip`.
 <!-- CURRENT_CHANGELOG_END -->
 
 ---

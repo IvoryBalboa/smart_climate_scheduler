@@ -13,6 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_CUSTOM_PRESETS,
     DOMAIN,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
@@ -21,8 +22,10 @@ from .const import (
 from .burner_cycles import serialize_burner_cycle_stats
 from .helpers import (
     calculate_overall_average,
+    normalize_custom_presets,
     normalize_idle_correction_trv_profiles,
     normalize_matrix,
+    normalize_profiles_dict,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -277,6 +280,12 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = serialize_burner_cycle_stats(v)
         elif k == "window_state":
             cleaned_patch[k] = serialize_window_state(v)
+        elif k == "profiles" and isinstance(v, dict):
+            cleaned_patch[k] = normalize_profiles_dict(v)
+        elif k == "active_profile":
+            cleaned_patch[k] = str(v or "").strip() or "Standard"
+        elif k == CONF_CUSTOM_PRESETS:
+            cleaned_patch[k] = normalize_custom_presets(v, fallback_to_default=False)
         else:
             cleaned_patch[k] = v
     return cleaned_patch
@@ -344,6 +353,25 @@ class ClimateSchedulerStorage:
             data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
             data["burner_cycle_stats"] = serialize_burner_cycle_stats(data.get("burner_cycle_stats"))
             data["window_state"] = serialize_window_state(data.get("window_state"))
+            if "profiles" in data:
+                if isinstance(data.get("profiles"), dict) and data["profiles"]:
+                    data["profiles"] = normalize_profiles_dict(data["profiles"])
+                else:
+                    data.pop("profiles", None)
+            if "active_profile" in data:
+                raw_ap = str(data.get("active_profile") or "").strip()
+                if raw_ap:
+                    data["active_profile"] = raw_ap
+                else:
+                    data.pop("active_profile", None)
+            if CONF_CUSTOM_PRESETS in data:
+                norm_cp = normalize_custom_presets(
+                    data.get(CONF_CUSTOM_PRESETS), fallback_to_default=False
+                )
+                if norm_cp:
+                    data[CONF_CUSTOM_PRESETS] = norm_cp
+                else:
+                    data.pop(CONF_CUSTOM_PRESETS, None)
             if migrated_legacy_profiles:
                 await self._store.async_save(data)
 

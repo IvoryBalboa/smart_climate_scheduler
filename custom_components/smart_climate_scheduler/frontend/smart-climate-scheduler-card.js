@@ -990,7 +990,64 @@ function resolveLiveAnomaly(d, hassStates) {
   };
 }
 
-function formatAnomalySummary(anomaly, t) {
+function getHaTempUnit(hass) {
+  const raw = String(hass?.config?.unit_system?.temperature || "°C").trim().toUpperCase();
+  return raw === "°F" || raw === "F" || raw === "FAHRENHEIT" || raw === "℉" ? "°F" : "°C";
+}
+
+function toCelsiusFromState(val, stateObj, hass) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  if (Number.isNaN(n)) return null;
+  const attrUnit = String(
+    stateObj?.attributes?.unit_of_measurement ||
+      stateObj?.attributes?.temperature_unit ||
+      ""
+  )
+    .trim()
+    .toUpperCase();
+  let srcUnit = getHaTempUnit(hass);
+  if (attrUnit === "°F" || attrUnit === "F" || attrUnit === "FAHRENHEIT" || attrUnit === "℉") {
+    srcUnit = "°F";
+  } else if (attrUnit === "K" || attrUnit === "KELVIN") {
+    return n - 273.15;
+  } else if (attrUnit === "°C" || attrUnit === "C" || attrUnit === "CELSIUS" || attrUnit === "℃") {
+    srcUnit = "°C";
+  }
+  return srcUnit === "°F" ? ((n - 32) * 5) / 9 : n;
+}
+
+function fromCelsius(tempC, hass) {
+  if (tempC === null || tempC === undefined || tempC === "") return null;
+  const n = Number(tempC);
+  if (Number.isNaN(n)) return null;
+  return getHaTempUnit(hass) === "°F" ? (n * 9) / 5 + 32 : n;
+}
+
+function fromCelsiusDelta(deltaC, hass) {
+  if (deltaC === null || deltaC === undefined || deltaC === "") return null;
+  const n = Number(deltaC);
+  if (Number.isNaN(n)) return null;
+  return getHaTempUnit(hass) === "°F" ? (n * 9) / 5 : n;
+}
+
+function toCelsiusValue(val, hass) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  if (Number.isNaN(n)) return null;
+  return getHaTempUnit(hass) === "°F" ? ((n - 32) * 5) / 9 : n;
+}
+
+function formatTemp(tempC, hass, { showUnit = true, trimZero = false } = {}) {
+  const v = fromCelsius(tempC, hass);
+  if (v === null || v === undefined || Number.isNaN(v)) return "";
+  let numStr = Number(v).toFixed(1);
+  if (trimZero) numStr = numStr.replace(/\.0$/, "");
+  if (!showUnit) return `${numStr}°`;
+  return `${numStr} ${getHaTempUnit(hass)}`;
+}
+
+function formatAnomalySummary(anomaly, t, hass = null) {
   if (!anomaly || !anomaly.active) {
     return { badgeText: "", detailText: "" };
   }
@@ -1011,8 +1068,9 @@ function formatAnomalySummary(anomaly, t) {
       parts.push(anomaly.burner_active ? t.anomalyBurnerActive : t.anomalyBurnerOff);
     }
     if (anomaly.temp_delta !== null && anomaly.temp_delta !== undefined) {
-      const sign = Number(anomaly.temp_delta) > 0 ? "+" : "";
-      parts.push(`ΔT ${sign}${Number(anomaly.temp_delta).toFixed(2)} °C`);
+      const convertedDelta = fromCelsiusDelta(anomaly.temp_delta, hass);
+      const sign = Number(convertedDelta) > 0 ? "+" : "";
+      parts.push(`ΔT ${sign}${Number(convertedDelta).toFixed(2)} ${getHaTempUnit(hass)}`);
     }
     return {
       badgeText: title,
@@ -1363,12 +1421,18 @@ class SmartClimateSchedulerCard extends HTMLElement {
       if (liveSt) {
         const attrs = liveSt.attributes || {};
         const avail = !["unknown", "unavailable", "none", ""].includes(String(liveSt.state || "").toLowerCase());
+        const liveCurC = attrs.current_temperature !== undefined && attrs.current_temperature !== null
+          ? toCelsiusFromState(attrs.current_temperature, liveSt, this._hass)
+          : null;
+        const liveTgtC = attrs.temperature !== undefined && attrs.temperature !== null
+          ? toCelsiusFromState(attrs.temperature, liveSt, this._hass)
+          : null;
         return {
           entity_id: eid,
           state: liveSt.state,
           hvac_action: attrs.hvac_action ?? baseMeta.hvac_action ?? null,
-          current_temperature: attrs.current_temperature ?? baseMeta.current_temperature ?? null,
-          target_temperature: attrs.temperature ?? baseMeta.target_temperature ?? null,
+          current_temperature: liveCurC ?? baseMeta.current_temperature ?? null,
+          target_temperature: liveTgtC ?? baseMeta.target_temperature ?? null,
           available: avail,
         };
       }
@@ -1386,8 +1450,8 @@ class SmartClimateSchedulerCard extends HTMLElement {
     if (d.room_temp_sensor && st[d.room_temp_sensor]) {
       const rSt = st[d.room_temp_sensor];
       if (!["unknown", "unavailable", "none", ""].includes(String(rSt.state || "").toLowerCase())) {
-        const parsed = Number(rSt.state);
-        if (!Number.isNaN(parsed)) liveRoomSensorTemp = parsed;
+        const parsedC = toCelsiusFromState(rSt.state, rSt, this._hass);
+        if (parsedC !== null) liveRoomSensorTemp = parsedC;
       }
     }
     const groupTemps = thermostats
@@ -1398,10 +1462,13 @@ class SmartClimateSchedulerCard extends HTMLElement {
       ? groupTemps.reduce((acc, v) => acc + v, 0) / groupTemps.length
       : null;
 
+    const clCurC = toCelsiusFromState(clSt?.attributes?.current_temperature, clSt, this._hass);
     const curTemp = d.room_temp_sensor
       ? (liveRoomSensorTemp ?? d.current_temperature)
-      : (groupMeanTemp ?? clSt?.attributes?.current_temperature ?? d.current_temperature);
-    const tgtTemp = d.target_temperature ?? clRoomSt?.attributes?.temperature ?? clSt?.attributes?.temperature;
+      : (groupMeanTemp ?? clCurC ?? d.current_temperature);
+    const clRoomTgtC = toCelsiusFromState(clRoomSt?.attributes?.temperature, clRoomSt, this._hass);
+    const clTgtC = toCelsiusFromState(clSt?.attributes?.temperature, clSt, this._hass);
+    const tgtTemp = d.target_temperature ?? clRoomTgtC ?? clTgtC;
     const activePreset = (schSt && !["unknown", "unavailable"].includes(schSt.state)) ? schSt.state : d.active_preset;
     const preheating = Boolean(d.preheat?.is_preheating);
     const coolingDown = Boolean(d.cooldown?.is_cooling_down);
@@ -1891,10 +1958,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
     const statusParts = [];
     if (live.curTemp !== null && live.curTemp !== undefined) {
-      statusParts.push(`${Number(live.curTemp).toFixed(1)} °C`);
+      statusParts.push(formatTemp(live.curTemp, this._hass));
     }
     if (live.tgtTemp !== null && live.tgtTemp !== undefined) {
-      statusParts.push(`${t.targetTemp} ${Number(live.tgtTemp).toFixed(1)} °C`);
+      statusParts.push(`${t.targetTemp} ${formatTemp(live.tgtTemp, this._hass)}`);
     }
     const presetLabel = this._getPresetLabel(live.activePreset);
     let phaseSuffix = "";
@@ -1904,7 +1971,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
       phaseSuffix = ` (${t.coolingDown})`;
     }
     statusParts.push(`${presetLabel}${phaseSuffix}`);
-    const anomalySummary = formatAnomalySummary(live.anomaly, t);
+    const anomalySummary = formatAnomalySummary(live.anomaly, t, this._hass);
 
     const onlineTrvs = live.thermostats.filter((x) => x.available).length;
     const totalTrvs = live.thermostats.length;
@@ -1932,9 +1999,9 @@ class SmartClimateSchedulerCard extends HTMLElement {
     const basePresetColor = resolvePresetColor(d, basePresetKey);
     const basePresetLabel = this._getPresetLabel(basePresetKey);
     const baseTemp = this._getPresetTemp(basePresetKey);
-    const baseTempText = baseTemp !== undefined ? ` ${Number(baseTemp).toFixed(1).replace(/\.0$/, "")}°` : "";
+    const baseTempText = baseTemp !== undefined ? ` ${formatTemp(baseTemp, this._hass, { showUnit: false, trimZero: true })}` : "";
     const baseShortText = `${basePresetLabel}${baseTempText}`;
-    const baseTooltip = `${t.baseTrack}: ${basePresetLabel}${baseTemp !== undefined ? ` (${Number(baseTemp).toFixed(1)} °C)` : ""}`;
+    const baseTooltip = `${t.baseTrack}: ${basePresetLabel}${baseTemp !== undefined ? ` (${formatTemp(baseTemp, this._hass)})` : ""}`;
 
     const gapBlocksHtml = computeGapSegments(daySlots)
       .map((gap) => {
@@ -2080,7 +2147,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
                       const ovPreset = ovData?.preset;
                       const ovLabel =
                         hasTemp && (!ovPreset || ovPreset === "none")
-                          ? `${Number(ovData.temperature).toFixed(1)} °C`
+                          ? formatTemp(ovData.temperature, this._hass)
                           : this._getPresetLabel(ovPreset);
                       const endStr = ovData?.end ? String(ovData.end).includes("T") ? String(ovData.end).slice(11, 16) : String(ovData.end).slice(0, 5) : "";
                       const suffix = endStr ? ` (${endStr})` : "";
@@ -2108,10 +2175,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
                             trv.state,
                             trv.hvac_action,
                             trv.current_temperature !== null && trv.current_temperature !== undefined
-                              ? `${Number(trv.current_temperature).toFixed(1)}°`
+                              ? formatTemp(trv.current_temperature, this._hass, { showUnit: false })
                               : null,
                             trv.target_temperature !== null && trv.target_temperature !== undefined
-                              ? `→ ${Number(trv.target_temperature).toFixed(1)}°`
+                              ? `→ ${formatTemp(trv.target_temperature, this._hass, { showUnit: false })}`
                               : null,
                           ]
                             .filter(Boolean)
@@ -2266,6 +2333,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
     if (this._activePanel === "custom_presets") {
       const list = Array.isArray(this._draftPresets) ? this._draftPresets : [];
+      const unitStr = getHaTempUnit(this._hass);
+      const isF = unitStr === "°F";
+      const minInput = isF ? 41 : 5;
+      const maxInput = isF ? 86 : 30;
       return `
         <div class="popover-panel">
           <div class="popover-title">${escapeHtml(t.customPresets)}</div>
@@ -2276,8 +2347,8 @@ class SmartClimateSchedulerCard extends HTMLElement {
                   <div class="cp-row" data-cp-idx="${idx}">
                     <input id="cp-name-${idx}" class="ctrl-input cp-name" data-cp-name="${idx}" type="text" value="${escapeHtml(p.name || "")}" placeholder="${escapeHtml(t.presetName)}" />
                     <div class="cp-temp-wrap">
-                      <input id="cp-temp-${idx}" class="ctrl-input tabular cp-temp" data-cp-temp="${idx}" type="number" min="5" max="30" step="0.1" value="${Number(p.temperature ?? 20).toFixed(1)}" />
-                      <span class="unit-label">°C</span>
+                      <input id="cp-temp-${idx}" class="ctrl-input tabular cp-temp" data-cp-temp="${idx}" type="number" min="${minInput}" max="${maxInput}" step="0.1" value="${Number(fromCelsius(p.temperature ?? 20, this._hass)).toFixed(1)}" />
+                      <span class="unit-label">${escapeHtml(unitStr)}</span>
                     </div>
                     <input class="cp-color" data-cp-color="${idx}" type="color" value="${escapeHtml(/^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : CUSTOM_PRESET_SWATCHES[idx % CUSTOM_PRESET_SWATCHES.length])}" title="${escapeHtml(t.presetColor)}" />
                     <button type="button" class="btn-outline danger cp-del" data-cp-del="${idx}" ${list.length <= 1 ? "disabled" : ""} title="${escapeHtml(t.delete)}">×</button>
@@ -2340,7 +2411,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
                 ${presets
                   .map((p) => {
                     const pTemp = this._getPresetTemp(p);
-                    const label = `${this._getPresetLabel(p)}${pTemp !== undefined ? ` (${Number(pTemp).toFixed(1)} °C)` : ""}`;
+                    const label = `${this._getPresetLabel(p)}${pTemp !== undefined ? ` (${formatTemp(pTemp, this._hass)})` : ""}`;
                     return `<option value="${escapeHtml(p)}" ${p === ds.preset ? "selected" : ""}>${escapeHtml(label)}</option>`;
                   })
                   .join("")}
@@ -2558,7 +2629,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
         const idx = parseInt(inp.dataset.cpTemp, 10);
         const val = parseFloat(ev.target.value);
         if (this._draftPresets[idx] && !Number.isNaN(val)) {
-          this._draftPresets[idx].temperature = Math.round(val * 10) / 10;
+          const valC = toCelsiusValue(val, this._hass);
+          if (valC !== null) {
+            this._draftPresets[idx].temperature = Math.round(valC * 10) / 10;
+          }
         }
       });
     });
@@ -3911,12 +3985,18 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       if (liveSt) {
         const attrs = liveSt.attributes || {};
         const avail = !["unknown", "unavailable", "none", ""].includes(String(liveSt.state || "").toLowerCase());
+        const liveCurC = attrs.current_temperature !== undefined && attrs.current_temperature !== null
+          ? toCelsiusFromState(attrs.current_temperature, liveSt, this._hass)
+          : null;
+        const liveTgtC = attrs.temperature !== undefined && attrs.temperature !== null
+          ? toCelsiusFromState(attrs.temperature, liveSt, this._hass)
+          : null;
         return {
           entity_id: eid,
           state: liveSt.state,
           hvac_action: attrs.hvac_action ?? baseMeta.hvac_action ?? null,
-          current_temperature: attrs.current_temperature ?? baseMeta.current_temperature ?? null,
-          target_temperature: attrs.temperature ?? baseMeta.target_temperature ?? null,
+          current_temperature: liveCurC ?? baseMeta.current_temperature ?? null,
+          target_temperature: liveTgtC ?? baseMeta.target_temperature ?? null,
           available: avail,
         };
       }
@@ -3934,8 +4014,8 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     if (d.room_temp_sensor && st[d.room_temp_sensor]) {
       const rSt = st[d.room_temp_sensor];
       if (!["unknown", "unavailable", "none", ""].includes(String(rSt.state || "").toLowerCase())) {
-        const parsed = Number(rSt.state);
-        if (!Number.isNaN(parsed)) liveRoomSensorTemp = parsed;
+        const parsedC = toCelsiusFromState(rSt.state, rSt, this._hass);
+        if (parsedC !== null) liveRoomSensorTemp = parsedC;
       }
     }
     const groupTemps = thermostats
@@ -3946,10 +4026,13 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       ? groupTemps.reduce((acc, v) => acc + v, 0) / groupTemps.length
       : null;
 
+    const clCurC = toCelsiusFromState(clSt?.attributes?.current_temperature, clSt, this._hass);
     const curTemp = d.room_temp_sensor
       ? (liveRoomSensorTemp ?? d.current_temperature)
-      : (groupMeanTemp ?? clSt?.attributes?.current_temperature ?? d.current_temperature);
-    const tgtTemp = d.target_temperature ?? clRoomSt?.attributes?.temperature ?? clSt?.attributes?.temperature;
+      : (groupMeanTemp ?? clCurC ?? d.current_temperature);
+    const clRoomTgtC = toCelsiusFromState(clRoomSt?.attributes?.temperature, clRoomSt, this._hass);
+    const clTgtC = toCelsiusFromState(clSt?.attributes?.temperature, clSt, this._hass);
+    const tgtTemp = d.target_temperature ?? clRoomTgtC ?? clTgtC;
     const activePreset = (schSt && !["unknown", "unavailable"].includes(schSt.state)) ? schSt.state : d.active_preset;
     const preheating = Boolean(d.preheat?.is_preheating);
     const coolingDown = Boolean(d.cooldown?.is_cooling_down);
@@ -4396,7 +4479,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           const ovData = live.activeOverrides[0][1];
           const ovTempLabel =
             ovData && ovData.temperature !== undefined && ovData.temperature !== null && (!ovData.preset || ovData.preset === "none")
-              ? ` ${Number(ovData.temperature).toFixed(1)}°`
+              ? ` ${formatTemp(ovData.temperature, this._hass, { showUnit: false })}`
               : "";
           phaseBadge = `<span class="ov-phase ov-phase-warn">${escapeHtml(`${t.overrideActive}${ovTempLabel}`)}</span>`;
         } else if (live.preheating) {
@@ -4415,14 +4498,14 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           ? `<span class="ov-trv-count tabular">${onlineTrvs}/${totalTrvs} TRV</span>`
           : "";
 
-        const anomalySummary = formatAnomalySummary(live.anomaly, t);
+        const anomalySummary = formatAnomalySummary(live.anomaly, t, this._hass);
         const anomalyBadge = live.anomalyActive
           ? `<span class="ov-phase ov-phase-alert" title="${escapeHtml(anomalySummary.detailText)}">⚠️ ${escapeHtml(anomalySummary.badgeText)}</span>`
           : "";
 
         const tempStr = [
-          live.curTemp !== null && live.curTemp !== undefined ? `${Number(live.curTemp).toFixed(1)}°` : null,
-          live.tgtTemp !== null && live.tgtTemp !== undefined ? `→ ${Number(live.tgtTemp).toFixed(1)}°` : null,
+          live.curTemp !== null && live.curTemp !== undefined ? formatTemp(live.curTemp, this._hass, { showUnit: false }) : null,
+          live.tgtTemp !== null && live.tgtTemp !== undefined ? `→ ${formatTemp(live.tgtTemp, this._hass, { showUnit: false })}` : null,
         ]
           .filter(Boolean)
           .join(" ");
@@ -4481,7 +4564,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
                         ? `<div class="ov-trv-list tabular">${live.thermostats
                             .map(
                               (trv) =>
-                                `${trv.entity_id} (${trv.available ? `${trv.state}${trv.target_temperature !== null && trv.target_temperature !== undefined ? ` ${Number(trv.target_temperature).toFixed(1)}°` : ""}` : t.offline})`
+                                `${trv.entity_id} (${trv.available ? `${trv.state}${trv.target_temperature !== null && trv.target_temperature !== undefined ? ` ${formatTemp(trv.target_temperature, this._hass, { showUnit: false })}` : ""}` : t.offline})`
                             )
                             .join(" · ")}</div>`
                         : ""

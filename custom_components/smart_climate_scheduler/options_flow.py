@@ -93,7 +93,10 @@ from .const import (
     MAX_TARGET_TEMP,
     MIN_TARGET_TEMP,
 )
+from .evaluation import invalidate_eval_cache
 from .helpers import (
+    async_save_entry_store_data,
+    bind_entry_runtime,
     get_climate_entities,
     get_custom_presets,
     get_ha_language,
@@ -103,10 +106,13 @@ from .helpers import (
     get_window_delays,
     get_window_sensors,
     normalize_custom_presets,
+    normalize_profiles_dict,
     parse_time,
     safe_float as _safe_float,
     slugify_preset_id,
 )
+from .timeline import clear_day_slots_cache
+from .trv_dispatch import reset_trv_dispatch_state
 
 DEFAULT_PRESETS = [p["id"] for p in DEFAULT_CUSTOM_PRESETS]
 
@@ -219,8 +225,11 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
 
     def _init_data(self) -> None:
         """Loads schedules, profiles, and settings into the temporary buffer."""
+        hass_obj = getattr(self, "hass", None)
         if self.profiles is None:
-            raw_profiles, active_prof = get_profiles_and_active(self.config_entry)
+            raw_profiles, active_prof = get_profiles_and_active(
+                self.config_entry, hass=hass_obj
+            )
             self.profiles = copy.deepcopy(raw_profiles)
             self.active_profile = active_prof
             self.current_schedule = _normalize_schedule(self.profiles.get(self.active_profile, {}))
@@ -235,7 +244,9 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             self.settings_data = {
                 CONF_CLIMATE_ENTITIES: climate_entities,
                 CONF_CLIMATE_ENTITY: climate_entities[0] if climate_entities else "",
-                CONF_CUSTOM_PRESETS: [dict(p) for p in get_custom_presets(self.config_entry)],
+                CONF_CUSTOM_PRESETS: [
+                    dict(p) for p in get_custom_presets(self.config_entry, hass=hass_obj)
+                ],
                 CONF_ROOM_TEMP_SENSOR: options.get(
                     CONF_ROOM_TEMP_SENSOR, data.get(CONF_ROOM_TEMP_SENSOR)
                 ),
@@ -480,8 +491,8 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             if cur not in valid_ids:
                 self.settings_data[key] = preferred if preferred in valid_ids else fallback_first
 
-    def _async_commit_and_save(self) -> config_entries.ConfigFlowResult:
-        """Persists buffered profiles, schedule, and settings into entry data & options."""
+    async def _async_commit_and_save(self) -> config_entries.ConfigFlowResult:
+        """Persists buffered profiles & presets in Store and room settings in entry data & options."""
         if self.profiles is not None and self.current_schedule is not None:
             self.profiles[self.active_profile] = copy.deepcopy(self.current_schedule)
 
@@ -491,29 +502,78 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
         self.settings_data[CONF_CLIMATE_ENTITIES] = entities
         if entities:
             self.settings_data[CONF_CLIMATE_ENTITY] = entities[0]
-        self.settings_data[CONF_CUSTOM_PRESETS] = self._get_custom_presets_list()
+        custom_presets = self._get_custom_presets_list()
         self._ensure_valid_direct_presets_in_settings()
 
-        new_options = {
-            "schedule": self.current_schedule,
-            "profiles": self.profiles,
-            "active_profile": self.active_profile,
-            **self.settings_data,
+        clean_profiles = normalize_profiles_dict(self.profiles or {"Standard": {}})
+        clean_active = (
+            self.active_profile
+            if self.active_profile in clean_profiles
+            else list(clean_profiles.keys())[0]
+        )
+
+        hass_obj = getattr(self, "hass", None)
+        domain_data = None
+        if hass_obj is not None and isinstance(getattr(hass_obj, "data", None), dict):
+            domain_data = hass_obj.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+
+        if isinstance(domain_data, dict):
+            domain_data["profiles"] = copy.deepcopy(clean_profiles)
+            domain_data["active_profile"] = clean_active
+            domain_data[CONF_CUSTOM_PRESETS] = copy.deepcopy(custom_presets)
+            bind_entry_runtime(hass_obj, self.config_entry, domain_data)
+            invalidate_eval_cache(domain_data)
+
+        clear_day_slots_cache(self.config_entry.entry_id)
+        await async_save_entry_store_data(
+            domain_data,
+            {
+                "profiles": clean_profiles,
+                "active_profile": clean_active,
+                CONF_CUSTOM_PRESETS: custom_presets,
+            },
+        )
+
+        legacy_keys = (
+            "schedule",
+            "profiles",
+            "active_profile",
+            CONF_CUSTOM_PRESETS,
+            CONF_LEGACY_KICKSTART_BOOST,
+        )
+        clean_settings = {
+            k: v for k, v in self.settings_data.items() if k not in legacy_keys
         }
-        new_options.pop(CONF_LEGACY_KICKSTART_BOOST, None)
+        new_options = dict(clean_settings)
         new_data = dict(self.config_entry.data)
-        new_data.update(self.settings_data)
-        new_data.pop(CONF_LEGACY_KICKSTART_BOOST, None)
+        new_data.update(clean_settings)
+        for lk in legacy_keys:
+            new_data.pop(lk, None)
+
         data_changed = new_data != dict(self.config_entry.data)
         options_changed = new_options != dict(self.config_entry.options)
         if data_changed:
-            if options_changed:
-                domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-                if isinstance(domain_data, dict):
-                    domain_data["_updating_from_options_data"] = True
-            self.hass.config_entries.async_update_entry(
+            if options_changed and isinstance(domain_data, dict):
+                domain_data["_updating_from_options_data"] = True
+            updated = hass_obj.config_entries.async_update_entry(
                 self.config_entry, data=new_data
             )
+            if updated is False and isinstance(domain_data, dict):
+                domain_data.pop("_updating_from_options_data", None)
+
+        if not options_changed and isinstance(domain_data, dict):
+            reset_trv_dispatch_state(domain_data)
+            apply_fn = domain_data.get("async_apply_schedule")
+            if callable(apply_fn):
+                res = apply_fn()
+                if hasattr(res, "__await__"):
+                    await res
+            update_all = domain_data.get("update_all_entities")
+            if callable(update_all):
+                update_all()
+            resched = domain_data.get("reschedule_target_timer")
+            if callable(resched):
+                resched()
 
         return self.async_create_entry(
             title="",
@@ -535,7 +595,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             elif action == "schedules":
                 return await self.async_step_schedule_menu()
             elif action == "save":
-                return self._async_commit_and_save()
+                return await self._async_commit_and_save()
 
         schema = vol.Schema(
             {
@@ -779,7 +839,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             if section == "presence":
                 return await self.async_step_settings_presence()
             if section == "save":
-                return self._async_commit_and_save()
+                return await self._async_commit_and_save()
             if section == "back":
                 return await self.async_step_init()
 

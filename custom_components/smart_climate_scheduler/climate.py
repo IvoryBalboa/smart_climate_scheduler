@@ -28,8 +28,10 @@ from .const import (
 from .evaluation import evaluate_state, invalidate_eval_cache
 from .helpers import (
     async_write_ha_state_if_enabled,
+    bind_entry_runtime,
     can_schedule_background_task,
     compute_room_desired_heating_state,
+    convert_to_celsius,
     freeze_state_signature,
     get_climate_entities,
     get_config_entry_slug,
@@ -94,6 +96,7 @@ async def async_setup_entry(
 ) -> None:
     """Richtet die verpflichtende Raum-Climate-Plattform über einen Config Entry ein."""
     domain_data = hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
+    bind_entry_runtime(hass, config_entry, domain_data)
 
     entity = SmartClimateSchedulerClimate(hass, config_entry)
     domain_data["climate_entity"] = entity
@@ -221,12 +224,13 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         if override_temp is not None:
             return override_temp, preset, preheat, cooldown, active_slot
 
-        custom_presets = get_custom_presets(self.config_entry)
+        custom_presets = get_custom_presets(self.config_entry, hass=self.hass)
         preset_temp = get_preset_temperature(
             primary_state,
             preset,
             config_entry=self.config_entry,
             custom_presets=custom_presets,
+            hass=self.hass,
         )
         clamped = _clamp_target_temp(preset_temp)
         return (clamped if clamped is not None else 20.0), preset, preheat, cooldown, active_slot
@@ -264,7 +268,16 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
         primary_state = snap["primary_state"]
         if primary_state is not None:
-            trv_t = _clamp_target_temp((getattr(primary_state, "attributes", None) or {}).get("temperature"))
+            raw_trv_t = (getattr(primary_state, "attributes", None) or {}).get("temperature")
+            trv_t_c = None
+            if raw_trv_t is not None:
+                try:
+                    f_trv = float(raw_trv_t)
+                    if not math.isnan(f_trv) and not math.isinf(f_trv):
+                        trv_t_c = convert_to_celsius(self.hass, f_trv, primary_state)
+                except (ValueError, TypeError):
+                    trv_t_c = None
+            trv_t = _clamp_target_temp(trv_t_c)
             if trv_t is not None:
                 return trv_t
 
@@ -285,7 +298,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
     @property
     def preset_modes(self) -> list[str]:
         """Verfügbare Raum-Presets plus 'none' zum Beenden eines manuellen Overrides."""
-        custom_presets = get_custom_presets(self.config_entry)
+        custom_presets = get_custom_presets(self.config_entry, hass=self.hass)
         modes = ["none"]
         for p in custom_presets:
             pid = str(p.get("id") or "").strip().lower()
@@ -322,7 +335,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         """Transparente Raum-Diagnoseattribute (ohne eigene Regelungs-Parameter)."""
         snap = self._compute_room_snapshot()
         _, _, preheat, cooldown, active_slot = self._resolve_evaluated_target_temp(snap["primary_state"])
-        _, active_profile = get_profiles_and_active(self.config_entry)
+        _, active_profile = get_profiles_and_active(self.config_entry, hass=self.hass)
         domain_data = self._get_domain_data()
         is_override = bool(isinstance(active_slot, dict) and active_slot.get("is_override"))
         override_id = active_slot.get("override_id") if is_override else None
@@ -598,7 +611,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 preferred_preset=current_preset,
             )
             now_dt = dt_util.now()
-            end_dt = get_next_regular_slot_start(self.config_entry, now_dt)
+            end_dt = get_next_regular_slot_start(self.config_entry, now_dt, hass=self.hass)
             if matched_preset is not None:
                 overrides[CLIMATE_MANUAL_OVERRIDE_ID] = {
                     "start": now_dt.isoformat(),
@@ -669,7 +682,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             invalidate_eval_cache(domain_data)
             preset, _, _, active_slot, _, _, _ = evaluate_state(self.hass, self.config_entry)
             resolved_preset = (
-                resolve_preset_key(preset, self.config_entry)
+                resolve_preset_key(preset, self.config_entry, hass=self.hass)
                 if preset and str(preset).strip().lower() != "none"
                 else "none"
             )
@@ -682,7 +695,8 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                     primary_state,
                     resolved_preset,
                     config_entry=self.config_entry,
-                    custom_presets=get_custom_presets(self.config_entry),
+                    custom_presets=get_custom_presets(self.config_entry, hass=self.hass),
+                    hass=self.hass,
                 )
             )
             return resolved_preset, base_temp
@@ -704,7 +718,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
         preferred_preset: str | None = None,
     ) -> str | None:
         """Findet das konfigurierte Raum-Preset mit passender Zieltemperatur."""
-        custom_presets = get_custom_presets(self.config_entry)
+        custom_presets = get_custom_presets(self.config_entry, hass=self.hass)
         candidates = [p for p in self.preset_modes if p != "none"]
         if preferred_preset and preferred_preset in candidates:
             candidates = [preferred_preset] + [p for p in candidates if p != preferred_preset]
@@ -715,6 +729,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                     pid,
                     config_entry=self.config_entry,
                     custom_presets=custom_presets,
+                    hass=self.hass,
                 )
             )
             if p_temp is not None and abs(p_temp - target_temp) < 0.05:
@@ -739,7 +754,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             )
             return
 
-        resolved = resolve_preset_key(raw_p, self.config_entry)
+        resolved = resolve_preset_key(raw_p, self.config_entry, hass=self.hass)
         if resolved not in self.preset_modes:
             _LOGGER.warning("Unbekanntes Preset '%s' für %s", preset_mode, self.entity_id)
             return
@@ -770,7 +785,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             return
 
         now_dt = dt_util.now()
-        end_dt = get_next_regular_slot_start(self.config_entry, now_dt)
+        end_dt = get_next_regular_slot_start(self.config_entry, now_dt, hass=self.hass)
         overrides[CLIMATE_MANUAL_OVERRIDE_ID] = {
             "start": now_dt.isoformat(),
             "end": end_dt.isoformat(),

@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, time, timedelta
 
 from .const import DAYS
-from .helpers import parse_time, get_profiles_and_active
+from .helpers import get_profiles_and_active, parse_time, resolve_preset_key
 
 _LOGGER = logging.getLogger(__name__)
 _DAY_SLOTS_CACHE: dict[tuple, list[dict]] = {}
@@ -121,10 +121,18 @@ def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | Non
     return active_ov_id, active_ov_data
 
 
-def get_day_slots_with_fallbacks(config_entry, check_date) -> list[dict]:
+def get_day_slots_with_fallbacks(
+    config_entry,
+    check_date,
+    *,
+    hass=None,
+    domain_data=None,
+) -> list[dict]:
     """Erzeugt eine lückenlose, überschneidungsfreie Liste von Slots für den Tag mittels Intervall-Overlay
     basierend auf dem aktuell aktiven Zeitplan-Profil (mit Tages-Slot-Cache)."""
-    profiles, active_profile = get_profiles_and_active(config_entry)
+    profiles, active_profile = get_profiles_and_active(
+        config_entry, hass=hass, domain_data=domain_data
+    )
     schedule = profiles.get(active_profile, {})
     if not isinstance(schedule, dict):
         schedule = {}
@@ -135,7 +143,13 @@ def get_day_slots_with_fallbacks(config_entry, check_date) -> list[dict]:
     # Standard-Fallback-Preset aus options oder data auslesen (mit Fallback auf "sleep")
     options = getattr(config_entry, "options", None) or {}
     data = getattr(config_entry, "data", None) or {}
-    default_preset = options.get("default_preset", data.get("default_preset", "sleep"))
+    raw_default_preset = options.get("default_preset", data.get("default_preset", "sleep"))
+    default_preset = resolve_preset_key(
+        raw_default_preset,
+        config_entry,
+        hass=hass,
+        domain_data=domain_data,
+    )
 
     entry_id = getattr(config_entry, "entry_id", None)
     try:
@@ -286,7 +300,7 @@ def get_current_and_next_slot(hass, config_entry, now_dt: datetime) -> tuple[dic
     timeline = []
     for day_offset in range(2):
         check_date = now_dt.date() + timedelta(days=day_offset)
-        day_slots = get_day_slots_with_fallbacks(config_entry, check_date)
+        day_slots = get_day_slots_with_fallbacks(config_entry, check_date, hass=hass)
         for s in day_slots:
             from_t = parse_time(s["from"])
             to_t = parse_time(s["to"])
@@ -496,7 +510,13 @@ def get_current_and_next_slot(hass, config_entry, now_dt: datetime) -> tuple[dic
     return active_slot, active_date, next_slot, next_date, subsequent_slot
 
 
-def get_next_regular_slot_start(config_entry, now_dt: datetime) -> datetime:
+def get_next_regular_slot_start(
+    config_entry,
+    now_dt: datetime,
+    *,
+    hass=None,
+    domain_data=None,
+) -> datetime:
     """Ermittelt den exakten Startzeitpunkt des nächsten regulären Zeitplan-Wechsels (ohne Overrides).
 
     Falls der Zeitplan über den gesamten Zeitraum unverändert bleibt (z. B. reiner 24h-Fallback),
@@ -505,7 +525,9 @@ def get_next_regular_slot_start(config_entry, now_dt: datetime) -> datetime:
     timeline: list[dict] = []
     for day_offset in range(2):
         check_date = now_dt.date() + timedelta(days=day_offset)
-        day_slots = get_day_slots_with_fallbacks(config_entry, check_date)
+        day_slots = get_day_slots_with_fallbacks(
+            config_entry, check_date, hass=hass, domain_data=domain_data
+        )
         for s in day_slots:
             from_t = parse_time(s["from"])
             to_t = parse_time(s["to"])
