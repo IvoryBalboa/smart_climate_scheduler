@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 import time as time_mod
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from homeassistant.util import dt as dt_util
 
@@ -417,7 +418,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     burner_active = is_burner_entity_active(hass, burner_sensor)
     room_name = str(
         getattr(config_entry, "title", None)
-        or (data.get("name") if isinstance(data, dict) else None)
+        or (data.get("name") if isinstance(data, Mapping) else None)
         or getattr(config_entry, "entry_id", "")
         or ""
     ).strip()

@@ -5,6 +5,7 @@ import asyncio
 import copy
 import logging
 import math
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -264,11 +265,11 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_HEATING_RATE)
         elif k == "cooling_average":
             cleaned_patch[k] = _clean_rate(v, DEFAULT_FALLBACK_COOLING_RATE)
-        elif k == "averages" and isinstance(v, dict):
-            cleaned_patch[k] = normalize_matrix(v)
-        elif k == "cooling_averages" and isinstance(v, dict):
-            cleaned_patch[k] = normalize_matrix(v)
-        elif k == "overrides" and isinstance(v, dict):
+        elif k == "averages" and isinstance(v, Mapping):
+            cleaned_patch[k] = normalize_matrix(dict(v))
+        elif k == "cooling_averages" and isinstance(v, Mapping):
+            cleaned_patch[k] = normalize_matrix(dict(v))
+        elif k == "overrides" and isinstance(v, Mapping):
             cleaned_patch[k] = dict(v)
         elif k == "idle_correction_trv_profiles":
             cleaned_patch[k] = normalize_idle_correction_trv_profiles(v)
@@ -280,7 +281,7 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = serialize_burner_cycle_stats(v)
         elif k == "window_state":
             cleaned_patch[k] = serialize_window_state(v)
-        elif k == "profiles" and isinstance(v, dict):
+        elif k == "profiles" and isinstance(v, Mapping):
             cleaned_patch[k] = normalize_profiles_dict(v)
         elif k == "active_profile":
             cleaned_patch[k] = str(v or "").strip() or "Standard"
@@ -354,7 +355,7 @@ class ClimateSchedulerStorage:
             data["burner_cycle_stats"] = serialize_burner_cycle_stats(data.get("burner_cycle_stats"))
             data["window_state"] = serialize_window_state(data.get("window_state"))
             if "profiles" in data:
-                if isinstance(data.get("profiles"), dict) and data["profiles"]:
+                if isinstance(data.get("profiles"), Mapping) and data["profiles"]:
                     data["profiles"] = normalize_profiles_dict(data["profiles"])
                 else:
                     data.pop("profiles", None)

@@ -6,6 +6,7 @@ import copy
 import hashlib
 import inspect
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -83,24 +84,24 @@ def _normalize_time_str(raw_val: Any) -> str | None:
     return f"{parsed.hour:02d}:{parsed.minute:02d}:00"
 
 
-def _normalize_schedule_dict(raw_schedule: dict | None) -> dict[str, list[dict[str, Any]]]:
+def _normalize_schedule_dict(raw_schedule: Mapping | None) -> dict[str, list[dict[str, Any]]]:
     """Return a clean 7-day normalized schedule dict."""
     result: dict[str, list[dict[str, Any]]] = {day: [] for day in DAYS}
-    if not isinstance(raw_schedule, dict):
+    if not isinstance(raw_schedule, Mapping):
         return result
     for day in DAYS:
         day_slots = raw_schedule.get(day, [])
         cleaned: list[dict[str, Any]] = []
         if isinstance(day_slots, list):
             for slot in day_slots:
-                if not isinstance(slot, dict):
+                if not isinstance(slot, Mapping):
                     continue
                 from_norm = _normalize_time_str(slot.get("from"))
                 to_norm = _normalize_time_str(slot.get("to"))
                 if not from_norm or not to_norm or from_norm >= to_norm:
                     continue
                 preset = slot.get("preset")
-                if not preset and isinstance(slot.get("data"), dict):
+                if not preset and isinstance(slot.get("data"), Mapping):
                     preset = slot["data"].get("preset")
                 cleaned.append(
                     {
@@ -434,6 +435,7 @@ async def _async_persist_profiles_and_apply(
         {
             "profiles": clean_profiles,
             "active_profile": clean_active,
+            "entry_schedules_migrated": True,
         },
     )
 
@@ -925,6 +927,7 @@ async def async_ws_save_custom_presets(
             CONF_CUSTOM_PRESETS: normalized,
             "profiles": clean_profiles,
             "active_profile": active_profile,
+            "entry_schedules_migrated": True,
         },
     )
 

@@ -176,11 +176,12 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Richtet die Sensor-Plattform über einen Config Entry ein."""
-    storage = ClimateSchedulerStorage(hass, config_entry.entry_id)
-    stored_data = await storage.async_get_data()
-
     hass.data.setdefault(DOMAIN, {}).setdefault(config_entry.entry_id, {})
     domain_data = hass.data[DOMAIN][config_entry.entry_id]
+    storage = domain_data.get("storage")
+    if storage is None or not hasattr(storage, "async_get_data"):
+        storage = ClimateSchedulerStorage(hass, config_entry.entry_id)
+    stored_data = await storage.async_get_data()
 
     fallback_rate = _safe_float(
         config_entry.options.get(

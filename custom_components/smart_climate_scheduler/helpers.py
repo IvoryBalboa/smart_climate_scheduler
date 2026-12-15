@@ -1115,7 +1115,7 @@ def normalize_custom_presets(
     seen_ids: set[str] = set()
     if isinstance(raw_presets, list):
         for idx, entry in enumerate(raw_presets):
-            if not isinstance(entry, dict):
+            if not isinstance(entry, Mapping):
                 continue
             raw_name = str(entry.get("name") or entry.get("label") or entry.get("id") or "").strip()
             if not raw_name:
@@ -1240,21 +1240,21 @@ def _normalize_slot_time_str(raw_val: Any) -> str | None:
 def normalize_schedule_dict(raw_schedule: Any) -> dict[str, list[dict[str, Any]]]:
     """Normalisiert ein 7-Tage-Zeitplan-Dict konsistent für Store und Laufzeit."""
     result: dict[str, list[dict[str, Any]]] = {day: [] for day in DAYS}
-    if not isinstance(raw_schedule, dict):
+    if not isinstance(raw_schedule, Mapping):
         return result
     for day in DAYS:
         day_slots = raw_schedule.get(day, [])
         cleaned: list[dict[str, Any]] = []
         if isinstance(day_slots, list):
             for slot in day_slots:
-                if not isinstance(slot, dict):
+                if not isinstance(slot, Mapping):
                     continue
                 from_norm = _normalize_slot_time_str(slot.get("from"))
                 to_norm = _normalize_slot_time_str(slot.get("to"))
                 if not from_norm or not to_norm or from_norm >= to_norm:
                     continue
                 preset = slot.get("preset")
-                if not preset and isinstance(slot.get("data"), dict):
+                if not preset and isinstance(slot.get("data"), Mapping):
                     preset = slot["data"].get("preset")
                 cleaned.append(
                     {
@@ -1272,7 +1272,7 @@ def normalize_schedule_dict(raw_schedule: Any) -> dict[str, list[dict[str, Any]]
 
 def normalize_profiles_dict(raw_profiles: Any) -> dict[str, dict[str, list[dict[str, Any]]]]:
     """Normalisiert ein Profil-Dict {profile_name: schedule_dict} für den Store."""
-    if not isinstance(raw_profiles, dict):
+    if not isinstance(raw_profiles, Mapping):
         return {"Standard": normalize_schedule_dict({})}
     normalized: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for name, sched in raw_profiles.items():
@@ -2415,22 +2415,27 @@ def get_profiles_and_active(
     options = getattr(config_entry, "options", {}) or {}
     data = getattr(config_entry, "data", {}) or {}
 
-    raw_profiles = ddata.get("profiles") if isinstance(ddata, dict) else None
-    if not (isinstance(raw_profiles, dict) and raw_profiles):
+    raw_profiles = ddata.get("profiles") if isinstance(ddata, Mapping) else None
+    if not (isinstance(raw_profiles, Mapping) and raw_profiles):
         raw_profiles = options.get("profiles") or data.get("profiles")
 
-    if isinstance(raw_profiles, dict) and raw_profiles:
-        profiles = {str(k): (v if isinstance(v, dict) else {}) for k, v in raw_profiles.items()}
+    if isinstance(raw_profiles, Mapping) and raw_profiles:
+        profiles = {
+            str(k): (dict(v) if isinstance(v, Mapping) else {})
+            for k, v in raw_profiles.items()
+        }
     else:
         # Fallback / Migration: Einzelzeitplan 'schedule' wird als 'Standard'-Profil übernommen
         legacy_schedule = options.get("schedule") or data.get("schedule") or {}
-        profiles = {"Standard": legacy_schedule if isinstance(legacy_schedule, dict) else {}}
+        profiles = {
+            "Standard": dict(legacy_schedule) if isinstance(legacy_schedule, Mapping) else {}
+        }
 
     if not profiles:
         profiles = {"Standard": {}}
 
     active_profile = (
-        (ddata.get("active_profile") if isinstance(ddata, dict) else None)
+        (ddata.get("active_profile") if isinstance(ddata, Mapping) else None)
         or options.get("active_profile")
         or data.get("active_profile")
         or "Standard"

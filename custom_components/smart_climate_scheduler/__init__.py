@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -49,6 +50,7 @@ from .const import (
     CONF_CUSTOM_PRESETS,
     CONF_FALLBACK_COOLING_RATE,
     CONF_FALLBACK_HEATING_RATE,
+    DEFAULT_CUSTOM_PRESETS,
     DEFAULT_FALLBACK_COOLING_RATE,
     DEFAULT_FALLBACK_HEATING_RATE,
     DOMAIN,
@@ -69,6 +71,28 @@ PLATFORMS: list[Platform] = [
 ]
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _profiles_have_any_slots(profiles: object) -> bool:
+    """Return True if at least one profile contains any schedule slot."""
+    if not isinstance(profiles, Mapping):
+        return False
+    for sched in profiles.values():
+        if not isinstance(sched, Mapping):
+            continue
+        for day_slots in sched.values():
+            if isinstance(day_slots, (list, tuple)) and len(day_slots) > 0:
+                return True
+    return False
+
+
+def _presets_match_defaults(presets: object) -> bool:
+    """Return True if normalized presets equal the built-in default preset list."""
+    norm = normalize_custom_presets(presets, fallback_to_default=False)
+    if not norm:
+        return True
+    defaults = normalize_custom_presets(DEFAULT_CUSTOM_PRESETS, fallback_to_default=True)
+    return norm == defaults
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -182,51 +206,104 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     restored_window_state = deserialize_window_state(stored_data.get("window_state"))
 
-    entry_options = entry.options if isinstance(getattr(entry, "options", None), dict) else {}
-    entry_data_dict = entry.data if isinstance(getattr(entry, "data", None), dict) else {}
+    raw_options = getattr(entry, "options", None)
+    raw_data = getattr(entry, "data", None)
+    entry_options = dict(raw_options) if isinstance(raw_options, Mapping) else {}
+    entry_data_dict = dict(raw_data) if isinstance(raw_data, Mapping) else {}
     migrated_store: dict = {}
-
-    stored_profiles = stored_data.get("profiles")
-    if isinstance(stored_profiles, dict) and stored_profiles:
-        profiles = normalize_profiles_dict(stored_profiles)
-    else:
-        raw_profiles = entry_options.get("profiles") or entry_data_dict.get("profiles")
-        if not (isinstance(raw_profiles, dict) and raw_profiles):
-            legacy_sched = entry_options.get("schedule") or entry_data_dict.get("schedule") or {}
-            raw_profiles = {"Standard": legacy_sched if isinstance(legacy_sched, dict) else {}}
-        profiles = normalize_profiles_dict(raw_profiles)
-        migrated_store["profiles"] = profiles
-
-    stored_active = str(stored_data.get("active_profile") or "").strip()
-    if stored_active and stored_active in profiles:
-        active_profile = stored_active
-    else:
-        raw_active = str(
-            entry_options.get("active_profile")
-            or entry_data_dict.get("active_profile")
-            or "Standard"
-        ).strip()
-        active_profile = raw_active if raw_active in profiles else list(profiles.keys())[0]
-        migrated_store["active_profile"] = active_profile
-
-    stored_presets = stored_data.get(CONF_CUSTOM_PRESETS)
-    if isinstance(stored_presets, list) and stored_presets:
-        custom_presets = normalize_custom_presets(stored_presets, fallback_to_default=True)
-    else:
-        raw_presets = (
-            entry_options.get(CONF_CUSTOM_PRESETS)
-            if CONF_CUSTOM_PRESETS in entry_options
-            else entry_data_dict.get(CONF_CUSTOM_PRESETS)
-        )
-        custom_presets = normalize_custom_presets(raw_presets, fallback_to_default=True)
-        migrated_store[CONF_CUSTOM_PRESETS] = custom_presets
-
-    if migrated_store:
-        await storage.async_save_data(migrated_store)
 
     legacy_keys = ("profiles", "active_profile", "schedule", CONF_CUSTOM_PRESETS)
     has_legacy_data = any(k in entry_data_dict for k in legacy_keys)
     has_legacy_options = any(k in entry_options for k in legacy_keys)
+    already_migrated = bool(stored_data.get("entry_schedules_migrated"))
+
+    raw_legacy_profiles = entry_options.get("profiles")
+    if not (isinstance(raw_legacy_profiles, Mapping) and raw_legacy_profiles):
+        raw_legacy_profiles = entry_data_dict.get("profiles")
+    if not (isinstance(raw_legacy_profiles, Mapping) and raw_legacy_profiles):
+        legacy_sched = entry_options.get("schedule")
+        if not (isinstance(legacy_sched, Mapping) and legacy_sched):
+            legacy_sched = entry_data_dict.get("schedule")
+        if isinstance(legacy_sched, Mapping) and legacy_sched:
+            raw_legacy_profiles = {"Standard": legacy_sched}
+        else:
+            raw_legacy_profiles = None
+
+    stored_profiles = stored_data.get("profiles")
+    profiles_from_entry = False
+    if isinstance(stored_profiles, Mapping) and stored_profiles:
+        profiles = normalize_profiles_dict(stored_profiles)
+        if not already_migrated and raw_legacy_profiles is not None:
+            norm_legacy_profiles = normalize_profiles_dict(raw_legacy_profiles)
+            if not _profiles_have_any_slots(profiles) and (
+                _profiles_have_any_slots(norm_legacy_profiles)
+                or list(norm_legacy_profiles.keys()) != list(profiles.keys())
+            ):
+                profiles = norm_legacy_profiles
+                migrated_store["profiles"] = profiles
+                profiles_from_entry = True
+    else:
+        profiles = normalize_profiles_dict(raw_legacy_profiles or {"Standard": {}})
+        migrated_store["profiles"] = profiles
+        profiles_from_entry = True
+
+    stored_active = str(stored_data.get("active_profile") or "").strip()
+    raw_legacy_active = str(
+        entry_options.get("active_profile")
+        or entry_data_dict.get("active_profile")
+        or ""
+    ).strip()
+    if (
+        not already_migrated
+        and raw_legacy_active
+        and raw_legacy_active in profiles
+        and (profiles_from_entry or not stored_active or stored_active == "Standard")
+    ):
+        active_profile = raw_legacy_active
+        if active_profile != stored_active:
+            migrated_store["active_profile"] = active_profile
+    elif stored_active and stored_active in profiles:
+        active_profile = stored_active
+    else:
+        active_profile = (
+            raw_legacy_active
+            if raw_legacy_active in profiles
+            else list(profiles.keys())[0]
+        )
+        migrated_store["active_profile"] = active_profile
+
+    stored_presets = stored_data.get(CONF_CUSTOM_PRESETS)
+    has_legacy_presets = (
+        CONF_CUSTOM_PRESETS in entry_options or CONF_CUSTOM_PRESETS in entry_data_dict
+    )
+    raw_legacy_presets = (
+        entry_options.get(CONF_CUSTOM_PRESETS)
+        if CONF_CUSTOM_PRESETS in entry_options
+        else entry_data_dict.get(CONF_CUSTOM_PRESETS)
+    )
+    if isinstance(stored_presets, list) and stored_presets:
+        custom_presets = normalize_custom_presets(stored_presets, fallback_to_default=True)
+        if (
+            not already_migrated
+            and has_legacy_presets
+            and _presets_match_defaults(custom_presets)
+        ):
+            recovered_presets = normalize_custom_presets(
+                raw_legacy_presets, fallback_to_default=False
+            )
+            if recovered_presets:
+                custom_presets = recovered_presets
+                migrated_store[CONF_CUSTOM_PRESETS] = custom_presets
+    else:
+        custom_presets = normalize_custom_presets(raw_legacy_presets, fallback_to_default=True)
+        migrated_store[CONF_CUSTOM_PRESETS] = custom_presets
+
+    if not already_migrated and (migrated_store or has_legacy_data or has_legacy_options):
+        migrated_store["entry_schedules_migrated"] = True
+
+    if migrated_store:
+        await storage.async_save_data(migrated_store)
+
     if has_legacy_data or has_legacy_options:
         update_kwargs: dict = {}
         if has_legacy_data:

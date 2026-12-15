@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime, time, timedelta
 
 from .const import DAYS
@@ -27,7 +28,7 @@ def format_slot(slot: dict | None, slot_date: str | None = None) -> dict | None:
         return None
 
     formatted = {k: v for k, v in slot.items() if k != "day"}
-    if "data" in formatted and isinstance(formatted["data"], dict):
+    if "data" in formatted and isinstance(formatted["data"], Mapping):
         preset = formatted["data"].get("preset")
         del formatted["data"]
         if preset:
@@ -134,7 +135,7 @@ def get_day_slots_with_fallbacks(
         config_entry, hass=hass, domain_data=domain_data
     )
     schedule = profiles.get(active_profile, {})
-    if not isinstance(schedule, dict):
+    if not isinstance(schedule, Mapping):
         schedule = {}
 
     day_name = DAYS[check_date.weekday()]
@@ -161,7 +162,7 @@ def get_day_slots_with_fallbacks(
                 bool(s.get("preheat", True)),
                 bool(s.get("cooldown", True)),
             )
-            if isinstance(s, dict)
+            if isinstance(s, Mapping)
             else repr(s)
             for s in (raw_slots if isinstance(raw_slots, list) else ())
         )

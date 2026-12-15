@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from typing import Any
 import voluptuous as vol
 
@@ -141,18 +142,18 @@ def _clamp_window_delay(raw: Any, default: int) -> int:
         return default
 
 
-def _get_slot_preset(slot: dict) -> str:
+def _get_slot_preset(slot: Mapping) -> str:
     """Extracts the preset name with fallback 'none'."""
     if "preset" in slot and slot["preset"]:
         return slot["preset"]
-    if "data" in slot and isinstance(slot["data"], dict):
+    if "data" in slot and isinstance(slot["data"], Mapping):
         return slot["data"].get("preset", "none")
     return "none"
 
 
-def _normalize_schedule(raw_schedule: dict | None) -> dict[str, list[dict]]:
+def _normalize_schedule(raw_schedule: Mapping | None) -> dict[str, list[dict]]:
     """Normalizes the schedule into a uniform dictionary structure."""
-    if not isinstance(raw_schedule, dict):
+    if not isinstance(raw_schedule, Mapping):
         return {day: [] for day in DAYS}
 
     normalized = {}
@@ -161,7 +162,7 @@ def _normalize_schedule(raw_schedule: dict | None) -> dict[str, list[dict]]:
         normalized_day = []
         if isinstance(day_list, list):
             for slot in day_list:
-                if isinstance(slot, dict):
+                if isinstance(slot, Mapping):
                     normalized_day.append(
                         {
                             "from": slot.get("from", "00:00:00"),
@@ -467,10 +468,10 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                         slot["preset"] = replacement_id
         if self.profiles:
             for prof_sched in self.profiles.values():
-                if isinstance(prof_sched, dict):
+                if isinstance(prof_sched, Mapping):
                     for day in DAYS:
                         for slot in prof_sched.get(day, []):
-                            if isinstance(slot, dict) and _get_slot_preset(slot) == deleted_id:
+                            if isinstance(slot, Mapping) and _get_slot_preset(slot) == deleted_id:
                                 slot["preset"] = replacement_id
         for key in (CONF_DEFAULT_PRESET, CONF_AWAY_NEAR_PRESET, CONF_AWAY_PRESET):
             if self.settings_data.get(key) == deleted_id:
@@ -531,6 +532,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 "profiles": clean_profiles,
                 "active_profile": clean_active,
                 CONF_CUSTOM_PRESETS: custom_presets,
+                "entry_schedules_migrated": True,
             },
         )
 
