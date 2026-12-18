@@ -137,16 +137,6 @@ data:
 
 ---
 
-## Changelog
-
-<!-- CURRENT_CHANGELOG_START -->
-Alle Änderungen findest du im [CHANGELOG.md](CHANGELOG.md). Highlights in **v4.0.6** (*±10 %-Ausreißerbegrenzung in der Ratenmatrix & kompaktere Dokumentation*):
-* **Strengere Ausreißerbegrenzung (`MAX_MATRIX_ADJUSTMENT_RATIO = 0.10`)**: Pro Lernschritt darf ein neuer Aufheiz- oder Abkühlmesswert den gespeicherten Außentemperatur-Cluster in der Thermik-Matrix maximal um **±10 %** (zuvor ±15 %) verschieben.
-* **Verschlankte & bereinigte `README.md`**: Entfernt doppelte Beschreibungen, fasst Kernfunktionen, Entitäten und Aktionen in kompakten Tabellen zusammen und gleicht die Matrix-Begrenzung (`±10 %`) sowie aktuelle Bezeichnungen ab.
-<!-- CURRENT_CHANGELOG_END -->
-
----
-
 ## Lizenz
 
 MIT-Lizenz – siehe [LICENSE](LICENSE). Entwickelt von **@IvoryBalboa**.
