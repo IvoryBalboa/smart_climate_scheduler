@@ -104,13 +104,8 @@ Beide Karten werden automatisch unter `/smart_climate_scheduler_files/smart-clim
 
 ### Methode 1: Über HACS (Empfohlen)
 1. Öffne in Home Assistant **HACS** → **Integrationen**.
-2. Wähle oben rechts im Menü (**⋮**) **Benutzerdefinierte Repositories**.
-3. Füge die Repository-URL hinzu:
-   ```text
-   https://github.com/IvoryBalboa/smart_climate_scheduler
-   ```
-4. Kategorie: **Integration** → **Hinzufügen**.
-5. Suche nach **Smart Climate Scheduler**, installiere die Integration und starte Home Assistant neu.
+2. Suche nach **Smart Climate Scheduler** (die Integration ist direkt im offiziellen HACS-Standardkatalog verfügbar).
+3. Klicke auf **Herunterladen**, installiere die Integration und starte Home Assistant anschließend neu.
 
 ### Methode 2: Manuelle Installation
 1. Lade das Release-Archiv `smart_climate_scheduler.zip` von den GitHub Releases herunter.
