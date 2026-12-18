@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-MAX_MATRIX_ADJUSTMENT_RATIO = 0.15  # Maximal ±15% Korrektur pro Lernschritt
+MAX_MATRIX_ADJUSTMENT_RATIO = 0.10  # Maximal ±10% Korrektur pro Lernschritt
 
 
 def safe_float(
@@ -83,7 +83,7 @@ def update_matrix_with_rate(
     fallback_rate: float = 1.0,
     max_adjustment_ratio: float = MAX_MATRIX_ADJUSTMENT_RATIO,
 ) -> tuple[dict[str, float], float, float]:
-    """Ordnet einen gemessenen Ratenwert der Außentemperatur-Matrix zu (max. ±15% Korrektur)."""
+    """Ordnet einen gemessenen Ratenwert der Außentemperatur-Matrix zu (max. ±10% Korrektur)."""
     norm_matrix = normalize_matrix(matrix)
     safe_fallback = safe_float(fallback_rate, 1.0)
 

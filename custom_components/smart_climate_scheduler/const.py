@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "smart_climate_scheduler"
-VERSION = "4.0.5"
+VERSION = "4.0.6"
 
 CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_CLIMATE_ENTITIES = "climate_entities"

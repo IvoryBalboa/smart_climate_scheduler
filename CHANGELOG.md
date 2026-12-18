@@ -2,6 +2,11 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.0.6 – ±10 %-Ausreißerbegrenzung in der Ratenmatrix & kompaktere Dokumentation
+
+- **Strengere Ausreißerbegrenzung (`MAX_MATRIX_ADJUSTMENT_RATIO = 0.10`)**: Pro Lernschritt darf ein neuer Aufheiz- oder Abkühlmesswert den gespeicherten Außentemperatur-Cluster in der Thermik-Matrix maximal um **±10 %** (zuvor ±15 %) verschieben.
+- **Verschlankte & bereinigte `README.md`**: Entfernt doppelte Beschreibungen, fasst Kernfunktionen, Entitäten und Aktionen in kompakten Tabellen zusammen und gleicht die Matrix-Begrenzung (`±10 %`) sowie aktuelle Bezeichnungen ab.
+
 ## v4.0.5 – Eigener Store für Zeitpläne & Presets, Fahrenheit-Unterstützung & HACS-Compliance
 
 - **Eigener Speicher (`Store`) für Zeitpläne, Profile & Presets (Haushaltsmitglieder)**: `profiles`, `active_profile`, `schedule` und `custom_presets` werden nicht mehr im `ConfigEntry`, sondern im eigenen Integrations-Store (`ClimateSchedulerStorage`) verwaltet und beim Start automatisch (inkl. `MappingProxyType`-sicherer Übernahme sowie Wiederherstellung aus noch vorhandenen `ConfigEntry`-Einträgen) migriert. Damit können auch nicht-administrative Haushaltsmitglieder Zeitpläne, Profile und eigene Presets direkt über die Lovelace-Karten sowie die zugehörigen WebSocket-Kommandos (`save_day_slots`, `copy_day_slots`, `manage_profile`, `save_custom_presets`) ohne Integrations-Reload bearbeiten.
