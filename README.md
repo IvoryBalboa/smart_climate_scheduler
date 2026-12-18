@@ -11,20 +11,28 @@
 
 ---
 
-## Funktionsweise im Überblick
+## Was Smart Climate Scheduler besonders macht
 
-| Bereich | Kernfunktion |
+* **Punktgenaues Vorheizen & Auskühlen per Dual-Matrix:** Lernt reale Aufheiz- (`K/h`) und Abkühlraten (`K/h`) getrennt nach Außentemperatur-Clustern (mit ±10 %-Begrenzung und optionaler stündlicher Wettervorhersage). Der Raum ist genau zur Zielzeit warm und nutzt vor Nachtabsenkungen gezielt Restwärme – pro einzelnem Zeitplan-Slot steuerbar.
+* **Selbstlernende Pro-Ventil-Idle-Korrektur:** Öffnet oder schließt ein träges Thermostatventil bei kleinem Temperaturunterschied nicht zuverlässig, passt SCS den Sollwert je physischem Ventil schrittweise (`±0,1 K`) an, merkt sich die individuellen Öffnungs-, Schließ- und Halte-Offsets und testet sie regelmäßig sanft nach unten.
+* **Opportunistisches Mitheizen bei aktivem Brenner:** Läuft die zentrale Heizung ohnehin und ein Raum liegt zwischen `Soll − Toleranz` und `Soll`, heizt er automatisch effizient mit – ohne unnötige zusätzliche Brennerstarts.
+* **Synchronisierte Thermostat-Gruppen & eigene Presets:** Verknüpft mehrere Thermostate pro Raum mit automatischem Ausfallschutz; jeder Raum verwaltet eigene Presets in `0,1 °C`-Schritten inkl. Farbe.
+* **Nahbereichs- & GPS-Anwesenheit:** Unterschiedliche Ziel-Presets für Nahbereich/Anfahrt (Zone oder GPS-Distanz aller `person`-Entitäten) und vollständige Abwesenheit – auf Wunsch inklusive Vorheizen vor der Rückkehr.
+* **Brenner-sensitiver Anomalie-Wächter & Neustart-Persistenz:** Warnt bei fehlender Erwärmung erst nach aktivem Ventil plus aktivem Brenner und bewahrt laufende Heizsessions, Fenster-Countdowns und Overrides sicher über Home-Assistant-Neustarts.
+* **Sofort nutzbare Lovelace-Karten (auch ohne Admin-Rechte):** Plug-&-Play-Einzelraum- und Übersichtskarte mit interaktiver 24h-Zeitleiste, Live-Thermik-Vorschau, 7 Sprachen, Light/Dark Mode sowie `°C`/`°F`-Umrechnung – Zeitpläne, Profile und Presets sind von allen Haushaltsmitgliedern editierbar.
+
+---
+
+## Weitere Details im Überblick
+
+| Bereich | Funktionsweise |
 | :--- | :--- |
-| **Raumthermostat (`climate.<raum>`)** | 3 Betriebsmodi (`auto`, `heat`, `off`), manuelle Änderungen im Auto-Modus erzeugen automatisch einen temporären Override bis zum nächsten Slot-Wechsel. Neue Räume starten sicher im Modus `off`. |
-| **Thermostat-Gruppen & Presets** | Regelt beliebig viele `climate.*`-Geräte synchron; freie Raum-Presets in `0,1 °C`-Schritten (`5,0–30,0 °C`) mit eigener Farbe. |
-| **Raumsensor & TRV-Sync** | Optionaler externer `sensor` (`device_class=temperature`) für interne Thermik; auf Wunsch kontinuierlicher Abgleich (`°C`/`°F`) an TRV-`number.*`-Entitäten inkl. EMA-Glättung & 45-Min-Heartbeat. |
-| **Vorheizen & Auskühlen** | Berechnet anhand gelernter Aufheiz- (`0,10–3,0 K/h`) und Abkühlraten (`0,02–1,5 K/h`) den Startzeitpunkt (auf 5 Min gerundet), damit der Raum punktgenau warm ist bzw. Restwärme vor Absenkungen nutzt. |
-| **Lernende Dual-Matrix** | Speichert Raten je gerundetem Außentemperatur-Cluster (plus `default`-Fallback) und begrenzt Ausreißer auf maximal **±10 % Änderung pro Lernschritt**. Optionale `weather.*`-Vorhersage und steuerbare EMA-Glättung der Raumtemperatur. |
-| **Hysterese & Idle-Korrektur** | Immer aktive Hysterese (`0,3 K` Standard), optionales opportunistisches Mitheizen bei aktivem Brenner sowie selbstlernende Pro-Ventil-Idle-Korrektur (`±0,1 K` alle `60 s` bis `±3,0 K` bei Einstellung `0,0 K`). |
-| **Fenster & Türen** | Überwacht Kontakte (`window`/`door`) und TRV-Attribute mit getrennter Öffnungs- (`1 Min`) und Schließverzögerung (`2 Min`) inkl. Neustart-Persistenz und Live-Countdown. |
-| **Zeitpläne & Anwesenheit** | Beliebig viele Profile & Wochentags-Slots, pro Slot schaltbares Vorheizen/Auskühlen, parallele Overrides sowie Zonen-/GPS-Erkennung für Nahbereich und Abwesenheit. |
-| **Anomalie-Wächter & Boot-Schutz** | Erkennt offline TRVs (`5 Min`), fehlende Erwärmung (`45 Min` bei aktivem Ventil/Brenner) und eingefrorene Sensoren (`180`/`360 Min`) nach `90 s` Start-Karenzzeit. |
-| **Lovelace-Karten (7 Sprachen)** | Automatisch registrierte Einzelraum- und Multi-Raum-Übersichtskarte (`de`, `en`, `fr`, `es`, `it`, `nl`, `pl`, Dark/Light Mode, `°C`/`°F`, editierbar ohne Admin-Rechte). |
+| **Raumthermostat (`climate.<raum>`)** | 3 Betriebsmodi (`auto`, `heat`, `off`); manuelle Änderungen im Auto-Modus starten automatisch einen temporären Override bis zum nächsten Slot-Wechsel. Neue Räume starten sicher im Modus `off`. |
+| **Raumsensor & TRV-Sync** | Optionaler externer `sensor` (`device_class=temperature`) für die interne Thermik (mit einstellbarer EMA-Glättung); optional kontinuierlicher Abgleich (`°C`/`°F`) an TRV-`number.*`-Entitäten inkl. 45-Min-Heartbeat. |
+| **Hysterese** | Immer aktive zentrale Raum-Hysterese (`0,3 K` Standard), ohne physische Thermostate unnötig komplett auszuschalten. |
+| **Fenster & Türen** | Überwacht Kontakte (`window`/`door`) und TRV-Attribute mit getrennter Öffnungs- (`1 Min`) und Schließverzögerung (`2 Min`) inkl. Live-Countdown. |
+| **Zeitpläne & Overrides** | Beliebig viele Profile & Wochentags-Slots (`5`/`15`/`30`-Min-Raster) sowie mehrere parallele Overrides mit Dauer oder festem Zeitfenster. |
+| **Start-Sicherheit** | Umfassende `after_dependencies`, zurückgehaltene Erstschaltungen bis zum vollständigen HA-Start und `90 s` Boot-Karenzzeit gegen Fehlalarme. |
 
 ---
 
