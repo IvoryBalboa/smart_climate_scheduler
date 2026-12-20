@@ -72,7 +72,7 @@ def get_card_js_url(version: str = VERSION, digest: str | None = None) -> str:
 
 
 def _normalize_time_str(raw_val: Any) -> str | None:
-    """Normalize HH:MM or HH:MM:SS into HH:MM:SS (special-casing 24:00 -> 23:59:00? Keep 24:00 support? No, parse_time expects 00:00..23:59)."""
+    """Normalize HH:MM or HH:MM:SS into HH:MM:SS (mapping 24:00 to 23:59:00 for parse_time compatibility)."""
     if raw_val is None:
         return None
     s = str(raw_val).strip()
@@ -172,7 +172,7 @@ def _resolve_target_entry(hass: Any, entry_id: str | None = None, entity_id: str
                         target_eid = eid
                         break
 
-    if not target_eid:
+    if not target_eid and not entry_id and not entity_id:
         real_eids = [k for k, v in domain_entries.items() if isinstance(v, dict) and not k.startswith("_")]
         if len(real_eids) == 1:
             target_eid = real_eids[0]

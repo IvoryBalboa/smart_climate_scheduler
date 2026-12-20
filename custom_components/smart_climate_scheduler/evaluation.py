@@ -239,6 +239,32 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                 )
             elif fallback_ov_temp is not None:
                 fallback_ov_preset = "none"
+            ov_start_val = active_ov_data.get("start")
+            ov_end_val = active_ov_data.get("end")
+            ov_from_str = None
+            ov_to_str = None
+            ov_date_str = None
+            ov_start_dt_val = None
+            ov_end_dt_val = None
+            if ov_start_val and ov_end_val:
+                try:
+                    if "T" in str(ov_start_val) and "T" in str(ov_end_val):
+                        ov_start_dt_val = datetime.fromisoformat(str(ov_start_val))
+                        ov_end_dt_val = datetime.fromisoformat(str(ov_end_val))
+                        if now_dt.tzinfo:
+                            if ov_start_dt_val.tzinfo is None:
+                                ov_start_dt_val = ov_start_dt_val.replace(tzinfo=now_dt.tzinfo)
+                            if ov_end_dt_val.tzinfo is None:
+                                ov_end_dt_val = ov_end_dt_val.replace(tzinfo=now_dt.tzinfo)
+                        ov_from_str = ov_start_dt_val.strftime("%H:%M")
+                        ov_to_str = ov_end_dt_val.strftime("%H:%M")
+                        ov_date_str = ov_start_dt_val.strftime("%Y-%m-%d")
+                    else:
+                        ov_from_str = str(ov_start_val)[:5]
+                        ov_to_str = str(ov_end_val)[:5]
+                        ov_date_str = now_dt.strftime("%Y-%m-%d")
+                except Exception:
+                    pass
             if active_slot is None:
                 active_slot = {
                     "is_override": True,
@@ -250,6 +276,14 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                 active_slot["override_id"] = active_ov_id
                 if fallback_ov_preset is not None:
                     active_slot["preset"] = fallback_ov_preset
+            if ov_from_str and ov_to_str:
+                active_slot["from"] = ov_from_str
+                active_slot["to"] = ov_to_str
+            if ov_date_str:
+                active_slot["date"] = ov_date_str
+            if ov_start_dt_val is not None and ov_end_dt_val is not None:
+                active_slot["start"] = ov_start_dt_val
+                active_slot["end"] = ov_end_dt_val
             if fallback_ov_temp is not None:
                 active_slot["temperature"] = fallback_ov_temp
 

@@ -1892,14 +1892,14 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
     if (ds.moved) {
       this._suppressNextTrackClick = true;
-      setTimeout(() => {
+      this._scheduleTimeout(() => {
         this._suppressNextTrackClick = false;
       }, 150);
     }
 
     if (!ds.moved) {
       this._suppressNextTrackClick = true;
-      setTimeout(() => {
+      this._scheduleTimeout(() => {
         this._suppressNextTrackClick = false;
       }, 150);
       if (ds.wasSelected) {
@@ -1931,12 +1931,13 @@ class SmartClimateSchedulerCard extends HTMLElement {
   async _handleSaveInspector() {
     if (this._selectedSlotIdx === null || !this._draftSlot) return;
     const fromMin = parseMinutes(this._draftSlot.from);
-    const toMin = this._draftSlot.to === "23:59" || this._draftSlot.to === "24:00" ? 1440 : parseMinutes(this._draftSlot.to);
+    const toMin = this._draftSlot.to === "24:00" ? 1440 : parseMinutes(this._draftSlot.to);
     if (fromMin >= toMin) {
       this._error = this._t().invalidTimeRange;
       this._render();
       return;
     }
+    const targetDay = this._selectedDay;
     const slots = this._getDaySlots().map((s) => ({ ...s }));
     if (!slots[this._selectedSlotIdx]) return;
     const edited = {
@@ -1948,8 +1949,8 @@ class SmartClimateSchedulerCard extends HTMLElement {
     };
     slots[this._selectedSlotIdx] = edited;
     slots.sort((a, b) => String(a.from).localeCompare(String(b.from)));
-    const ok = await this._saveDaySlots(this._selectedDay, slots);
-    if (ok) {
+    const ok = await this._saveDaySlots(targetDay, slots);
+    if (ok && this._selectedDay === targetDay) {
       this._selectSlot(null);
     }
   }
@@ -3491,6 +3492,7 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
     this._roomsSig = "";
     this._renderedOnce = false;
     this._textDebounce = null;
+    this._pendingTextPatch = {};
   }
 
   disconnectedCallback() {
@@ -3498,6 +3500,7 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
       clearTimeout(this._textDebounce);
       this._textDebounce = null;
     }
+    this._pendingTextPatch = {};
   }
 
   _isTextInputFocused() {
@@ -3586,7 +3589,9 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
   }
 
   _emitChange(updated) {
-    const nextConfig = { ...this._config, ...updated };
+    const mergedPatch = { ...(this._pendingTextPatch || {}), ...updated };
+    this._pendingTextPatch = {};
+    const nextConfig = { ...this._config, ...mergedPatch };
     Object.keys(nextConfig).forEach((k) => {
       if (nextConfig[k] === undefined) {
         delete nextConfig[k];
@@ -3603,10 +3608,13 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
   }
 
   _scheduleTextEmit(updated) {
+    this._pendingTextPatch = { ...(this._pendingTextPatch || {}), ...updated };
     if (this._textDebounce) clearTimeout(this._textDebounce);
     this._textDebounce = setTimeout(() => {
       this._textDebounce = null;
-      this._emitChange(updated);
+      const patch = this._pendingTextPatch;
+      this._pendingTextPatch = {};
+      this._emitChange(patch);
     }, 250);
   }
 
@@ -3615,7 +3623,9 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
       clearTimeout(this._textDebounce);
       this._textDebounce = null;
     }
-    this._emitChange(updated);
+    const patch = { ...(this._pendingTextPatch || {}), ...updated };
+    this._pendingTextPatch = {};
+    this._emitChange(patch);
   }
 
   _syncControlsFromConfig() {
@@ -5345,6 +5355,7 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
     this._roomsSig = "";
     this._renderedOnce = false;
     this._textDebounce = null;
+    this._pendingTextPatch = {};
     this._dragRoomId = null;
   }
 
@@ -5353,6 +5364,7 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
       clearTimeout(this._textDebounce);
       this._textDebounce = null;
     }
+    this._pendingTextPatch = {};
   }
 
   _isTextInputFocused() {
@@ -5407,7 +5419,38 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
       }
       this._roomsLoaded = true;
     } catch {
-      this._rooms = [];
+      // Fallback: discover via entity registry / states
+      const seen = new Set();
+      const list = [];
+      for (const ent of Object.values(this._hass.entities || {})) {
+        if (ent?.platform === DOMAIN && ent?.config_entry_id && !seen.has(ent.config_entry_id)) {
+          seen.add(ent.config_entry_id);
+          const st = ent.entity_id ? this._hass.states?.[ent.entity_id] : null;
+          list.push({
+            entry_id: ent.config_entry_id,
+            config_entry: ent.config_entry_id,
+            entity_id: ent.entity_id || "",
+            name: st?.attributes?.friendly_name || ent.config_entry_id,
+          });
+        }
+      }
+      if (list.length === 0) {
+        for (const [eid, st] of Object.entries(this._hass.states || {})) {
+          if (eid.startsWith("sensor.") && st?.attributes?.active_slot !== undefined) {
+            const ceId = this._hass.entities?.[eid]?.config_entry_id || eid;
+            if (!seen.has(ceId)) {
+              seen.add(ceId);
+              list.push({
+                entry_id: ceId,
+                config_entry: ceId,
+                entity_id: eid,
+                name: st.attributes?.friendly_name || eid,
+              });
+            }
+          }
+        }
+      }
+      this._rooms = list;
       this._roomsLoaded = true;
     } finally {
       this._roomsLoading = false;
@@ -5422,7 +5465,9 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
   }
 
   _emitChange(updated) {
-    const nextConfig = { ...this._config, ...updated };
+    const mergedPatch = { ...(this._pendingTextPatch || {}), ...updated };
+    this._pendingTextPatch = {};
+    const nextConfig = { ...this._config, ...mergedPatch };
     if (
       nextConfig.room_names &&
       typeof nextConfig.room_names === "object" &&
@@ -5454,11 +5499,12 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
   }
 
   _buildNextRoomNames(entryId, rawValue, { trim = false } = {}) {
+    const hasPendingNames =
+      this._pendingTextPatch && Object.prototype.hasOwnProperty.call(this._pendingTextPatch, "room_names");
+    const baseSource = hasPendingNames ? this._pendingTextPatch.room_names : this._config?.room_names;
     const prev =
-      this._config?.room_names &&
-      typeof this._config.room_names === "object" &&
-      !Array.isArray(this._config.room_names)
-        ? { ...this._config.room_names }
+      baseSource && typeof baseSource === "object" && !Array.isArray(baseSource)
+        ? { ...baseSource }
         : {};
     const strVal = String(rawValue ?? "");
     const trimmed = strVal.trim();
@@ -5471,10 +5517,13 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
   }
 
   _scheduleTextEmit(updated) {
+    this._pendingTextPatch = { ...(this._pendingTextPatch || {}), ...updated };
     if (this._textDebounce) clearTimeout(this._textDebounce);
     this._textDebounce = setTimeout(() => {
       this._textDebounce = null;
-      this._emitChange(updated);
+      const patch = this._pendingTextPatch;
+      this._pendingTextPatch = {};
+      this._emitChange(patch);
     }, 250);
   }
 
@@ -5483,7 +5532,9 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
       clearTimeout(this._textDebounce);
       this._textDebounce = null;
     }
-    this._emitChange(updated);
+    const patch = { ...(this._pendingTextPatch || {}), ...updated };
+    this._pendingTextPatch = {};
+    this._emitChange(patch);
   }
 
   _getOrderedRooms() {

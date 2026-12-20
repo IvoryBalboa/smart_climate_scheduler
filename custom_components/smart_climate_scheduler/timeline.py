@@ -52,7 +52,6 @@ def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | Non
     domain = "smart_climate_scheduler"
     store = hass.data.get(domain, {}).get(config_entry.entry_id, {})
     overrides = store.get("overrides", {})
-    now_time = now_dt.time()
 
     expired_ids = []
     active_ov_id = None
@@ -80,23 +79,40 @@ def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | Non
                 elif now_dt >= ov_end:
                     expired_ids.append(ov_id)
             else:
-                ov_start = parse_time(start_val[:5])
-                ov_end = parse_time(end_val[:5])
-                if ov_start and ov_end:
-                    is_active = False
-                    if ov_start <= ov_end:
-                        if ov_start <= now_time < ov_end:
-                            is_active = True
-                    else:
-                        if now_time >= ov_start or now_time < ov_end:
-                            is_active = True
-                    
-                    if is_active:
-                        active_ov_id = ov_id
-                        active_ov_data = ov_data
-                        break
-                    # Zeit-only Overrides (HH:MM ohne Datum) nicht sofort löschen,
-                    # da sie z. B. erst nach dem Endzeitpunkt für den nächsten Tag angelegt sein können.
+                ov_start = parse_time(str(start_val)[:5])
+                ov_end = parse_time(str(end_val)[:5])
+                if not ov_start or not ov_end:
+                    expired_ids.append(ov_id)
+                    continue
+                created_at_str = ov_data.get("created_at")
+                ref_dt = now_dt
+                has_created_at = False
+                if created_at_str and "T" in str(created_at_str):
+                    try:
+                        c_dt = datetime.fromisoformat(str(created_at_str))
+                        if now_dt.tzinfo and c_dt.tzinfo is None:
+                            c_dt = c_dt.replace(tzinfo=now_dt.tzinfo)
+                        ref_dt = c_dt
+                        has_created_at = True
+                    except Exception:
+                        pass
+                ov_start_dt = datetime.combine(ref_dt.date(), ov_start)
+                ov_end_dt = datetime.combine(ref_dt.date(), ov_end)
+                if ov_end <= ov_start:
+                    ov_end_dt += timedelta(days=1)
+                if now_dt.tzinfo:
+                    ov_start_dt = ov_start_dt.replace(tzinfo=now_dt.tzinfo)
+                    ov_end_dt = ov_end_dt.replace(tzinfo=now_dt.tzinfo)
+                if has_created_at and ov_end_dt <= ref_dt:
+                    ov_start_dt += timedelta(days=1)
+                    ov_end_dt += timedelta(days=1)
+
+                if ov_start_dt <= now_dt < ov_end_dt:
+                    active_ov_id = ov_id
+                    active_ov_data = ov_data
+                    break
+                elif now_dt >= ov_end_dt:
+                    expired_ids.append(ov_id)
         except Exception as e:
             _LOGGER.error("Fehler beim Verarbeiten des Overrides %s: %s", ov_id, e)
 

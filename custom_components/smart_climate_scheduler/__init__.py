@@ -158,19 +158,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     else:
                         overrides_pruned = True
                 else:
+                    end_t = parse_time(str(end_val)[:5])
+                    start_t = parse_time(str(start_val)[:5])
+                    if not start_t or not end_t:
+                        overrides_pruned = True
+                        continue
+                    ref_dt = now_dt
                     created_at_str = ov_data.get("created_at")
                     if created_at_str and "T" in str(created_at_str):
                         try:
                             c_dt = datetime.fromisoformat(str(created_at_str))
-                            if c_dt.date() < now_dt.date():
-                                overrides_pruned = True
-                                continue
+                            if now_dt.tzinfo and c_dt.tzinfo is None:
+                                c_dt = c_dt.replace(tzinfo=now_dt.tzinfo)
+                            ref_dt = c_dt
                         except Exception:
                             pass
-                    end_t = parse_time(str(end_val)[:5])
-                    start_t = parse_time(str(start_val)[:5])
-                    # Zeit-only Overrides (ohne ISO-Datum) beim Neustart nicht pauschal verwerfen,
-                    # da sie z. B. für den nächsten Tag angelegt sein können.
+                    ov_start_dt = datetime.combine(ref_dt.date(), start_t)
+                    ov_end_dt = datetime.combine(ref_dt.date(), end_t)
+                    if end_t <= start_t:
+                        ov_end_dt += timedelta(days=1)
+                    if now_dt.tzinfo:
+                        ov_start_dt = ov_start_dt.replace(tzinfo=now_dt.tzinfo)
+                        ov_end_dt = ov_end_dt.replace(tzinfo=now_dt.tzinfo)
+                    if ov_end_dt <= ref_dt:
+                        ov_start_dt += timedelta(days=1)
+                        ov_end_dt += timedelta(days=1)
+                    if now_dt >= ov_end_dt:
+                        overrides_pruned = True
+                        continue
                     active_overrides[ov_id] = ov_data
             except Exception:
                 overrides_pruned = True
@@ -556,9 +571,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 start_str = now.isoformat()
                 end_str = (now + timedelta(minutes=duration_minutes)).isoformat()
         else:
-            # Kein duration angegeben: Start- und Endzeit wie übergeben nutzen
-            start_str = str(start_val) if start_val else now.strftime("%H:%M")
-            end_str = str(end_val) if end_val else (now + timedelta(hours=1)).strftime("%H:%M")
+            # Kein duration angegeben: Zeit-only Angaben als eindeutige einmalige ISO-Zeitstempel auflösen
+            raw_start = str(start_val).strip() if start_val else ""
+            raw_end = str(end_val).strip() if end_val else ""
+            if "T" in raw_start and "T" in raw_end:
+                start_str = raw_start
+                end_str = raw_end
+            else:
+                s_time = parse_time(raw_start[:5]) if raw_start else now.time()
+                e_time = parse_time(raw_end[:5]) if raw_end else (now + timedelta(hours=1)).time()
+                if s_time and e_time:
+                    start_dt = now.replace(hour=s_time.hour, minute=s_time.minute, second=0, microsecond=0)
+                    end_dt = now.replace(hour=e_time.hour, minute=e_time.minute, second=0, microsecond=0)
+                    if e_time <= s_time:
+                        end_dt += timedelta(days=1)
+                    if end_dt <= now:
+                        start_dt += timedelta(days=1)
+                        end_dt += timedelta(days=1)
+                    start_str = start_dt.isoformat()
+                    end_str = end_dt.isoformat()
+                else:
+                    start_str = raw_start or now.isoformat()
+                    end_str = raw_end or (now + timedelta(hours=1)).isoformat()
 
         entry_ids = _resolve_entry_ids(call)
         if not entry_ids:

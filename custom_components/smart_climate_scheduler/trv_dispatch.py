@@ -1137,7 +1137,7 @@ async def async_dispatch_trv_external_temperature(
             retry_at = float(last_ts) + TRV_SAME_COMMAND_COOLDOWN_SECONDS
             return {
                 "sent": False,
-                "ok": value_differs,
+                "ok": not value_differs,
                 "error": False,
                 "throttled": True,
                 "retry_at": retry_at,
