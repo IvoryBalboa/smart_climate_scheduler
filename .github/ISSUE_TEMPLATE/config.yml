@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Home Assistant Integration Docs (EN)
+    url: https://github.com/IvoryBalboa/smart_climate_scheduler#readme
+    about: Setup guide, entities, actions, and FAQ
+  - name: Dokumentation auf Deutsch
+    url: https://github.com/IvoryBalboa/smart_climate_scheduler/blob/main/README_DE.md
+    about: Einrichtung, Entitäten, Aktionen und FAQ auf Deutsch

@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Smart Climate Scheduler
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Smart Climate Scheduler version
+      placeholder: e.g. 4.0.6
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: e.g. 2026.12.0
+    validations:
+      required: true
+  - type: input
+    id: devices
+    attributes:
+      label: Thermostat / TRV integration
+      placeholder: e.g. Zigbee2MQTT, HomematicIP Local, Matter, Tado
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Diagnostics
+      description: Relevant Home Assistant logs or diagnostics attributes (if available).
+      render: text
