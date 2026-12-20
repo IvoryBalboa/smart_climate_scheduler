@@ -588,7 +588,8 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             base_preset, base_temp = self._peek_base_schedule_state(primary_state)
             overrides = domain_data.setdefault("overrides", {})
 
-            if base_temp is not None and abs(clamped_temp - base_temp) < 0.05:
+            is_preheating_now = bool(domain_data.get("was_preheating"))
+            if not is_preheating_now and base_temp is not None and abs(clamped_temp - base_temp) < 0.05:
                 removed = overrides.pop(CLIMATE_MANUAL_OVERRIDE_ID, None) is not None
                 _LOGGER.info(
                     "Climate-Override [%s] %s: Zieltemperatur %.1f °C entspricht Basis-Preset '%s'",
@@ -675,6 +676,10 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             "preheat_target_reached",
             "was_preheating",
             "preheat_target_temp",
+            "locked_cooldown_slot_key",
+            "locked_cooldown_duration",
+            "cooldown_latched",
+            "burner_group_info",
             "_eval_cache",
         )
         saved_state = {k: domain_data.get(k) for k in state_keys if k in domain_data}

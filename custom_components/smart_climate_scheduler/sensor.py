@@ -76,6 +76,7 @@ from .helpers import (
     get_window_sensors,
     get_window_sensors_status,
     invalidate_external_temp_targets_cache,
+    is_burner_entity_active,
     is_hass_starting,
     is_in_startup_grace,
     normalize_custom_presets,
@@ -396,10 +397,9 @@ async def async_setup_entry(
         if not thermostat_heating:
             return False
 
-        # 2. Brenner-Entität muss 'on' sein (falls konfiguriert)
+        # 2. Brenner-Entität muss aktiv sein (falls konfiguriert)
         if heating_active_sensor:
-            act_state = hass.states.get(heating_active_sensor)
-            return bool(act_state and act_state.state == "on")
+            return is_burner_entity_active(hass, heating_active_sensor)
 
         # Falls kein separater Brenner-Sensor konfiguriert ist, gilt der Thermostat-Zustand
         return thermostat_heating
@@ -971,14 +971,35 @@ async def async_setup_entry(
         _, preheat, cooldown, active_slot, next_slot, _, _ = evaluate_state(hass, config_entry)
         candidates: list[datetime] = []
 
+        def _attach_tz(naive_dt: datetime) -> datetime:
+            tz = now_dt.tzinfo
+            if tz is None:
+                return naive_dt
+            localize = getattr(tz, "localize", None)
+            if callable(localize):
+                return localize(naive_dt)
+            if type(tz).__name__ == "timezone":
+                try:
+                    default_tz = dt_util.get_default_time_zone()
+                    if default_tz is not None and type(default_tz).__name__ != "timezone":
+                        def_loc = getattr(default_tz, "localize", None)
+                        return def_loc(naive_dt) if callable(def_loc) else naive_dt.replace(tzinfo=default_tz)
+                except Exception:
+                    pass
+            return naive_dt.replace(tzinfo=tz)
+
+        next_slot_dt: datetime | None = None
         # 1. Nächster regulärer Slot-Start
         if next_slot and next_slot.get("from") and next_slot.get("date"):
             p_time = parse_time(next_slot.get("from"))
             if p_time:
                 try:
-                    slot_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
-                        hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0, tzinfo=now_dt.tzinfo
+                    slot_dt = _attach_tz(
+                        datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
+                            hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0
+                        )
                     )
+                    next_slot_dt = slot_dt
                     if slot_dt > now_dt:
                         candidates.append(slot_dt)
                 except Exception:
@@ -989,12 +1010,13 @@ async def async_setup_entry(
             p_time = parse_time(active_slot.get("to"))
             if p_time:
                 try:
-                    slot_end_dt = datetime.strptime(active_slot.get("date"), "%Y-%m-%d").replace(
-                        hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0, tzinfo=now_dt.tzinfo
+                    slot_end_naive = datetime.strptime(active_slot.get("date"), "%Y-%m-%d").replace(
+                        hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0
                     )
                     from_time = parse_time(active_slot.get("from"))
                     if from_time and p_time < from_time:
-                        slot_end_dt += timedelta(days=1)
+                        slot_end_naive += timedelta(days=1)
+                    slot_end_dt = _attach_tz(slot_end_naive)
                     if slot_end_dt > now_dt:
                         candidates.append(slot_end_dt)
                 except Exception:
@@ -1005,9 +1027,13 @@ async def async_setup_entry(
             p_time = parse_time(preheat.get("start_time"))
             if p_time:
                 try:
-                    preheat_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
-                        hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0, tzinfo=now_dt.tzinfo
+                    preheat_dt = _attach_tz(
+                        datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
+                            hour=p_time.hour, minute=p_time.minute, second=0, microsecond=0
+                        )
                     )
+                    if next_slot_dt is not None and preheat_dt > next_slot_dt:
+                        preheat_dt -= timedelta(days=1)
                     if preheat_dt > now_dt:
                         candidates.append(preheat_dt)
                 except Exception:
@@ -1018,9 +1044,13 @@ async def async_setup_entry(
             c_time = parse_time(cooldown.get("start_time"))
             if c_time:
                 try:
-                    cooldown_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
-                        hour=c_time.hour, minute=c_time.minute, second=0, microsecond=0, tzinfo=now_dt.tzinfo
+                    cooldown_dt = _attach_tz(
+                        datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
+                            hour=c_time.hour, minute=c_time.minute, second=0, microsecond=0
+                        )
                     )
+                    if next_slot_dt is not None and cooldown_dt > next_slot_dt:
+                        cooldown_dt -= timedelta(days=1)
                     if cooldown_dt > now_dt and not cooldown.get("is_cooling_down"):
                         candidates.append(cooldown_dt)
                 except Exception:

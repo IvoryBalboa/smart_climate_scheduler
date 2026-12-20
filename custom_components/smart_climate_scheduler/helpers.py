@@ -872,8 +872,11 @@ def compute_room_desired_heating_state(
         else:
             local_curr = resolved_current_temp
             if local_curr is None and attrs.get("current_temperature") is not None:
-                local_curr = safe_float(attrs.get("current_temperature"), None, allow_zero_or_negative=True)
-            t_val = safe_float(attrs.get("temperature"), None, allow_zero_or_negative=True)
+                raw_local_curr = safe_float(attrs.get("current_temperature"), None, allow_zero_or_negative=True)
+                if raw_local_curr is not None:
+                    local_curr = convert_to_celsius(hass, raw_local_curr, st)
+            raw_t_val = safe_float(attrs.get("temperature"), None, allow_zero_or_negative=True)
+            t_val = convert_to_celsius(hass, raw_t_val, st) if raw_t_val is not None else None
             if mode in ("heat", "auto", "heat_cool"):
                 if local_curr is not None and t_val is not None:
                     if local_curr < t_val:
@@ -942,7 +945,11 @@ def compute_room_desired_heating_state(
         if manual_raw is None and primary_state is not None:
             manual_raw = (getattr(primary_state, "attributes", None) or {}).get("temperature")
         if manual_raw is not None:
-            base_val = safe_float(manual_raw, 20.0, allow_zero_or_negative=True)
+            parsed_manual = safe_float(manual_raw, 20.0, allow_zero_or_negative=True)
+            if domain_data.get("manual_temperature") is None and primary_state is not None and parsed_manual is not None:
+                base_val = convert_to_celsius(hass, parsed_manual, primary_state)
+            else:
+                base_val = parsed_manual
         else:
             base_val = get_preset_temperature(
                 primary_state,
@@ -2194,7 +2201,9 @@ def get_preset_temperature(
         attr_key = f"{p_clean}_temperature"
         if attr_key in attrs:
             try:
-                return round_temp_half_up(float(attrs[attr_key]))
+                raw_p_temp = float(attrs[attr_key])
+                if not math.isnan(raw_p_temp) and not math.isinf(raw_p_temp):
+                    return round_temp_half_up(convert_to_celsius(hass, raw_p_temp, climate_state))
             except (ValueError, TypeError):
                 pass
 

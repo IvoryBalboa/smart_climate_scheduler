@@ -323,7 +323,7 @@ def resolve_external_temp_number_targets(
         lock_key = matched_cl or f"number:{m_id}"
         _add_target(m_id, lock_key, matched_cl, "manual")
 
-    if entry_store is not None and targets:
+    if entry_store is not None:
         entry_store["_ext_temp_targets_cache"] = (
             now_mono,
             cache_key,

@@ -1575,7 +1575,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             start_t = parse_time(start_str)
             end_t = parse_time(end_str)
 
-            if start_t and end_t and start_t >= end_t:
+            if not start_t or not end_t or start_t >= end_t:
                 errors["base"] = "invalid_time_range"
             else:
                 slot_data: dict[str, Any] = {
@@ -1637,7 +1637,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             start_t = parse_time(start_str)
             end_t = parse_time(end_str)
 
-            if start_t and end_t and start_t >= end_t:
+            if not start_t or not end_t or start_t >= end_t:
                 errors["base"] = "invalid_time_range"
             else:
                 updated_slot: dict[str, Any] = {

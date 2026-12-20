@@ -218,13 +218,48 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         except (ValueError, TypeError):
             return None
 
+    # Frühe Absicherung via get_active_override, damit Preheat/Cooldown/Block-Flags
+    # den aktiven Override bereits vor der Thermik-Berechnung berücksichtigen.
+    fallback_ov_preset: str | None = None
+    fallback_ov_temp: float | None = None
+    if not (active_slot and active_slot.get("is_override")):
+        active_ov_id, active_ov_data = get_active_override(hass, config_entry, now_dt)
+        if active_ov_data:
+            ov_raw_preset = active_ov_data.get("preset")
+            if active_ov_data.get("temperature") is not None:
+                try:
+                    parsed_ov_t = float(active_ov_data["temperature"])
+                    if not math.isnan(parsed_ov_t) and not math.isinf(parsed_ov_t):
+                        fallback_ov_temp = round(max(MIN_TARGET_TEMP, min(MAX_TARGET_TEMP, parsed_ov_t)), 1)
+                except (ValueError, TypeError):
+                    pass
+            if ov_raw_preset and str(ov_raw_preset).strip().lower() != "none":
+                fallback_ov_preset = resolve_preset_key(
+                    ov_raw_preset, config_entry, hass=hass, domain_data=entry_data
+                )
+            elif fallback_ov_temp is not None:
+                fallback_ov_preset = "none"
+            if active_slot is None:
+                active_slot = {
+                    "is_override": True,
+                    "override_id": active_ov_id,
+                    "preset": fallback_ov_preset or "none",
+                }
+            else:
+                active_slot["is_override"] = True
+                active_slot["override_id"] = active_ov_id
+                if fallback_ov_preset is not None:
+                    active_slot["preset"] = fallback_ov_preset
+            if fallback_ov_temp is not None:
+                active_slot["temperature"] = fallback_ov_temp
+
     schedule_preset = active_slot.get("preset", "none") if active_slot else "none"
     if schedule_preset != "none":
         schedule_preset = resolve_preset_key(
             schedule_preset, config_entry, hass=hass, domain_data=entry_data
         )
 
-    active_override_temp = _extract_override_temp(active_slot)
+    active_override_temp = fallback_ov_temp if fallback_ov_temp is not None else _extract_override_temp(active_slot)
     if active_override_temp is not None:
         active_temp = active_override_temp
     else:
@@ -618,6 +653,24 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     entry_data["was_preheating"] = is_preheat_needed
     entry_data["preheat_target_temp"] = next_temp
 
+    def _parse_slot_start_dt(slot: dict | None) -> datetime | None:
+        if not slot or not slot.get("from") or not slot.get("date"):
+            return None
+        try:
+            f_time = parse_time(slot.get("from"))
+            if not f_time:
+                return None
+            dt_val = datetime.strptime(slot.get("date"), "%Y-%m-%d").replace(
+                hour=f_time.hour, minute=f_time.minute, second=f_time.second, tzinfo=now_dt.tzinfo
+            )
+            if dt_val <= now_dt:
+                dt_val += timedelta(days=1)
+            return dt_val
+        except Exception:
+            return None
+
+    next_slot_ref_dt = _parse_slot_start_dt(next_slot)
+
     preheat_start_dt = planned_preheat_start_dt
     if preheat_start_dt is None and preheat and (preheat.get("is_preheating") or preheat_duration > 0):
         p_start_str = preheat.get("start_time")
@@ -628,6 +681,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     preheat_start_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
                         hour=p_time.hour, minute=p_time.minute, second=p_time.second, tzinfo=now_dt.tzinfo
                     )
+                    if next_slot_ref_dt is not None and preheat_start_dt > next_slot_ref_dt:
+                        preheat_start_dt -= timedelta(days=1)
             except Exception:
                 pass
 
@@ -641,6 +696,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                     cooldown_start_dt = datetime.strptime(next_slot.get("date"), "%Y-%m-%d").replace(
                         hour=c_time.hour, minute=c_time.minute, second=c_time.second, tzinfo=now_dt.tzinfo
                     )
+                    if next_slot_ref_dt is not None and cooldown_start_dt > next_slot_ref_dt:
+                        cooldown_start_dt -= timedelta(days=1)
             except Exception:
                 pass
 
@@ -653,33 +710,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             if schedule_preset != "none"
             else resolve_preset_key("home", config_entry, hass=hass, domain_data=entry_data)
         )
-
-    if not is_active_override:
-        # Zusätzliche Absicherung via get_active_override
-        active_ov_id, active_ov_data = get_active_override(hass, config_entry, now_dt)
-        if active_ov_data:
-            is_active_override = True
-            ov_raw_preset = active_ov_data.get("preset")
-            if active_ov_data.get("temperature") is not None:
-                try:
-                    parsed_ov_t = float(active_ov_data["temperature"])
-                    if not math.isnan(parsed_ov_t) and not math.isinf(parsed_ov_t):
-                        active_override_temp = round(max(MIN_TARGET_TEMP, min(MAX_TARGET_TEMP, parsed_ov_t)), 1)
-                        active_temp = active_override_temp
-                except (ValueError, TypeError):
-                    pass
-            if ov_raw_preset and str(ov_raw_preset).strip().lower() != "none":
-                base_preset = resolve_preset_key(
-                    ov_raw_preset, config_entry, hass=hass, domain_data=entry_data
-                )
-            elif active_override_temp is not None:
-                base_preset = "none"
-            if active_slot:
-                active_slot["is_override"] = True
-                active_slot["override_id"] = active_ov_id
-                active_slot["preset"] = base_preset
-                if active_override_temp is not None:
-                    active_slot["temperature"] = active_override_temp
+    if fallback_ov_preset is not None:
+        base_preset = fallback_ov_preset
 
     next_is_override = bool(next_slot and next_slot.get("is_override"))
 
@@ -818,9 +850,14 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
             or bool(entry_data.get("_two_point_heating_cycle", False))
             or (
                 not is_opp_deadband_eval
-                and climate_state is not None
-                and str((getattr(climate_state, "attributes", None) or {}).get("hvac_action") or "").strip().lower()
-                == "heating"
+                and any(
+                    str((getattr(st_obj, "attributes", None) or {}).get("hvac_action") or "").strip().lower()
+                    == "heating"
+                    for st_obj in (
+                        [hass.states.get(cid) for cid in climate_entities] if (hass and climate_entities) else [climate_state]
+                    )
+                    if st_obj is not None
+                )
             )
         )
     ):

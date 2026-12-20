@@ -111,7 +111,10 @@ def evaluate_zones(
 
     if hass and persons_fingerprint and home_lat is not None and home_lon is not None:
         for p_id, lat, lon in persons_fingerprint:
-            dist_m = distance(home_lat, home_lon, lat, lon)
+            try:
+                dist_m = distance(float(home_lat), float(home_lon), float(lat), float(lon))
+            except (TypeError, ValueError):
+                continue
             if dist_m is not None and p_id:
                 person_distances[p_id] = round(dist_m / 1000.0, 3)
 

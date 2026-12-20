@@ -297,7 +297,6 @@ def _can_skip_ext_temp_sync_task(
         now_mono=now_mono,
         advance_ema=False,
     )
-    raw_round = round_temp_half_up(float(temp_info["effective_temp"]))
 
     for target in targets:
         nid = target["number_entity"]

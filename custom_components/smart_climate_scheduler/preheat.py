@@ -33,20 +33,34 @@ def calculate_preheat(
     slot_date_str = next_slot.get("date") if next_slot else None
     if slot_date_str:
         try:
-            next_slot_start = datetime.strptime(slot_date_str, "%Y-%m-%d").replace(
+            naive_start = datetime.strptime(slot_date_str, "%Y-%m-%d").replace(
                 hour=next_from_time.hour,
                 minute=next_from_time.minute,
                 second=next_from_time.second,
-                tzinfo=now_dt.tzinfo,
             )
         except Exception:
-            next_slot_start = datetime.combine(
-                now_dt.date(), next_from_time, tzinfo=now_dt.tzinfo
-            )
+            naive_start = datetime.combine(now_dt.date(), next_from_time)
     else:
-        next_slot_start = datetime.combine(
-            now_dt.date(), next_from_time, tzinfo=now_dt.tzinfo
-        )
+        naive_start = datetime.combine(now_dt.date(), next_from_time)
+
+    tz = now_dt.tzinfo
+    if tz is not None:
+        localize = getattr(tz, "localize", None)
+        if callable(localize):
+            next_slot_start = localize(naive_start)
+        else:
+            next_slot_start = naive_start.replace(tzinfo=tz)
+            if type(tz).__name__ == "timezone":
+                try:
+                    from homeassistant.util import dt as dt_util
+                    default_tz = dt_util.get_default_time_zone()
+                    if default_tz is not None and type(default_tz).__name__ != "timezone":
+                        def_loc = getattr(default_tz, "localize", None)
+                        next_slot_start = def_loc(naive_start) if callable(def_loc) else naive_start.replace(tzinfo=default_tz)
+                except Exception:
+                    pass
+    else:
+        next_slot_start = naive_start
 
     if next_slot_start <= now_dt:
         next_slot_start += timedelta(days=1)

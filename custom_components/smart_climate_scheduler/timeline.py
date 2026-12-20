@@ -95,8 +95,8 @@ def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | Non
                         active_ov_id = ov_id
                         active_ov_data = ov_data
                         break
-                    elif now_time >= ov_end and ov_start <= ov_end:
-                        expired_ids.append(ov_id)
+                    # Zeit-only Overrides (HH:MM ohne Datum) nicht sofort löschen,
+                    # da sie z. B. erst nach dem Endzeitpunkt für den nächsten Tag angelegt sein können.
         except Exception as e:
             _LOGGER.error("Fehler beim Verarbeiten des Overrides %s: %s", ov_id, e)
 
@@ -191,6 +191,12 @@ def get_day_slots_with_fallbacks(
             start_min = from_t.hour * 60 + from_t.minute
             end_min = to_t.hour * 60 + to_t.minute
             if end_min <= start_min:
+                if to_t.hour != 0 or to_t.minute != 0:
+                    _LOGGER.warning(
+                        "Zeitplan-Slot %s–%s endet vor/auf Startzeit und wird auf 24:00 begrenzt.",
+                        slot.get("from"),
+                        slot.get("to"),
+                    )
                 end_min = 1440
             duration = end_min - start_min
             if duration > 0:
@@ -433,17 +439,19 @@ def get_current_and_next_slot(hass, config_entry, now_dt: datetime) -> tuple[dic
                     new_timeline.append(ov)
                     inserted = True
                 if overlap_end < i_end:
-                    new_timeline.append({**item, "start": overlap_end, "from_str": overlap_end.strftime("%H:%M")})
+                    new_timeline.append(
+                        {
+                            **item,
+                            "start": overlap_end,
+                            "from_str": overlap_end.strftime("%H:%M"),
+                            "date": overlap_end.strftime("%Y-%m-%d"),
+                        }
+                    )
             else:
                 new_timeline.append(item)
         if not inserted:
             new_timeline.append(ov)
         timeline = new_timeline
-
-    existing_override_ids = {item.get("override_id") for item in timeline if item.get("is_override")}
-    for ov in override_intervals:
-        if ov.get("override_id") not in existing_override_ids:
-            timeline.append(ov)
 
     timeline.sort(key=lambda x: x["start"])
 
@@ -474,7 +482,19 @@ def get_current_and_next_slot(hass, config_entry, now_dt: datetime) -> tuple[dic
             break
 
     if active_idx == -1 and timeline:
-        active_idx = 0
+        # Nicht blind auf ein abgelaufenes Override in timeline[0] zurückfallen:
+        # ersten noch nicht abgelaufenen (oder regulären) Slot bevorzugen.
+        for idx, item in enumerate(timeline):
+            if item["end"] > now_dt and not item.get("is_override"):
+                active_idx = idx
+                break
+        if active_idx == -1:
+            for idx, item in enumerate(timeline):
+                if item["end"] > now_dt:
+                    active_idx = idx
+                    break
+        if active_idx == -1:
+            active_idx = 0
 
     def _build_slot_payload(item: dict) -> dict:
         payload = {

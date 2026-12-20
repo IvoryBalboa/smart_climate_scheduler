@@ -45,7 +45,7 @@ def normalize_matrix(raw_matrix: dict | None) -> dict[str, float]:
     for key, val in raw_matrix.items():
         k_str = str(key)
         try:
-            if isinstance(val, (int, float)):
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
                 f_val = float(val)
                 if not math.isnan(f_val) and not math.isinf(f_val) and f_val > 0:
                     normalized[k_str] = round(f_val, 3)
@@ -146,7 +146,7 @@ def get_effective_rate(
     numeric_buckets: dict[int, float] = {}
     for k, v in matrix.items():
         try:
-            if isinstance(v, (int, float)) and v > 0 and not math.isnan(v):
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and not math.isnan(v):
                 numeric_buckets[int(round(float(k)))] = float(v)
         except (ValueError, TypeError):
             continue

@@ -126,6 +126,7 @@ const I18N = {
     windowOpeningCountdown: "Fenster erkannt – Pause in {sec}s",
     windowClosingCountdown: "Fenster zu – Wiederherstellung in {sec}s",
     windowPauseNotice: "Heizung pausiert",
+    invalidTimeRange: "Startzeit muss vor der Endzeit liegen.",
   },
   en: {
     daysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
@@ -240,6 +241,7 @@ const I18N = {
     windowOpeningCountdown: "Window detected – pausing in {sec}s",
     windowClosingCountdown: "Window closed – restoring in {sec}s",
     windowPauseNotice: "Heating paused",
+    invalidTimeRange: "Start time must be before end time.",
   },
   fr: {
     daysShort: ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"],
@@ -354,6 +356,7 @@ const I18N = {
     windowOpeningCountdown: "Fenêtre détectée – pause dans {sec}s",
     windowClosingCountdown: "Fenêtre fermée – reprise dans {sec}s",
     windowPauseNotice: "Chauffage en pause",
+    invalidTimeRange: "L'heure de début doit être antérieure à l'heure de fin.",
   },
   es: {
     daysShort: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
@@ -468,6 +471,7 @@ const I18N = {
     windowOpeningCountdown: "Ventana detectada – pausa en {sec}s",
     windowClosingCountdown: "Ventana cerrada – reanuda en {sec}s",
     windowPauseNotice: "Calefacción en pausa",
+    invalidTimeRange: "La hora de inicio debe ser anterior a la hora de fin.",
   },
   it: {
     daysShort: ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"],
@@ -582,6 +586,7 @@ const I18N = {
     windowOpeningCountdown: "Finestra rilevata – pausa tra {sec}s",
     windowClosingCountdown: "Finestra chiusa – ripristino tra {sec}s",
     windowPauseNotice: "Riscaldamento in pausa",
+    invalidTimeRange: "L'ora di inizio deve precedere l'ora di fine.",
   },
   nl: {
     daysShort: ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"],
@@ -696,6 +701,7 @@ const I18N = {
     windowOpeningCountdown: "Raam gedetecteerd – pauze over {sec}s",
     windowClosingCountdown: "Raam dicht – herstel over {sec}s",
     windowPauseNotice: "Verwarming gepauzeerd",
+    invalidTimeRange: "Starttijd moet voor de eindtijd liggen.",
   },
   pl: {
     daysShort: ["Pn", "Wt", "Śr", "Cz", "Pt", "Sb", "Nd"],
@@ -810,6 +816,7 @@ const I18N = {
     windowOpeningCountdown: "Wykryto okno – pauza za {sec}s",
     windowClosingCountdown: "Okno zamknięte – wznowienie za {sec}s",
     windowPauseNotice: "Ogrzewanie wstrzymane",
+    invalidTimeRange: "Czas rozpoczęcia musi być wcześniejszy niż zakończenia.",
   },
 };
 
@@ -1206,8 +1213,33 @@ class SmartClimateSchedulerCard extends HTMLElement {
     this._lastStateSig = null;
     this._fetchPending = false;
     this._anomalyDetailsOpen = false;
+    this._pendingTimers = new Set();
     this._boundPointerMove = (ev) => this._onPointerMove(ev);
     this._boundPointerUp = (ev) => this._onPointerUp(ev);
+  }
+
+  _scheduleTimeout(fn, ms) {
+    const id = setTimeout(() => {
+      this._pendingTimers.delete(id);
+      if (this.isConnected) fn();
+    }, ms);
+    this._pendingTimers.add(id);
+    return id;
+  }
+
+  disconnectedCallback() {
+    if (this._toastTimer) {
+      clearTimeout(this._toastTimer);
+      this._toastTimer = null;
+    }
+    for (const id of this._pendingTimers) {
+      clearTimeout(id);
+    }
+    this._pendingTimers.clear();
+    window.removeEventListener("pointermove", this._boundPointerMove);
+    window.removeEventListener("pointerup", this._boundPointerUp);
+    window.removeEventListener("pointercancel", this._boundPointerUp);
+    this._dragState = null;
   }
 
   static getConfigElement() {
@@ -1548,7 +1580,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
       this._error = err?.message || "Set climate mode failed";
     }
     this._render();
-    setTimeout(() => this._fetchSchedule(false), 250);
+    this._scheduleTimeout(() => this._fetchSchedule(false), 250);
   }
 
   async _handleSwitchProfile(profileName) {
@@ -1606,7 +1638,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
         duration: { minutes: Number(this._overrideDurationMin) || 60 },
       });
       this._activePanel = null;
-      setTimeout(() => this._fetchSchedule(false), 200);
+      this._scheduleTimeout(() => this._fetchSchedule(false), 200);
     } catch (err) {
       this._error = err?.message || "Override failed";
       this._render();
@@ -1619,7 +1651,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
       const data = { entry_id: this._data.entry_id };
       if (overrideId) data.override_id = overrideId;
       await this._hass.callService(DOMAIN, "remove_override", data);
-      setTimeout(() => this._fetchSchedule(false), 200);
+      this._scheduleTimeout(() => this._fetchSchedule(false), 200);
     } catch (err) {
       this._error = err?.message || "Remove override failed";
       this._render();
@@ -1723,13 +1755,15 @@ class SmartClimateSchedulerCard extends HTMLElement {
       preheat: true,
       cooldown: true,
     };
+    const targetDay = this._selectedDay;
     slots.push(newSlot);
     slots.sort((a, b) => String(a.from).localeCompare(String(b.from)));
-    await this._saveDaySlots(this._selectedDay, slots);
+    await this._saveDaySlots(targetDay, slots);
+    if (this._selectedDay !== targetDay) return;
     const newIdx = this._getDaySlots().findIndex(
       (s) => s.from === newSlot.from && s.to === newSlot.to && s.preset === newSlot.preset
     );
-    this._selectSlot(newIdx >= 0 ? newIdx : 0);
+    this._selectSlot(newIdx >= 0 ? newIdx : null);
   }
 
   _onTrackClick(ev) {
@@ -1881,12 +1915,14 @@ class SmartClimateSchedulerCard extends HTMLElement {
       slots[ds.idx].from = formatMinutes(ds.curStart, true);
       slots[ds.idx].to = formatMinutes(ds.curEnd, true);
       const updated = slots[ds.idx];
+      const targetDay = this._selectedDay;
       slots.sort((a, b) => String(a.from).localeCompare(String(b.from)));
-      await this._saveDaySlots(this._selectedDay, slots);
+      await this._saveDaySlots(targetDay, slots);
+      if (this._selectedDay !== targetDay) return;
       const newIdx = this._getDaySlots().findIndex(
         (s) => s.from === updated.from && s.to === updated.to && s.preset === updated.preset
       );
-      this._selectSlot(newIdx >= 0 ? newIdx : 0);
+      this._selectSlot(newIdx >= 0 ? newIdx : null);
     } else {
       this._render();
     }
@@ -1897,7 +1933,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
     const fromMin = parseMinutes(this._draftSlot.from);
     const toMin = this._draftSlot.to === "23:59" || this._draftSlot.to === "24:00" ? 1440 : parseMinutes(this._draftSlot.to);
     if (fromMin >= toMin) {
-      this._error = "Startzeit muss vor der Endzeit liegen.";
+      this._error = this._t().invalidTimeRange;
       this._render();
       return;
     }
@@ -1987,11 +2023,11 @@ class SmartClimateSchedulerCard extends HTMLElement {
     if (live.windowOpen) {
       const pausePart = live.windowPauseEnabled ? ` · ${t.windowPauseNotice}` : "";
       const closeCountdown =
-        live.windowPendingAction === "close" && live.windowPendingSeconds !== null
+        live.windowPendingAction === "resume" && live.windowPendingSeconds !== null
           ? ` · ${t.windowClosingCountdown.replace("{sec}", String(live.windowPendingSeconds))}`
           : "";
       windowBannerHtml = `<div class="window-banner active">🪟 ${escapeHtml(`${t.windowOpenBanner}${pausePart}${closeCountdown}`)}</div>`;
-    } else if (live.windowPendingAction === "open" && live.windowPendingSeconds !== null) {
+    } else if (live.windowPendingAction === "pause" && live.windowPendingSeconds !== null) {
       windowBannerHtml = `<div class="window-banner pending">🪟 ${escapeHtml(t.windowOpeningCountdown.replace("{sec}", String(live.windowPendingSeconds)))}</div>`;
     }
 
@@ -2588,7 +2624,12 @@ class SmartClimateSchedulerCard extends HTMLElement {
       });
     });
     root.querySelector("#ov-custom-min")?.addEventListener("input", (ev) => {
-      this._overrideDurationMin = parseInt(ev.target.value, 10) || 60;
+      const raw = String(ev.target.value || "").trim();
+      if (!raw) return;
+      const parsed = parseInt(raw, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        this._overrideDurationMin = parsed;
+      }
     });
     root.querySelector("#ov-submit")?.addEventListener("click", () => this._handleStartOverride());
 
@@ -3761,6 +3802,27 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     this._bulkOverridePreset = "eco";
     this._bulkOverrideDuration = 60;
     this._bulkPending = false;
+    this._pendingTimers = new Set();
+  }
+
+  _scheduleTimeout(fn, ms) {
+    const id = setTimeout(() => {
+      this._pendingTimers.delete(id);
+      if (this.isConnected) fn();
+    }, ms);
+    this._pendingTimers.add(id);
+    return id;
+  }
+
+  disconnectedCallback() {
+    if (this._refreshTimer) {
+      clearTimeout(this._refreshTimer);
+      this._refreshTimer = null;
+    }
+    for (const id of this._pendingTimers) {
+      clearTimeout(id);
+    }
+    this._pendingTimers.clear();
   }
 
   static getConfigElement() {
@@ -4164,7 +4226,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       this._error = err?.message || "Set climate mode failed";
     }
     this._render();
-    setTimeout(() => this._fetchAllRooms(false), 250);
+    this._scheduleTimeout(() => this._fetchAllRooms(false), 250);
   }
 
   async _bulkSetClimateMode(hvacMode) {
@@ -4187,7 +4249,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         const updatedMap = new Map(res.rooms.filter(Boolean).map((r) => [r.entry_id, r]));
         this._roomsData = this._roomsData.map((r) => updatedMap.get(r.entry_id) || r);
       }
-      setTimeout(() => this._fetchAllRooms(false), 250);
+      this._scheduleTimeout(() => this._fetchAllRooms(false), 250);
     } catch (err) {
       this._error = err?.message || "Bulk action failed";
     } finally {
@@ -4221,7 +4283,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         )
       );
       this._bulkOverrideOpen = false;
-      setTimeout(() => this._fetchAllRooms(false), 300);
+      this._scheduleTimeout(() => this._fetchAllRooms(false), 300);
     } catch (err) {
       this._error = err?.message || "Bulk override failed";
     } finally {
@@ -4244,7 +4306,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           this._hass.callService(DOMAIN, "remove_override", { entry_id: room.entry_id })
         )
       );
-      setTimeout(() => this._fetchAllRooms(false), 300);
+      this._scheduleTimeout(() => this._fetchAllRooms(false), 300);
     } catch (err) {
       this._error = err?.message || "Stop overrides failed";
     } finally {
@@ -4343,7 +4405,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         preset,
         duration: { minutes },
       });
-      setTimeout(() => this._fetchAllRooms(false), 250);
+      this._scheduleTimeout(() => this._fetchAllRooms(false), 250);
     } catch (err) {
       this._error = err?.message || "Override failed";
       this._render();
@@ -4356,7 +4418,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
       const data = { entry_id: entryId };
       if (overrideId) data.override_id = overrideId;
       await this._hass.callService(DOMAIN, "remove_override", data);
-      setTimeout(() => this._fetchAllRooms(false), 250);
+      this._scheduleTimeout(() => this._fetchAllRooms(false), 250);
     } catch (err) {
       this._error = err?.message || "Remove override failed";
       this._render();
@@ -4519,7 +4581,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
         if (d.room_temp_sensor) drawerMetaParts.push(`${t.roomSensorLabel}: ${d.room_temp_sensor}`);
         else if (totalTrvs > 1) drawerMetaParts.push(t.thermostatsMeanLabel);
         if (live.windowPendingAction && live.windowPendingSeconds !== null) {
-          const msgKey = live.windowPendingAction === "open" ? t.windowOpeningCountdown : t.windowClosingCountdown;
+          const msgKey = live.windowPendingAction === "pause" ? t.windowOpeningCountdown : t.windowClosingCountdown;
           drawerMetaParts.push(msgKey.replace("{sec}", String(live.windowPendingSeconds)));
         }
 
@@ -4564,7 +4626,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
                         ? `<div class="ov-trv-list tabular">${live.thermostats
                             .map(
                               (trv) =>
-                                `${trv.entity_id} (${trv.available ? `${trv.state}${trv.target_temperature !== null && trv.target_temperature !== undefined ? ` ${formatTemp(trv.target_temperature, this._hass, { showUnit: false })}` : ""}` : t.offline})`
+                                escapeHtml(
+                                  `${trv.entity_id} (${trv.available ? `${trv.state}${trv.target_temperature !== null && trv.target_temperature !== undefined ? ` ${formatTemp(trv.target_temperature, this._hass, { showUnit: false })}` : ""}` : t.offline})`
+                                )
                             )
                             .join(" · ")}</div>`
                         : ""
@@ -4664,10 +4728,11 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
               ? `<div class="ov-bulk-popover">
                   <select id="ov-bulk-ov-preset" class="ctrl-select">
                     ${bulkPresets
-                      .map(
-                        (p) =>
-                          `<option value="${escapeHtml(p)}" ${p === selBulkPreset ? "selected" : ""}>${escapeHtml(this._getPresetLabel(this._roomsData[0], p))}</option>`
-                      )
+                      .map((p) => {
+                        const roomWithPreset =
+                          this._roomsData.find((rm) => rm?.preset_labels?.[p]) || this._roomsData[0];
+                        return `<option value="${escapeHtml(p)}" ${p === selBulkPreset ? "selected" : ""}>${escapeHtml(this._getPresetLabel(roomWithPreset, p))}</option>`;
+                      })
                       .join("")}
                   </select>
                   <div class="chip-row">

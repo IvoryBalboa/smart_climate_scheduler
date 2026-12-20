@@ -264,7 +264,8 @@ def deserialize_burner_cycle_stats(
         restored = _empty_day_tracker(today_str)
         restored["burner_sensor"] = str(raw.get("burner_sensor") or "").strip().lower() or None
         restored["last_off_at"] = last_off_dt
-        restored["last_cycle"] = raw_last_cycle
+        sanitized_prev = serialize_burner_cycle_stats(raw, burner_sensor=raw.get("burner_sensor"))
+        restored["last_cycle"] = sanitized_prev.get("last_cycle") if sanitized_prev else None
         restored["active_cycle"] = active_cycle
         return restored
 

@@ -169,13 +169,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             pass
                     end_t = parse_time(str(end_val)[:5])
                     start_t = parse_time(str(start_val)[:5])
-                    if end_t and start_t:
-                        if start_t <= end_t and now_dt.time() >= end_t:
-                            overrides_pruned = True
-                            continue
-                        active_overrides[ov_id] = ov_data
-                    else:
-                        active_overrides[ov_id] = ov_data
+                    # Zeit-only Overrides (ohne ISO-Datum) beim Neustart nicht pauschal verwerfen,
+                    # da sie z. B. für den nächsten Tag angelegt sein können.
+                    active_overrides[ov_id] = ov_data
             except Exception:
                 overrides_pruned = True
 
@@ -480,6 +476,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if resolved:
             return list(resolved)
 
+        # Wenn explizite Ziele angegeben wurden, aber keines passt: nicht blind auf den einzigen Raum zurückfallen.
+        if raw_entries or raw_device_ids or data.get("area_id") or raw_entity_ids:
+            return []
+
         room_entry_ids = [
             eid for eid, store in hass.data[DOMAIN].items()
             if isinstance(store, dict) and not str(eid).startswith("_")
@@ -511,6 +511,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     + duration_val.get("seconds", 0)
                 )
                 duration_minutes = total_sec / 60.0
+            elif isinstance(duration_val, str) and ":" in duration_val.strip():
+                parts = duration_val.strip().split(":")
+                try:
+                    if len(parts) == 3:
+                        h, m, s = (float(p) for p in parts)
+                        duration_minutes = (h * 3600 + m * 60 + s) / 60.0
+                    elif len(parts) == 2:
+                        h, m = (float(p) for p in parts)
+                        duration_minutes = h * 60 + m
+                except (ValueError, TypeError):
+                    pass
             else:
                 try:
                     duration_minutes = float(duration_val)
@@ -948,10 +959,9 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Zwischenschritt beim Speichern im OptionsFlow (entry.data-Sync vor async_create_entry):
         # Kein verfrühter Reload nötig, da direkt anschließend das finale Options-Update lädt.
         return
-    if domain_data and (
-        domain_data.pop("_updating_from_switch", False)
-        or domain_data.pop("_updating_from_card", False)
-    ):
+    from_switch = bool(domain_data.pop("_updating_from_switch", False)) if domain_data is not None else False
+    from_card = bool(domain_data.pop("_updating_from_card", False)) if domain_data is not None else False
+    if domain_data is not None and (from_switch or from_card):
         # Optionen wurden durch Options-Switch, Profil-Select oder Timeline-Karte geändert:
         # Kein Plattform-Reload nötig; falls der Aufrufer bereits aktualisiert hat, doppelten Durchlauf sparen.
         if domain_data.pop("_skip_next_update_listener_sync", False):

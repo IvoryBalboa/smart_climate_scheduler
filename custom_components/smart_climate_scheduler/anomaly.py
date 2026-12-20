@@ -224,9 +224,8 @@ def evaluate_and_update_anomaly(
             )
             effective_stale = max(unchanged_minutes, stale_updated_minutes)
             if not in_grace and (
-                stale_updated_minutes >= ANOMALY_FROZEN_DEMAND_MINUTES
-                or (has_temp_demand and unchanged_minutes >= ANOMALY_FROZEN_DEMAND_MINUTES)
-                or unchanged_minutes >= ANOMALY_FROZEN_IDLE_MINUTES
+                (has_temp_demand and effective_stale >= ANOMALY_FROZEN_DEMAND_MINUTES)
+                or effective_stale >= ANOMALY_FROZEN_IDLE_MINUTES
             ):
                 if tracker.get("frozen_since") is None:
                     tracker["frozen_since"] = now

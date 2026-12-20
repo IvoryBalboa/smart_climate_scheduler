@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
@@ -184,6 +185,8 @@ class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
     @property
     def native_value(self) -> float:
         """Gibt solange der Brenner 'on' ist die geglättete Schritt-Aufheizrate zurück, sonst 0.0."""
+        if not self.hass:
+            return 0.0
         domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
         session = domain_data.get("active_session")
 
@@ -204,7 +207,7 @@ class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt ausschließlich active_session, averages und average zurück."""
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
+        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if self.hass else {}
         session = domain_data.get("active_session")
 
         session_dict = None
@@ -212,9 +215,9 @@ class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
             start_t = session.get("start_time")
             last_st = session.get("last_step_time")
             session_dict = {
-                "start_time": start_t.isoformat() if start_t else None,
+                "start_time": start_t.isoformat() if isinstance(start_t, datetime) else (str(start_t) if start_t else None),
                 "start_temp": session.get("start_temp"),
-                "last_step_time": last_st.isoformat() if last_st else None,
+                "last_step_time": last_st.isoformat() if isinstance(last_st, datetime) else (str(last_st) if last_st else None),
                 "last_step_temp": session.get("last_step_temp"),
                 "outside_start": session.get("outside_start"),
                 "live_rate": session.get("live_rate"),
@@ -295,6 +298,8 @@ class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
     @property
     def native_value(self) -> float:
         """Gibt während einer aktiven Abkühlphase die geglättete Schritt-Abkühlrate zurück, sonst 0.0."""
+        if not self.hass:
+            return 0.0
         domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
         session = domain_data.get("active_cooling_session")
 
@@ -315,7 +320,7 @@ class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt active_session, averages und average für die Abkühlrate zurück."""
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
+        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if self.hass else {}
         session = domain_data.get("active_cooling_session")
 
         session_dict = None
@@ -323,9 +328,9 @@ class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
             start_t = session.get("start_time")
             last_st = session.get("last_step_time")
             session_dict = {
-                "start_time": start_t.isoformat() if start_t else None,
+                "start_time": start_t.isoformat() if isinstance(start_t, datetime) else (str(start_t) if start_t else None),
                 "start_temp": session.get("start_temp"),
-                "last_step_time": last_st.isoformat() if last_st else None,
+                "last_step_time": last_st.isoformat() if isinstance(last_st, datetime) else (str(last_st) if last_st else None),
                 "last_step_temp": session.get("last_step_temp"),
                 "outside_start": session.get("outside_start"),
                 "live_rate": session.get("live_rate"),
