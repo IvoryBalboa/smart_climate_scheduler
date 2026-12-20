@@ -41,7 +41,7 @@ from .helpers import (
 from .burner_cycles import clear_burner_cycle_trackers
 from .evaluation import invalidate_eval_cache
 from .frontend_api import async_register_frontend_and_ws
-from .timeline import clear_day_slots_cache
+from .timeline import clear_day_slots_cache, resolve_override_interval
 from .trv_dispatch import clear_trv_ext_temp_timer, clear_trv_retry_timer, reset_trv_dispatch_state
 from .zones import clear_shared_zone_cache
 
@@ -140,53 +140,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if isinstance(raw_overrides, dict):
         for ov_id, ov_data in raw_overrides.items():
-            if not isinstance(ov_data, dict):
-                overrides_pruned = True
-                continue
-            start_val = ov_data.get("start")
-            end_val = ov_data.get("end")
-            if not start_val or not end_val:
-                overrides_pruned = True
-                continue
             try:
-                if "T" in str(end_val):
-                    end_dt = datetime.fromisoformat(str(end_val))
-                    if now_dt.tzinfo and end_dt.tzinfo is None:
-                        end_dt = end_dt.replace(tzinfo=now_dt.tzinfo)
-                    if end_dt > now_dt:
-                        active_overrides[ov_id] = ov_data
-                    else:
-                        overrides_pruned = True
-                else:
-                    end_t = parse_time(str(end_val)[:5])
-                    start_t = parse_time(str(start_val)[:5])
-                    if not start_t or not end_t:
-                        overrides_pruned = True
-                        continue
-                    ref_dt = now_dt
-                    created_at_str = ov_data.get("created_at")
-                    if created_at_str and "T" in str(created_at_str):
-                        try:
-                            c_dt = datetime.fromisoformat(str(created_at_str))
-                            if now_dt.tzinfo and c_dt.tzinfo is None:
-                                c_dt = c_dt.replace(tzinfo=now_dt.tzinfo)
-                            ref_dt = c_dt
-                        except Exception:
-                            pass
-                    ov_start_dt = datetime.combine(ref_dt.date(), start_t)
-                    ov_end_dt = datetime.combine(ref_dt.date(), end_t)
-                    if end_t <= start_t:
-                        ov_end_dt += timedelta(days=1)
-                    if now_dt.tzinfo:
-                        ov_start_dt = ov_start_dt.replace(tzinfo=now_dt.tzinfo)
-                        ov_end_dt = ov_end_dt.replace(tzinfo=now_dt.tzinfo)
-                    if ov_end_dt <= ref_dt:
-                        ov_start_dt += timedelta(days=1)
-                        ov_end_dt += timedelta(days=1)
-                    if now_dt >= ov_end_dt:
-                        overrides_pruned = True
-                        continue
+                interval = resolve_override_interval(ov_data, now_dt)
+                if interval is None:
+                    overrides_pruned = True
+                    continue
+                _, end_dt = interval
+                if end_dt > now_dt:
                     active_overrides[ov_id] = ov_data
+                else:
+                    overrides_pruned = True
             except Exception:
                 overrides_pruned = True
 

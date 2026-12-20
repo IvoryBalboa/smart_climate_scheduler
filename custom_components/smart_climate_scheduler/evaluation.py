@@ -46,7 +46,7 @@ from .const import (
     MIN_TARGET_TEMP,
 )
 from .zones import evaluate_zones
-from .timeline import format_slot, get_active_override, get_current_and_next_slot
+from .timeline import format_slot, get_active_override, get_current_and_next_slot, resolve_override_interval
 from .actions import calculate_next_action
 from .preheat import calculate_preheat
 from .cooldown import calculate_cooldown
@@ -239,32 +239,17 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                 )
             elif fallback_ov_temp is not None:
                 fallback_ov_preset = "none"
-            ov_start_val = active_ov_data.get("start")
-            ov_end_val = active_ov_data.get("end")
             ov_from_str = None
             ov_to_str = None
             ov_date_str = None
             ov_start_dt_val = None
             ov_end_dt_val = None
-            if ov_start_val and ov_end_val:
-                try:
-                    if "T" in str(ov_start_val) and "T" in str(ov_end_val):
-                        ov_start_dt_val = datetime.fromisoformat(str(ov_start_val))
-                        ov_end_dt_val = datetime.fromisoformat(str(ov_end_val))
-                        if now_dt.tzinfo:
-                            if ov_start_dt_val.tzinfo is None:
-                                ov_start_dt_val = ov_start_dt_val.replace(tzinfo=now_dt.tzinfo)
-                            if ov_end_dt_val.tzinfo is None:
-                                ov_end_dt_val = ov_end_dt_val.replace(tzinfo=now_dt.tzinfo)
-                        ov_from_str = ov_start_dt_val.strftime("%H:%M")
-                        ov_to_str = ov_end_dt_val.strftime("%H:%M")
-                        ov_date_str = ov_start_dt_val.strftime("%Y-%m-%d")
-                    else:
-                        ov_from_str = str(ov_start_val)[:5]
-                        ov_to_str = str(ov_end_val)[:5]
-                        ov_date_str = now_dt.strftime("%Y-%m-%d")
-                except Exception:
-                    pass
+            interval = resolve_override_interval(active_ov_data, now_dt)
+            if interval is not None:
+                ov_start_dt_val, ov_end_dt_val = interval
+                ov_from_str = ov_start_dt_val.strftime("%H:%M")
+                ov_to_str = ov_end_dt_val.strftime("%H:%M")
+                ov_date_str = ov_start_dt_val.strftime("%Y-%m-%d")
             if active_slot is None:
                 active_slot = {
                     "is_override": True,

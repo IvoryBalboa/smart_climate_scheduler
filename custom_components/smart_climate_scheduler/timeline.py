@@ -45,6 +45,92 @@ def format_slot(slot: dict | None, slot_date: str | None = None) -> dict | None:
     return formatted
 
 
+def _attach_tz_if_naive(dt_obj: datetime, tz) -> datetime:
+    """Attach tzinfo to a naive datetime safely (using localize() when available for DST)."""
+    if tz is None or dt_obj.tzinfo is not None:
+        return dt_obj
+    localize = getattr(tz, "localize", None)
+    if callable(localize):
+        return localize(dt_obj)
+    return dt_obj.replace(tzinfo=tz)
+
+
+def resolve_override_interval(ov_data: Mapping, now_dt: datetime) -> tuple[datetime, datetime] | None:
+    """Resolve an override dict (ISO or legacy HH:MM) to a concrete one-shot (start_dt, end_dt) interval."""
+    if not isinstance(ov_data, Mapping):
+        return None
+    start_val = ov_data.get("start")
+    end_val = ov_data.get("end")
+    if not start_val or not end_val:
+        return None
+
+    start_str = str(start_val).strip()
+    end_str = str(end_val).strip()
+    if not start_str or not end_str:
+        return None
+
+    tz = now_dt.tzinfo
+    if "T" in start_str or "T" in end_str:
+        if "T" not in start_str or "T" not in end_str:
+            return None
+        try:
+            ov_start = datetime.fromisoformat(start_str)
+            ov_end = datetime.fromisoformat(end_str)
+        except ValueError:
+            return None
+        ov_start = _attach_tz_if_naive(ov_start, tz)
+        ov_end = _attach_tz_if_naive(ov_end, tz)
+        if ov_end <= ov_start:
+            return None
+        return ov_start, ov_end
+
+    start_t = parse_time(start_str[:5])
+    end_t = parse_time(end_str[:5])
+    if not start_t or not end_t:
+        return None
+
+    created_at_str = ov_data.get("created_at")
+    has_created_at = False
+    ref_dt = now_dt
+    if created_at_str and "T" in str(created_at_str):
+        try:
+            c_dt = datetime.fromisoformat(str(created_at_str).strip())
+            ref_dt = _attach_tz_if_naive(c_dt, tz)
+            has_created_at = True
+        except ValueError:
+            pass
+
+    if has_created_at:
+        base_date = ref_dt.date()
+        ov_start_dt = _attach_tz_if_naive(datetime.combine(base_date, start_t), tz)
+        ov_end_dt = _attach_tz_if_naive(
+            datetime.combine(base_date + (timedelta(days=1) if end_t <= start_t else timedelta(0)), end_t),
+            tz,
+        )
+        if ov_end_dt <= ref_dt:
+            ov_start_dt = _attach_tz_if_naive(datetime.combine(base_date + timedelta(days=1), start_t), tz)
+            ov_end_dt = _attach_tz_if_naive(
+                datetime.combine(
+                    base_date + timedelta(days=2 if end_t <= start_t else 1),
+                    end_t,
+                ),
+                tz,
+            )
+    elif end_t <= start_t and now_dt.time() < end_t:
+        ov_start_dt = _attach_tz_if_naive(datetime.combine(now_dt.date() - timedelta(days=1), start_t), tz)
+        ov_end_dt = _attach_tz_if_naive(datetime.combine(now_dt.date(), end_t), tz)
+    else:
+        ov_start_dt = _attach_tz_if_naive(datetime.combine(now_dt.date(), start_t), tz)
+        ov_end_dt = _attach_tz_if_naive(
+            datetime.combine(now_dt.date() + (timedelta(days=1) if end_t <= start_t else timedelta(0)), end_t),
+            tz,
+        )
+
+    if ov_end_dt <= ov_start_dt:
+        return None
+    return ov_start_dt, ov_end_dt
+
+
 def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | None, dict | None]:
     """Prüft, ob aktuell ein Override aktiv ist, und bereinigt abgelaufene einmalige Overrides automatisch."""
     if not hass:
@@ -59,60 +145,17 @@ def get_active_override(hass, config_entry, now_dt: datetime) -> tuple[str | Non
 
     for ov_id, ov_data in list(overrides.items()):
         try:
-            start_val = ov_data.get("start")
-            end_val = ov_data.get("end")
-            if not start_val or not end_val:
+            interval = resolve_override_interval(ov_data, now_dt)
+            if interval is None:
+                expired_ids.append(ov_id)
                 continue
-
-            if "T" in str(start_val):
-                ov_start = datetime.fromisoformat(start_val)
-                ov_end = datetime.fromisoformat(end_val)
-                if now_dt.tzinfo and ov_start.tzinfo is None:
-                    ov_start = ov_start.replace(tzinfo=now_dt.tzinfo)
-                if now_dt.tzinfo and ov_end.tzinfo is None:
-                    ov_end = ov_end.replace(tzinfo=now_dt.tzinfo)
-
-                if ov_start <= now_dt < ov_end:
-                    active_ov_id = ov_id
-                    active_ov_data = ov_data
-                    break
-                elif now_dt >= ov_end:
-                    expired_ids.append(ov_id)
-            else:
-                ov_start = parse_time(str(start_val)[:5])
-                ov_end = parse_time(str(end_val)[:5])
-                if not ov_start or not ov_end:
-                    expired_ids.append(ov_id)
-                    continue
-                created_at_str = ov_data.get("created_at")
-                ref_dt = now_dt
-                has_created_at = False
-                if created_at_str and "T" in str(created_at_str):
-                    try:
-                        c_dt = datetime.fromisoformat(str(created_at_str))
-                        if now_dt.tzinfo and c_dt.tzinfo is None:
-                            c_dt = c_dt.replace(tzinfo=now_dt.tzinfo)
-                        ref_dt = c_dt
-                        has_created_at = True
-                    except Exception:
-                        pass
-                ov_start_dt = datetime.combine(ref_dt.date(), ov_start)
-                ov_end_dt = datetime.combine(ref_dt.date(), ov_end)
-                if ov_end <= ov_start:
-                    ov_end_dt += timedelta(days=1)
-                if now_dt.tzinfo:
-                    ov_start_dt = ov_start_dt.replace(tzinfo=now_dt.tzinfo)
-                    ov_end_dt = ov_end_dt.replace(tzinfo=now_dt.tzinfo)
-                if has_created_at and ov_end_dt <= ref_dt:
-                    ov_start_dt += timedelta(days=1)
-                    ov_end_dt += timedelta(days=1)
-
-                if ov_start_dt <= now_dt < ov_end_dt:
-                    active_ov_id = ov_id
-                    active_ov_data = ov_data
-                    break
-                elif now_dt >= ov_end_dt:
-                    expired_ids.append(ov_id)
+            ov_start_dt, ov_end_dt = interval
+            if ov_start_dt <= now_dt < ov_end_dt:
+                active_ov_id = ov_id
+                active_ov_data = ov_data
+                break
+            elif now_dt >= ov_end_dt:
+                expired_ids.append(ov_id)
         except Exception as e:
             _LOGGER.error("Fehler beim Verarbeiten des Overrides %s: %s", ov_id, e)
 
@@ -358,8 +401,8 @@ def get_current_and_next_slot(hass, config_entry, now_dt: datetime) -> tuple[dic
     
     override_intervals = []
     for o_id, o_data in overrides.items():
-        start_val = o_data.get("start", "")
-        end_val = o_data.get("end", "")
+        if not isinstance(o_data, Mapping):
+            continue
         preset = o_data.get("preset")
         raw_temp = o_data.get("temperature")
         ov_temp: float | None = None
@@ -368,70 +411,27 @@ def get_current_and_next_slot(hass, config_entry, now_dt: datetime) -> tuple[dic
                 ov_temp = round(float(raw_temp), 1)
             except (ValueError, TypeError):
                 ov_temp = None
-        if not start_val or not end_val:
-            continue
         try:
-            if "T" in str(start_val):
-                ov_start = datetime.fromisoformat(start_val)
-                ov_end = datetime.fromisoformat(end_val)
-                if now_dt.tzinfo:
-                    if ov_start.tzinfo is None:
-                        ov_start = ov_start.replace(tzinfo=now_dt.tzinfo)
-                    if ov_end.tzinfo is None:
-                        ov_end = ov_end.replace(tzinfo=now_dt.tzinfo)
-                if ov_end > now_dt - timedelta(days=1):
-                    ov_item = {
-                        "start": ov_start,
-                        "end": ov_end,
-                        "preset": preset if preset else "none",
-                        "preheat": True,
-                        "cooldown": False,
-                        "is_override": True,
-                        "override_id": o_id,
-                        "from_str": ov_start.strftime("%H:%M"),
-                        "to_str": ov_end.strftime("%H:%M"),
-                        "date": ov_start.strftime("%Y-%m-%d"),
-                    }
-                    if ov_temp is not None:
-                        ov_item["temperature"] = ov_temp
-                    override_intervals.append(ov_item)
-            else:
-                start_str = start_val[:5]
-                end_str = end_val[:5]
-                t_start = parse_time(start_str)
-                t_end = parse_time(end_str)
-                if t_start and t_end:
-                    if t_end <= t_start:
-                        if now_dt.time() < t_end:
-                            # Started yesterday, ends today
-                            ov_start = datetime.combine(now_dt.date() - timedelta(days=1), t_start)
-                            ov_end = datetime.combine(now_dt.date(), t_end)
-                        else:
-                            # Starts today, ends tomorrow
-                            ov_start = datetime.combine(now_dt.date(), t_start)
-                            ov_end = datetime.combine(now_dt.date() + timedelta(days=1), t_end)
-                    else:
-                        ov_start = datetime.combine(now_dt.date(), t_start)
-                        ov_end = datetime.combine(now_dt.date(), t_end)
-                    if now_dt.tzinfo:
-                        ov_start = ov_start.replace(tzinfo=now_dt.tzinfo)
-                        ov_end = ov_end.replace(tzinfo=now_dt.tzinfo)
-                    if ov_end > now_dt - timedelta(days=1):
-                        ov_item = {
-                            "start": ov_start,
-                            "end": ov_end,
-                            "preset": preset if preset else "none",
-                            "preheat": True,
-                            "cooldown": False,
-                            "is_override": True,
-                            "override_id": o_id,
-                            "from_str": start_str,
-                            "to_str": end_str,
-                            "date": ov_start.strftime("%Y-%m-%d"),
-                        }
-                        if ov_temp is not None:
-                            ov_item["temperature"] = ov_temp
-                        override_intervals.append(ov_item)
+            interval = resolve_override_interval(o_data, now_dt)
+            if interval is None:
+                continue
+            ov_start, ov_end = interval
+            if ov_end > now_dt:
+                ov_item = {
+                    "start": ov_start,
+                    "end": ov_end,
+                    "preset": preset if preset else "none",
+                    "preheat": True,
+                    "cooldown": False,
+                    "is_override": True,
+                    "override_id": o_id,
+                    "from_str": ov_start.strftime("%H:%M"),
+                    "to_str": ov_end.strftime("%H:%M"),
+                    "date": ov_start.strftime("%Y-%m-%d"),
+                }
+                if ov_temp is not None:
+                    ov_item["temperature"] = ov_temp
+                override_intervals.append(ov_item)
         except Exception as e:
             _LOGGER.error("Fehler bei Override %s: %s", o_id, e)
 
