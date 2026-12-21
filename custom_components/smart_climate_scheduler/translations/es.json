@@ -766,5 +766,21 @@
         "name": "Perfil de horario"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "preheat_started": "Precalentamiento iniciado",
+      "preheat_ended": "Precalentamiento finalizado",
+      "cooldown_started": "Enfriamiento iniciado",
+      "cooldown_ended": "Enfriamiento finalizado",
+      "override_started": "Anulación iniciada",
+      "override_ended": "Anulación finalizada",
+      "preset_changed": "Preajuste cambiado",
+      "window_pause_started": "Pausa por ventana iniciada",
+      "window_pause_ended": "Pausa por ventana finalizada",
+      "anomaly_detected": "Anomalía detectada",
+      "anomaly_cleared": "Anomalía resuelta",
+      "profile_changed": "Perfil de horario cambiado"
+    }
   }
 }

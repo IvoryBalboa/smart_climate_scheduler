@@ -766,5 +766,21 @@
         "name": "Schemaprofiel"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "preheat_started": "Voorverwarmen gestart",
+      "preheat_ended": "Voorverwarmen beëindigd",
+      "cooldown_started": "Afkoelen gestart",
+      "cooldown_ended": "Afkoelen beëindigd",
+      "override_started": "Overschrijving gestart",
+      "override_ended": "Overschrijving beëindigd",
+      "preset_changed": "Voorinstelling gewijzigd",
+      "window_pause_started": "Raampauze gestart",
+      "window_pause_ended": "Raampauze beëindigd",
+      "anomaly_detected": "Afwijking gedetecteerd",
+      "anomaly_cleared": "Afwijking opgelost",
+      "profile_changed": "Schemaprofiel gewijzigd"
+    }
   }
 }

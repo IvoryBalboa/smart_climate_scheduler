@@ -766,5 +766,21 @@
         "name": "Zeitplan-Profil"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "preheat_started": "Vorheizen gestartet",
+      "preheat_ended": "Vorheizen beendet",
+      "cooldown_started": "Auskühlen gestartet",
+      "cooldown_ended": "Auskühlen beendet",
+      "override_started": "Override gestartet",
+      "override_ended": "Override beendet",
+      "preset_changed": "Preset geändert",
+      "window_pause_started": "Fensterpause gestartet",
+      "window_pause_ended": "Fensterpause beendet",
+      "anomaly_detected": "Anomalie erkannt",
+      "anomaly_cleared": "Anomalie behoben",
+      "profile_changed": "Zeitplanprofil geändert"
+    }
   }
 }

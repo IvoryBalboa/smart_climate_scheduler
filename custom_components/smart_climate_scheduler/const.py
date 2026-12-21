@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "smart_climate_scheduler"
-VERSION = "4.0.6"
+VERSION = "4.1.0"
 
 CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_CLIMATE_ENTITIES = "climate_entities"
@@ -135,3 +135,21 @@ DAYS = [
     "saturday",
     "sunday",
 ]
+
+EVENT_SCHEDULER_EVENT = f"{DOMAIN}_event"
+
+DEVICE_TRIGGER_TYPES: tuple[str, ...] = (
+    "preheat_started",
+    "preheat_ended",
+    "cooldown_started",
+    "cooldown_ended",
+    "override_started",
+    "override_ended",
+    "preset_changed",
+    "window_pause_started",
+    "window_pause_ended",
+    "anomaly_detected",
+    "anomaly_cleared",
+    "profile_changed",
+)
+

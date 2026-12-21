@@ -766,5 +766,21 @@
         "name": "Schedule Profile"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "preheat_started": "Preheat started",
+      "preheat_ended": "Preheat ended",
+      "cooldown_started": "Cooldown started",
+      "cooldown_ended": "Cooldown ended",
+      "override_started": "Override started",
+      "override_ended": "Override ended",
+      "preset_changed": "Preset changed",
+      "window_pause_started": "Window pause started",
+      "window_pause_ended": "Window pause ended",
+      "anomaly_detected": "Anomaly detected",
+      "anomaly_cleared": "Anomaly cleared",
+      "profile_changed": "Schedule profile changed"
+    }
   }
 }

@@ -766,5 +766,21 @@
         "name": "Profil harmonogramu"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "preheat_started": "Wstępne nagrzewanie rozpoczęte",
+      "preheat_ended": "Wstępne nagrzewanie zakończone",
+      "cooldown_started": "Ochładzanie rozpoczęte",
+      "cooldown_ended": "Ochładzanie zakończone",
+      "override_started": "Nadpisanie rozpoczęte",
+      "override_ended": "Nadpisanie zakończone",
+      "preset_changed": "Ustawienie wstępne zmienione",
+      "window_pause_started": "Pauza okienna rozpoczęta",
+      "window_pause_ended": "Pauza okienna zakończona",
+      "anomaly_detected": "Wykryto anomalię",
+      "anomaly_cleared": "Anomalia usunięta",
+      "profile_changed": "Profil harmonogramu zmieniony"
+    }
   }
 }

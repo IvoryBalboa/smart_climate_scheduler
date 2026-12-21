@@ -31,6 +31,7 @@ from .burner_cycles import (
 )
 from .debug import SmartClimateSchedulerDebugSensor
 from .evaluation import evaluate_state, invalidate_eval_cache
+from .events import evaluate_and_fire_device_triggers
 from .cooling_rate import (
     apply_cooling_ema,
     async_record_cooling_rate,
@@ -798,6 +799,7 @@ async def async_setup_entry(
             invalidate_eval_cache(domain_data)
         for ent in get_entry_entities(hass, config_entry.entry_id):
             async_write_ha_state_if_enabled(ent)
+        evaluate_and_fire_device_triggers(hass, config_entry, domain_data)
 
     async def _async_window_debounce_fired() -> None:
         invalidate_eval_cache(domain_data)
@@ -1471,6 +1473,9 @@ async def async_setup_entry(
             if anomaly_ent is not None:
                 async_write_ha_state_if_enabled(anomaly_ent)
             async_write_ha_state_if_enabled(debug_sensor)
+            evaluate_and_fire_device_triggers(
+                hass, config_entry, domain_data, anomaly_only=True
+            )
         elif new_snap.get("active"):
             ticks = int(domain_data.get("_anomaly_unchanged_ticks", 0) or 0) + 1
             if ticks >= ANOMALY_ACTIVE_WRITE_INTERVAL_TICKS:

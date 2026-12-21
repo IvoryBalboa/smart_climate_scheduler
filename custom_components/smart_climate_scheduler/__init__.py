@@ -40,6 +40,7 @@ from .helpers import (
 )
 from .burner_cycles import clear_burner_cycle_trackers
 from .evaluation import invalidate_eval_cache
+from .events import evaluate_and_fire_device_triggers
 from .frontend_api import async_register_frontend_and_ws
 from .timeline import clear_day_slots_cache, resolve_override_interval
 from .trv_dispatch import clear_trv_ext_temp_timer, clear_trv_retry_timer, reset_trv_dispatch_state
@@ -870,6 +871,14 @@ def _write_entry_entities_and_reschedule(hass: HomeAssistant, entry_id: str, ent
     for sensor in get_entry_entities(hass, entry_id):
         async_write_ha_state_if_enabled(sensor)
     if isinstance(entry_data, dict):
+        config_entries = getattr(hass, "config_entries", None)
+        entry_obj = (
+            config_entries.async_get_entry(entry_id)
+            if config_entries and hasattr(config_entries, "async_get_entry")
+            else None
+        )
+        if entry_obj is not None:
+            evaluate_and_fire_device_triggers(hass, entry_obj, entry_data)
         resched = entry_data.get("reschedule_target_timer")
         if callable(resched):
             resched()

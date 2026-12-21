@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.0.6)
+# Smart Climate Scheduler (v4.1.0)
 
 **English** | [Deutsch](README_DE.md)
 

@@ -766,5 +766,21 @@
         "name": "Profil de programme"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "preheat_started": "Préchauffage démarré",
+      "preheat_ended": "Préchauffage terminé",
+      "cooldown_started": "Refroidissement démarré",
+      "cooldown_ended": "Refroidissement terminé",
+      "override_started": "Dérogation démarrée",
+      "override_ended": "Dérogation terminée",
+      "preset_changed": "Préréglage modifié",
+      "window_pause_started": "Pause fenêtre démarrée",
+      "window_pause_ended": "Pause fenêtre terminée",
+      "anomaly_detected": "Anomalie détectée",
+      "anomaly_cleared": "Anomalie résolue",
+      "profile_changed": "Profil de programme modifié"
+    }
   }
 }

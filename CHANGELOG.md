@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.1.0 – Device Trigger für Automationen
+
+- **12 native Device Trigger (`device_trigger.py`)**: Alle Raum-Geräte bieten in der Home-Assistant-Automations-UI direkt unter **„Wenn → Gerät“** Event-basierte Auslöser für Vorheizen (`preheat_started`/`preheat_ended`), Abkühlen (`cooldown_started`/`cooldown_ended`), Overrides (`override_started`/`override_ended`, inkl. Quelle `climate_manual` vs. `schedule_or_service`), Preset-Wechsel (`preset_changed`), Fensterpause (`window_pause_started`/`window_pause_ended`), Anomalien (`anomaly_detected`/`anomaly_cleared`) sowie Zeitplanprofil-Wechsel (`profile_changed`).
+- **Einheitlicher Event-Bus (`smart_climate_scheduler_event`)**: Zentrales `events.py`-Modul überwacht Zustandsübergänge über eine ruhige Start-Baseline (keine Fehl-Events bei HA-Start/Reload) und liefert strukturierte Nutzdaten (`device_id`, `type`, `entry_id`, `room_name` sowie kontextspezifische Felder wie `preset`, `target_temp`, `override_id`, `reason` oder `primary_type`).
+- **Vollständige Übersetzungen & Manifest-Compliance**: `device_automation` in `manifest.json` (`after_dependencies`) ergänzt sowie sämtliche Trigger-Bezeichnungen in `strings.json` und allen 7 Sprachen (`de`, `en`, `es`, `fr`, `it`, `nl`, `pl`) gepflegt.
+
 ## v4.0.6 – ±10 %-Ausreißerbegrenzung in der Ratenmatrix & kompaktere Dokumentation
 
 - **Strengere Ausreißerbegrenzung (`MAX_MATRIX_ADJUSTMENT_RATIO = 0.10`)**: Pro Lernschritt darf ein neuer Aufheiz- oder Abkühlmesswert den gespeicherten Außentemperatur-Cluster in der Thermik-Matrix maximal um **±10 %** (zuvor ±15 %) verschieben.
