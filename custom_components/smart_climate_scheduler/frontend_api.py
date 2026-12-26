@@ -951,8 +951,71 @@ async def async_ws_save_custom_presets(
     return _build_schedule_payload(hass, entry_obj, domain_data), None
 
 
+async def _async_ensure_lovelace_resource(hass: Any, card_url: str) -> bool:
+    """Register or update the card URL in Lovelace Storage resources (Issue #165767 safe).
+
+    Returns True when the card URL is guaranteed to be registered as a Storage resource.
+    Returns False when Lovelace is unavailable, still starting, or uses YAML resource mode.
+    """
+    hass_data = getattr(hass, "data", None)
+    if not isinstance(hass_data, dict):
+        return False
+    lovelace = hass_data.get("lovelace")
+    resources = getattr(lovelace, "resources", None) if lovelace is not None else None
+    if resources is None:
+        return False
+    # Read-only ResourceYAMLCollection exposes neither async_create_item nor async_update_item
+    create_item = getattr(resources, "async_create_item", None)
+    if not callable(create_item):
+        return False
+
+    # HA Core Issue #165767 guard: ensure ResourceStorageCollection is loaded before querying/mutating
+    try:
+        if getattr(resources, "loaded", True) is False:
+            load_fn = getattr(resources, "async_load", None)
+            if callable(load_fn):
+                res = load_fn()
+                if inspect.isawaitable(res):
+                    await res
+            if getattr(resources, "loaded", True) is False:
+                return False
+
+        async_items_fn = getattr(resources, "async_items", None)
+        if not callable(async_items_fn):
+            return False
+        raw_items = async_items_fn()
+        if inspect.isawaitable(raw_items):
+            raw_items = await raw_items
+        items = list(raw_items or [])
+
+        card_base = f"{FRONTEND_URL_BASE}/{CARD_JS_FILENAME}"
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            existing_url = str(item.get("url") or "")
+            if existing_url.split("?", 1)[0] != card_base:
+                continue
+            if existing_url == card_url:
+                return True
+            item_id = item.get("id")
+            update_item = getattr(resources, "async_update_item", None)
+            if item_id is not None and callable(update_item):
+                upd = update_item(item_id, {"res_type": "module", "url": card_url})
+                if inspect.isawaitable(upd):
+                    await upd
+                return True
+
+        created = create_item({"res_type": "module", "url": card_url})
+        if inspect.isawaitable(created):
+            await created
+        return True
+    except Exception as err:
+        _LOGGER.debug("Lovelace-Storage-Ressource konnte nicht synchronisiert werden (%s) - Fallback aktiv.", err)
+        return False
+
+
 async def async_register_frontend_and_ws(hass: Any) -> None:
-    """Register static frontend asset route, auto-load Lovelace JS URL, and register WS commands once."""
+    """Register static frontend asset route, Lovelace resource (with extra JS fallback), and WS commands once."""
     if not hass:
         return
 
@@ -984,13 +1047,34 @@ async def async_register_frontend_and_ws(hass: Any) -> None:
     except Exception as err:
         _LOGGER.warning("Konnte statischen Frontend-Pfad '%s' nicht registrieren: %s", FRONTEND_URL_BASE, err)
 
-    # 2. Register module JS globally via HA Frontend add_extra_js_url (works in Storage & YAML dashboards)
-    try:
-        from homeassistant.components.frontend import add_extra_js_url
+    # 2. Prefer Storage Lovelace resource (awaited before dashboard paint), fall back to add_extra_js_url
+    storage_registered = await _async_ensure_lovelace_resource(hass, card_url)
+    if not storage_registered:
+        # Retry promoting to Storage resource once HA startup finishes (handles lazy lovelace init)
+        if getattr(hass, "is_running", True) is False:
+            bus = getattr(hass, "bus", None)
+            listen_once = getattr(bus, "async_listen_once", None) if bus is not None else None
+            if callable(listen_once):
+                def _deferred_lovelace_sync(_event: Any) -> None:
+                    coro = _async_ensure_lovelace_resource(hass, card_url)
+                    create_task = getattr(hass, "async_create_task", None)
+                    if callable(create_task):
+                        create_task(coro)
+                    else:
+                        coro.close()
 
-        add_extra_js_url(hass, card_url)
-    except Exception as err:
-        _LOGGER.debug("add_extra_js_url nicht verfügbar (%s) - manuelle Lovelace-Ressource '%s' nutzen.", err, card_url)
+                try:
+                    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+
+                    listen_once(EVENT_HOMEASSISTANT_STARTED, _deferred_lovelace_sync)
+                except Exception:
+                    pass
+        try:
+            from homeassistant.components.frontend import add_extra_js_url
+
+            add_extra_js_url(hass, card_url)
+        except Exception as err:
+            _LOGGER.debug("add_extra_js_url nicht verfügbar (%s) - manuelle Lovelace-Ressource '%s' nutzen.", err, card_url)
 
     # 3. Register WebSocket API commands
     try:

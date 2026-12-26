@@ -997,6 +997,239 @@ function resolveLiveAnomaly(d, hassStates) {
   };
 }
 
+function resolveEntityDisplayName(hass, entityId, stateObj, fallback = "") {
+  if (stateObj && typeof hass?.formatEntityName === "function") {
+    try {
+      const formatted = hass.formatEntityName(stateObj);
+      if (typeof formatted === "string" && formatted.trim()) {
+        return formatted.trim();
+      }
+    } catch {
+      // Fallback to registry / attribute lookup below
+    }
+  }
+  const ent = entityId ? hass?.entities?.[entityId] : null;
+  if (ent) {
+    const dev = ent.device_id ? hass?.devices?.[ent.device_id] : null;
+    const devName = String(dev?.name_by_user || dev?.name || "").trim();
+    const entName = String(ent.name || ent.original_name || "").trim();
+    if (devName && entName && entName.toLowerCase() !== devName.toLowerCase()) {
+      return `${devName} ${entName}`;
+    }
+    if (entName || devName) {
+      return entName || devName;
+    }
+  }
+  const attrName = stateObj?.attributes?.friendly_name;
+  if (typeof attrName === "string" && attrName.trim()) {
+    return attrName.trim();
+  }
+  return fallback || entityId || "";
+}
+
+function applyCompressedEntityEvent(liveMap, eventData) {
+  if (!eventData || typeof eventData !== "object") return false;
+  let mutated = false;
+
+  if (eventData.a && typeof eventData.a === "object") {
+    for (const [eid, compressed] of Object.entries(eventData.a)) {
+      if (!compressed || typeof compressed !== "object") continue;
+      liveMap[eid] = {
+        entity_id: eid,
+        state: compressed.s,
+        attributes: compressed.a && typeof compressed.a === "object" ? { ...compressed.a } : {},
+      };
+      mutated = true;
+    }
+  }
+
+  if (eventData.c && typeof eventData.c === "object") {
+    for (const [eid, diff] of Object.entries(eventData.c)) {
+      if (!diff || typeof diff !== "object") continue;
+      const prev = liveMap[eid] || { entity_id: eid, state: undefined, attributes: {} };
+      const nextAttrs = { ...(prev.attributes || {}) };
+      let nextState = prev.state;
+
+      const plus = diff["+"];
+      if (plus && typeof plus === "object") {
+        if (Object.prototype.hasOwnProperty.call(plus, "s")) {
+          nextState = plus.s;
+        }
+        if (plus.a && typeof plus.a === "object") {
+          Object.assign(nextAttrs, plus.a);
+        }
+      }
+
+      const minus = diff["-"];
+      const removedAttrs = Array.isArray(minus)
+        ? minus
+        : Array.isArray(minus?.a)
+          ? minus.a
+          : [];
+      for (const attrKey of removedAttrs) {
+        delete nextAttrs[attrKey];
+      }
+
+      liveMap[eid] = {
+        entity_id: eid,
+        state: nextState,
+        attributes: nextAttrs,
+      };
+      mutated = true;
+    }
+  }
+
+  if (Array.isArray(eventData.r)) {
+    for (const eid of eventData.r) {
+      if (Object.prototype.hasOwnProperty.call(liveMap, eid)) {
+        delete liveMap[eid];
+        mutated = true;
+      }
+    }
+  }
+
+  return mutated;
+}
+
+class EntityStateSubscription {
+  constructor(onUpdate) {
+    this._onUpdate = onUpdate;
+    this._key = "";
+    this._connection = null;
+    this._watchedSet = new Set();
+    this._liveStates = {};
+    this._unsub = null;
+    this._gen = 0;
+    this._active = false;
+    this._pending = false;
+  }
+
+  getMergedStates(baseStates) {
+    if (!Object.keys(this._liveStates).length) {
+      return baseStates || {};
+    }
+    return { ...(baseStates || {}), ...this._liveStates };
+  }
+
+  sync(hass, entityIds) {
+    const conn = hass?.connection;
+    const uniqueIds = Array.from(new Set((Array.isArray(entityIds) ? entityIds : []).filter(Boolean))).sort();
+    if (!conn || uniqueIds.length === 0) {
+      this.stop();
+      return;
+    }
+    const nextKey = uniqueIds.join("|");
+    if (this._key === nextKey && this._connection === conn && (this._active || this._pending)) {
+      return;
+    }
+    this.stop();
+
+    const gen = ++this._gen;
+    this._key = nextKey;
+    this._connection = conn;
+    this._watchedSet = new Set(uniqueIds);
+    this._liveStates = {};
+    this._pending = true;
+
+    const attachUnsub = (unsubFn) => {
+      if (typeof unsubFn !== "function") return;
+      if (gen !== this._gen) {
+        try {
+          unsubFn();
+        } catch {
+          // Ignore teardown errors for stale subscriptions
+        }
+        return;
+      }
+      this._unsub = unsubFn;
+      this._active = true;
+      this._pending = false;
+    };
+
+    const startStateChangedFallback = () => {
+      if (gen !== this._gen || typeof conn.subscribeEvents !== "function") {
+        if (gen === this._gen) this._pending = false;
+        return;
+      }
+      try {
+        const res = conn.subscribeEvents((ev) => {
+          if (gen !== this._gen) return;
+          const eid = ev?.data?.entity_id;
+          if (!eid || !this._watchedSet.has(eid)) return;
+          const nextState = ev.data.new_state;
+          if (nextState) {
+            this._liveStates[eid] = nextState;
+          } else {
+            delete this._liveStates[eid];
+          }
+          if (typeof this._onUpdate === "function") {
+            this._onUpdate(false);
+          }
+        }, "state_changed");
+        if (res && typeof res.then === "function") {
+          res.then(attachUnsub).catch(() => {
+            if (gen === this._gen) this._pending = false;
+          });
+        } else {
+          attachUnsub(res);
+        }
+      } catch {
+        if (gen === this._gen) this._pending = false;
+      }
+    };
+
+    if (typeof conn.subscribeMessage === "function") {
+      let receivedFirst = false;
+      try {
+        const res = conn.subscribeMessage(
+          (evData) => {
+            if (gen !== this._gen) return;
+            const isInitial = !receivedFirst;
+            receivedFirst = true;
+            if (applyCompressedEntityEvent(this._liveStates, evData)) {
+              if (typeof this._onUpdate === "function") {
+                this._onUpdate(isInitial);
+              }
+            }
+          },
+          { type: "subscribe_entities", entity_ids: uniqueIds }
+        );
+        if (res && typeof res.then === "function") {
+          res.then(attachUnsub).catch(() => {
+            if (gen === this._gen) startStateChangedFallback();
+          });
+        } else {
+          attachUnsub(res);
+        }
+        return;
+      } catch {
+        startStateChangedFallback();
+        return;
+      }
+    }
+
+    startStateChangedFallback();
+  }
+
+  stop() {
+    this._gen += 1;
+    const unsub = this._unsub;
+    this._unsub = null;
+    this._active = false;
+    this._pending = false;
+    this._key = "";
+    this._connection = null;
+    this._watchedSet.clear();
+    if (typeof unsub === "function") {
+      try {
+        unsub();
+      } catch {
+        // Ignore unsubscribe failures during teardown
+      }
+    }
+  }
+}
+
 function getHaTempUnit(hass) {
   const raw = String(hass?.config?.unit_system?.temperature || "°C").trim().toUpperCase();
   return raw === "°F" || raw === "F" || raw === "FAHRENHEIT" || raw === "℉" ? "°F" : "°C";
@@ -1216,6 +1449,61 @@ class SmartClimateSchedulerCard extends HTMLElement {
     this._pendingTimers = new Set();
     this._boundPointerMove = (ev) => this._onPointerMove(ev);
     this._boundPointerUp = (ev) => this._onPointerUp(ev);
+    this._entitySub = new EntityStateSubscription((isInitial) => {
+      this._handleLiveStateSignal(isInitial);
+    });
+  }
+
+  _getWatchedEntityIds(data = this._data) {
+    if (!data) return [];
+    return Array.from(
+      new Set(
+        [
+          data.schedule_entity_id,
+          data.climate_entity,
+          ...(Array.isArray(data.climate_entities) ? data.climate_entities : []),
+          data.room_temp_sensor,
+          ...(Array.isArray(data.window_sensors) ? data.window_sensors : []),
+          data.profile_select_entity_id,
+          data.anomaly_entity_id,
+          data.virtual_climate_entity_id,
+        ].filter(Boolean)
+      )
+    );
+  }
+
+  _getMergedStates(hass = this._hass) {
+    return this._entitySub.getMergedStates(hass?.states);
+  }
+
+  _computeWatchedStateSig(statesMap, data = this._data) {
+    return this._getWatchedEntityIds(data)
+      .map((id) => {
+        const st = statesMap?.[id];
+        if (!st) return `${id}:missing`;
+        const attrs = st.attributes || {};
+        return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.preset_mode}:${attrs.primary_type}:${attrs.heating_watch_minutes}:${attrs.window_open}:${attrs.door_open}:${attrs.pending_action}`;
+      })
+      .join("|");
+  }
+
+  _handleLiveStateSignal(isInitial = false) {
+    if (!this._hass || !this._data || this._dragState) return;
+    const statesMap = this._getMergedStates(this._hass);
+    const sig = this._computeWatchedStateSig(statesMap, this._data);
+    if (isInitial) {
+      this._lastStateSig = sig;
+      return;
+    }
+    if (sig !== this._lastStateSig) {
+      this._lastStateSig = sig;
+      this._fetchSchedule(false);
+    }
+  }
+
+  _syncEntitySubscription() {
+    if (!this.isConnected || !this._hass || !this._data) return;
+    this._entitySub.sync(this._hass, this._getWatchedEntityIds(this._data));
   }
 
   _scheduleTimeout(fn, ms) {
@@ -1227,7 +1515,12 @@ class SmartClimateSchedulerCard extends HTMLElement {
     return id;
   }
 
+  connectedCallback() {
+    this._syncEntitySubscription();
+  }
+
   disconnectedCallback() {
+    this._entitySub.stop();
     if (this._toastTimer) {
       clearTimeout(this._toastTimer);
       this._toastTimer = null;
@@ -1289,6 +1582,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
     this._selectedSlotIdx = null;
     this._draftSlot = null;
     this._lastStateSig = null;
+    this._entitySub.stop();
     if (this._hass) {
       this._fetchSchedule(true);
     } else {
@@ -1312,29 +1606,8 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
     // Track relevant entity states cleanly without resetting active drag/edits
     if (this._data && !this._dragState) {
-      const watchedIds = Array.from(
-        new Set(
-          [
-            this._data.schedule_entity_id,
-            this._data.climate_entity,
-            ...(Array.isArray(this._data.climate_entities) ? this._data.climate_entities : []),
-            this._data.room_temp_sensor,
-            ...(Array.isArray(this._data.window_sensors) ? this._data.window_sensors : []),
-            this._data.profile_select_entity_id,
-            this._data.anomaly_entity_id,
-            this._data.virtual_climate_entity_id,
-          ].filter(Boolean)
-        )
-      );
-
-      const sig = watchedIds
-        .map((id) => {
-          const st = hass.states?.[id];
-          if (!st) return `${id}:missing`;
-          const attrs = st.attributes || {};
-          return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.preset_mode}:${attrs.primary_type}:${attrs.heating_watch_minutes}:${attrs.window_open}:${attrs.door_open}:${attrs.pending_action}`;
-        })
-        .join("|");
+      this._syncEntitySubscription();
+      const sig = this._computeWatchedStateSig(this._getMergedStates(hass), this._data);
 
       if (sig !== this._lastStateSig) {
         this._lastStateSig = sig;
@@ -1383,6 +1656,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
     } finally {
       this._loading = false;
       this._fetchPending = false;
+      if (this._data) {
+        this._lastStateSig = this._computeWatchedStateSig(this._getMergedStates(this._hass), this._data);
+        this._syncEntitySubscription();
+      }
       this._render();
     }
   }
@@ -1432,7 +1709,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
 
   _getLiveStatus() {
     const d = this._data || {};
-    const st = this._hass?.states || {};
+    const st = this._getMergedStates(this._hass);
     const climateIds = Array.isArray(d.climate_entities) && d.climate_entities.length > 0
       ? d.climate_entities
       : (d.climate_entity ? [d.climate_entity] : []);
@@ -3554,7 +3831,7 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
             entry_id: ent.config_entry_id,
             config_entry: ent.config_entry_id,
             entity_id: ent.entity_id || "",
-            name: st?.attributes?.friendly_name || ent.config_entry_id,
+            name: resolveEntityDisplayName(this._hass, ent.entity_id, st, ent.config_entry_id),
           });
         }
       }
@@ -3568,7 +3845,7 @@ class SmartClimateSchedulerCardEditor extends HTMLElement {
                 entry_id: ceId,
                 config_entry: ceId,
                 entity_id: eid,
-                name: st.attributes?.friendly_name || eid,
+                name: resolveEntityDisplayName(this._hass, eid, st, eid),
               });
             }
           }
@@ -3813,6 +4090,80 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     this._bulkOverrideDuration = 60;
     this._bulkPending = false;
     this._pendingTimers = new Set();
+    this._entitySub = new EntityStateSubscription((isInitial) => {
+      this._handleLiveStateSignal(isInitial);
+    });
+  }
+
+  _getWatchedEntityIds(roomsData = this._roomsData) {
+    const ids = new Set();
+    for (const d of Array.isArray(roomsData) ? roomsData : []) {
+      if (!d) continue;
+      for (const id of [
+        d.schedule_entity_id,
+        d.climate_entity,
+        ...(Array.isArray(d.climate_entities) ? d.climate_entities : []),
+        d.room_temp_sensor,
+        ...(Array.isArray(d.window_sensors) ? d.window_sensors : []),
+        d.profile_select_entity_id,
+        d.anomaly_entity_id,
+        d.virtual_climate_entity_id,
+      ]) {
+        if (id) ids.add(id);
+      }
+    }
+    return Array.from(ids);
+  }
+
+  _getMergedStates(hass = this._hass) {
+    return this._entitySub.getMergedStates(hass?.states);
+  }
+
+  _computeWatchedStateSig(statesMap, roomsData = this._roomsData) {
+    return (Array.isArray(roomsData) ? roomsData : [])
+      .map((d) => {
+        const ids = Array.from(
+          new Set(
+            [
+              d.schedule_entity_id,
+              d.climate_entity,
+              ...(Array.isArray(d.climate_entities) ? d.climate_entities : []),
+              d.room_temp_sensor,
+              ...(Array.isArray(d.window_sensors) ? d.window_sensors : []),
+              d.profile_select_entity_id,
+              d.anomaly_entity_id,
+              d.virtual_climate_entity_id,
+            ].filter(Boolean)
+          )
+        );
+        return ids
+          .map((id) => {
+            const st = statesMap?.[id];
+            if (!st) return `${id}:missing`;
+            const attrs = st.attributes || {};
+            return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.primary_type}:${attrs.window_open}`;
+          })
+          .join(",");
+      })
+      .join("|");
+  }
+
+  _handleLiveStateSignal(isInitial = false) {
+    if (!this._hass || this._roomsData.length === 0) return;
+    const sig = this._computeWatchedStateSig(this._getMergedStates(this._hass), this._roomsData);
+    if (isInitial) {
+      this._lastStateSig = sig;
+      return;
+    }
+    if (sig !== this._lastStateSig) {
+      this._lastStateSig = sig;
+      this._scheduleRefresh();
+    }
+  }
+
+  _syncEntitySubscription() {
+    if (!this.isConnected || !this._hass || this._roomsData.length === 0) return;
+    this._entitySub.sync(this._hass, this._getWatchedEntityIds(this._roomsData));
   }
 
   _scheduleTimeout(fn, ms) {
@@ -3824,7 +4175,12 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     return id;
   }
 
+  connectedCallback() {
+    this._syncEntitySubscription();
+  }
+
   disconnectedCallback() {
+    this._entitySub.stop();
     if (this._refreshTimer) {
       clearTimeout(this._refreshTimer);
       this._refreshTimer = null;
@@ -3878,6 +4234,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     this._filterMode = this._config.default_filter || "all";
     this._sortMode = this._config.default_sort || "name";
     this._lastStateSig = null;
+    this._entitySub.stop();
     if (this._hass) {
       this._fetchAllRooms(true);
     } else {
@@ -3920,32 +4277,8 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     }
 
     if (this._roomsData.length > 0) {
-      const sig = this._roomsData
-        .map((d) => {
-          const ids = Array.from(
-            new Set(
-              [
-                d.schedule_entity_id,
-                d.climate_entity,
-                ...(Array.isArray(d.climate_entities) ? d.climate_entities : []),
-                d.room_temp_sensor,
-                ...(Array.isArray(d.window_sensors) ? d.window_sensors : []),
-                d.profile_select_entity_id,
-                d.anomaly_entity_id,
-                d.virtual_climate_entity_id,
-              ].filter(Boolean)
-            )
-          );
-          return ids
-            .map((id) => {
-              const st = hass.states?.[id];
-              if (!st) return `${id}:missing`;
-              const attrs = st.attributes || {};
-              return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.primary_type}:${attrs.window_open}`;
-            })
-            .join(",");
-        })
-        .join("|");
+      this._syncEntitySubscription();
+      const sig = this._computeWatchedStateSig(this._getMergedStates(hass), this._roomsData);
 
       if (sig !== this._lastStateSig) {
         this._lastStateSig = sig;
@@ -4023,6 +4356,10 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
     } finally {
       this._loading = false;
       this._fetchPending = false;
+      if (this._roomsData.length > 0) {
+        this._lastStateSig = this._computeWatchedStateSig(this._getMergedStates(this._hass), this._roomsData);
+        this._syncEntitySubscription();
+      }
       this._render();
     }
   }
@@ -4036,7 +4373,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
   }
 
   _getRoomLive(d) {
-    const st = this._hass?.states || {};
+    const st = this._getMergedStates(this._hass);
     const climateIds = Array.isArray(d.climate_entities) && d.climate_entities.length > 0
       ? d.climate_entities
       : (d.climate_entity ? [d.climate_entity] : []);
@@ -5430,7 +5767,7 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
             entry_id: ent.config_entry_id,
             config_entry: ent.config_entry_id,
             entity_id: ent.entity_id || "",
-            name: st?.attributes?.friendly_name || ent.config_entry_id,
+            name: resolveEntityDisplayName(this._hass, ent.entity_id, st, ent.config_entry_id),
           });
         }
       }
@@ -5444,7 +5781,7 @@ class SmartClimateSchedulerOverviewCardEditor extends HTMLElement {
                 entry_id: ceId,
                 config_entry: ceId,
                 entity_id: eid,
-                name: st.attributes?.friendly_name || eid,
+                name: resolveEntityDisplayName(this._hass, eid, st, eid),
               });
             }
           }

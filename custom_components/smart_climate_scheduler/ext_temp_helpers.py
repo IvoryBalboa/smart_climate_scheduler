@@ -70,17 +70,30 @@ def _score_external_temp_number_candidate(hass: Any, reg_entry: Any) -> int | No
     tkey = str(getattr(reg_entry, "translation_key", "") or "")
     orig_name = str(getattr(reg_entry, "original_name", "") or "")
     custom_name = str(getattr(reg_entry, "name", "") or "")
-    friendly_name = ""
-    states_mgr = getattr(hass, "states", None) if hass else None
-    if states_mgr:
-        st_obj = states_mgr.get(ent_id)
-        if st_obj:
-            friendly_name = str((getattr(st_obj, "attributes", None) or {}).get("friendly_name") or "")
+    device_name = ""
+    dev_id = getattr(reg_entry, "device_id", None)
+    if dev_id and hass is not None:
+        try:
+            from homeassistant.helpers import device_registry as dr
 
+            dev_reg = dr.async_get(hass)
+            dev_entry = dev_reg.async_get(dev_id) if dev_reg and hasattr(dev_reg, "async_get") else None
+            if dev_entry is not None:
+                device_name = str(getattr(dev_entry, "name_by_user", None) or getattr(dev_entry, "name", "") or "")
+        except Exception:
+            device_name = ""
     id_and_key = f"{ent_id} {tkey}"
-    full_text = f"{ent_id} {tkey} {orig_name} {custom_name} {friendly_name}"
+    registry_text = f"{ent_id} {tkey} {orig_name} {custom_name} {device_name}"
     if _EXT_TEMP_EXCLUDE_RE.search(id_and_key) or _EXT_TEMP_EXCLUDE_RE.search(orig_name):
         return None
+    friendly_name = ""
+    if not _EXT_TEMP_MATCH_RE.search(registry_text):
+        states_mgr = getattr(hass, "states", None) if hass else None
+        if states_mgr:
+            st_obj = states_mgr.get(ent_id)
+            if st_obj:
+                friendly_name = str((getattr(st_obj, "attributes", None) or {}).get("friendly_name") or "")
+    full_text = f"{registry_text} {friendly_name}"
     if not _EXT_TEMP_MATCH_RE.search(full_text):
         return None
 
