@@ -20,7 +20,6 @@ from .const import (
     DEFAULT_FALLBACK_COOLING_RATE,
     STORAGE_DELAY_SAVE_SECONDS,
 )
-from .burner_cycles import serialize_burner_cycle_stats
 from .helpers import (
     calculate_overall_average,
     normalize_custom_presets,
@@ -277,8 +276,6 @@ def _normalize_patch(patch: dict) -> dict:
             cleaned_patch[k] = serialize_active_session(v)
         elif k == "preheat_state":
             cleaned_patch[k] = serialize_preheat_state(v)
-        elif k == "burner_cycle_stats":
-            cleaned_patch[k] = serialize_burner_cycle_stats(v)
         elif k == "window_state":
             cleaned_patch[k] = serialize_window_state(v)
         elif k == "profiles" and isinstance(v, Mapping):
@@ -321,7 +318,6 @@ class ClimateSchedulerStorage:
                 "idle_correction_trv_profiles": {},
                 "active_session": None,
                 "preheat_state": None,
-                "burner_cycle_stats": None,
                 "window_state": None,
             }
             await self._store.async_save(data)
@@ -352,7 +348,9 @@ class ClimateSchedulerStorage:
                 data.pop("kickstart_trv_profiles", None)
             data["active_session"] = serialize_active_session(data.get("active_session"))
             data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
-            data["burner_cycle_stats"] = serialize_burner_cycle_stats(data.get("burner_cycle_stats"))
+            migrated_legacy_burner = "burner_cycle_stats" in data
+            if migrated_legacy_burner:
+                data.pop("burner_cycle_stats", None)
             data["window_state"] = serialize_window_state(data.get("window_state"))
             if "profiles" in data:
                 if isinstance(data.get("profiles"), Mapping) and data["profiles"]:
@@ -373,7 +371,7 @@ class ClimateSchedulerStorage:
                     data[CONF_CUSTOM_PRESETS] = norm_cp
                 else:
                     data.pop(CONF_CUSTOM_PRESETS, None)
-            if migrated_legacy_profiles:
+            if migrated_legacy_profiles or migrated_legacy_burner:
                 await self._store.async_save(data)
 
         self._cached_data = data

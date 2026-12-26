@@ -56,7 +56,6 @@ from .const import (
     CONF_AWAY_NEAR_PRESET,
     CONF_ANOMALY_DETECTION_ENABLED,
     CONF_ANOMALY_NO_HEAT_MINUTES,
-    CONF_ENABLE_DEBUG_SENSOR,
     CONF_ROOM_TEMP_EMA_MINUTES,
     CONF_SYNC_EXTERNAL_TEMP_TO_TRV,
     CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
@@ -66,7 +65,6 @@ from .const import (
     DAYS,
     DEFAULT_COOLDOWN_ENABLED,
     DEFAULT_CUSTOM_PRESETS,
-    DEFAULT_ENABLE_DEBUG_SENSOR,
     DEFAULT_FALLBACK_PRESET,
     DEFAULT_AWAY_PRESET,
     DEFAULT_AWAY_NEAR_PRESET,
@@ -421,12 +419,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                             data.get(CONF_ANOMALY_NO_HEAT_MINUTES),
                         ),
                         DEFAULT_ANOMALY_NO_HEAT_MINUTES,
-                    )
-                ),
-                CONF_ENABLE_DEBUG_SENSOR: bool(
-                    options.get(
-                        CONF_ENABLE_DEBUG_SENSOR,
-                        data.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR),
                     )
                 ),
             }
@@ -1202,9 +1194,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 except (ValueError, TypeError):
                     anom_mins = DEFAULT_ANOMALY_NO_HEAT_MINUTES
             self.settings_data[CONF_ANOMALY_NO_HEAT_MINUTES] = anom_mins
-            self.settings_data[CONF_ENABLE_DEBUG_SENSOR] = bool(
-                user_input.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR)
-            )
             return await self.async_step_settings()
 
         self._ensure_valid_direct_presets_in_settings()
@@ -1231,7 +1220,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                         min=0, max=240, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX
                     )
                 ),
-                vol.Optional(CONF_ENABLE_DEBUG_SENSOR): BooleanSelector(),
             }
         )
         return self.async_show_form(

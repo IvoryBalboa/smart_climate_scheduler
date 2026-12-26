@@ -26,7 +26,6 @@ from .const import (
     CONF_COOLDOWN_ENABLED,
     CONF_CUSTOM_PRESETS,
     CONF_DEFAULT_PRESET,
-    CONF_ENABLE_DEBUG_SENSOR,
     CONF_ENABLE_SELF_LEARNING,
     CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
     CONF_FALLBACK_TOLERANCE,
@@ -48,7 +47,6 @@ from .const import (
     DEFAULT_ANOMALY_DETECTION_ENABLED,
     DEFAULT_COOLDOWN_ENABLED,
     DEFAULT_CUSTOM_PRESETS,
-    DEFAULT_ENABLE_DEBUG_SENSOR,
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_PRESET,
     DEFAULT_FALLBACK_TOLERANCE,
@@ -596,26 +594,6 @@ ENTITY_SLUG_SUFFIXES: dict[str, dict[str, str]] = {
         "nl": "afwijking",
         "pl": "anomalia",
     },
-    # Debug sensor
-    "diagnostics": {
-        "de": "diagnose",
-        "en": "diagnostics",
-        "es": "diagnostico",
-        "fr": "diagnostic",
-        "it": "diagnosi",
-        "nl": "diagnose",
-        "pl": "diagnostyka",
-    },
-    # Burner cycle diagnostic sensor
-    "burner_cycles": {
-        "de": "brenner_takte",
-        "en": "burner_cycles",
-        "es": "ciclos_quemador",
-        "fr": "cycles_bruleur",
-        "it": "cicli_bruciatore",
-        "nl": "brandercycli",
-        "pl": "cykle_palnika",
-    },
     # Select entity
     "schedule_profile": {
         "de": "zeitplan_profil",
@@ -652,8 +630,6 @@ ENTITY_SLUG_KEY_ALIASES: dict[str, str] = {
     "binary_vorheizen": "binary_preheat",
     "binary_abkuehlen": "binary_cooldown",
     "binary_anomalie": "binary_anomaly",
-    "diagnose": "diagnostics",
-    "brenner_takte": "burner_cycles",
     "zeitplan_profil": "schedule_profile",
 }
 
@@ -2335,33 +2311,22 @@ async def async_sync_entity_registry_disabled(hass: Any, config_entry: Any) -> N
         )
         _sync_entity("binary_sensor", f"{config_entry.entry_id}_anomaly", anomaly_on)
 
-        # 5. Diagnose-Sensor (sensor.<entry_id>_debug)
-        debug_on = bool(
-            config_entry.options.get(
-                CONF_ENABLE_DEBUG_SENSOR,
-                config_entry.data.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR),
+        # 5. Veraltete Entitäten rückstandsfrei aus der Entity Registry entfernen
+        for deprecated_domain, deprecated_uid, label in (
+            ("switch", f"{config_entry.entry_id}_hvac_off_on_target", "Veralteter Schalter"),
+            ("sensor", f"{config_entry.entry_id}_debug", "Entfernter Diagnose-Sensor"),
+            ("sensor", f"{config_entry.entry_id}_burner_cycles", "Entfernter Brenner-Takt-Sensor"),
+        ):
+            deprecated_ent_id = ent_reg.async_get_entity_id(
+                deprecated_domain, DOMAIN, deprecated_uid
             )
-        )
-        _sync_entity("sensor", f"{config_entry.entry_id}_debug", debug_on)
-
-        # 6. Brenner-Takt-Diagnose-Sensor (sensor.<entry_id>_burner_cycles)
-        raw_burner = config_entry.options.get(
-            CONF_HEATING_ACTIVE_SENSOR,
-            config_entry.data.get(CONF_HEATING_ACTIVE_SENSOR),
-        )
-        burner_configured = bool(isinstance(raw_burner, str) and raw_burner.strip())
-        _sync_entity("sensor", f"{config_entry.entry_id}_burner_cycles", burner_configured)
-
-        # 6. Veralteten Schalter "Abschaltung bei Zieltemperatur" rückstandsfrei aus der Entity Registry entfernen
-        old_target_off_id = ent_reg.async_get_entity_id(
-            "switch", DOMAIN, f"{config_entry.entry_id}_hvac_off_on_target"
-        )
-        if old_target_off_id and hasattr(ent_reg, "async_remove"):
-            ent_reg.async_remove(old_target_off_id)
-            _LOGGER.info(
-                "Veralteter Schalter '%s' wurde aus der Entity Registry entfernt.",
-                old_target_off_id,
-            )
+            if deprecated_ent_id and hasattr(ent_reg, "async_remove"):
+                ent_reg.async_remove(deprecated_ent_id)
+                _LOGGER.info(
+                    "%s '%s' wurde aus der Entity Registry entfernt.",
+                    label,
+                    deprecated_ent_id,
+                )
     except Exception as err:
         _LOGGER.debug("Fehler beim Synchronisieren der Entity-Registry Deaktivierung: %s", err)
 

@@ -22,14 +22,6 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .anomaly import evaluate_and_update_anomaly
-from .burner_cycles import (
-    SmartClimateSchedulerBurnerCyclesSensor,
-    refresh_group_burner_cycle_sensors,
-    restore_burner_cycle_stats,
-    serialize_burner_cycle_stats,
-    update_burner_cycle_tracker,
-)
-from .debug import SmartClimateSchedulerDebugSensor
 from .evaluation import evaluate_state, invalidate_eval_cache
 from .events import evaluate_and_fire_device_triggers
 from .cooling_rate import (
@@ -98,7 +90,6 @@ from .helpers import (
 from .const import (
     CONF_CLIMATE_ENTITY,
     CONF_CUSTOM_PRESETS,
-    CONF_ENABLE_DEBUG_SENSOR,
     CONF_OUTSIDE_TEMP_SENSOR,
     CONF_OUTSIDE_WEATHER_ENTITY,
     CONF_HEATING_ACTIVE_SENSOR,
@@ -111,7 +102,6 @@ from .const import (
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     CONF_ZONE_HOME_ENTITY,
     CONF_ZONE_AWAY_NEAR_ENTITY,
-    DEFAULT_ENABLE_DEBUG_SENSOR,
     DEFAULT_ENABLE_SELF_LEARNING,
     DEFAULT_FALLBACK_HEATING_RATE,
     DEFAULT_FALLBACK_COOLING_RATE,
@@ -299,22 +289,12 @@ async def async_setup_entry(
             )
     bind_entry_runtime(hass, config_entry, domain_data)
 
-    raw_burner_cfg = (
-        config_entry.options.get(CONF_HEATING_ACTIVE_SENSOR)
-        or config_entry.data.get(CONF_HEATING_ACTIVE_SENSOR)
-    )
-    if isinstance(raw_burner_cfg, str) and raw_burner_cfg.strip() and stored_data.get("burner_cycle_stats"):
-        restore_burner_cycle_stats(hass, raw_burner_cfg, stored_data.get("burner_cycle_stats"))
-
     main_sensor = SmartClimateSchedulerSensor(config_entry, hass=hass)
     heating_rate_sensor = SmartClimateSchedulerHeatingRateSensor(config_entry, hass=hass)
     cooling_rate_sensor = SmartClimateSchedulerCoolingRateSensor(config_entry, hass=hass)
     next_action_sensor = SmartClimateSchedulerNextActionSensor(config_entry, hass=hass)
-    debug_sensor = SmartClimateSchedulerDebugSensor(config_entry, main_sensor, hass=hass)
-    burner_cycles_sensor = SmartClimateSchedulerBurnerCyclesSensor(config_entry, hass=hass)
 
     domain_data["main_sensor"] = main_sensor
-    domain_data["burner_cycles_sensor"] = burner_cycles_sensor
     register_entry_entities(
         hass,
         config_entry.entry_id,
@@ -323,8 +303,6 @@ async def async_setup_entry(
             heating_rate_sensor,
             cooling_rate_sensor,
             next_action_sensor,
-            debug_sensor,
-            burner_cycles_sensor,
         ],
     )
 
@@ -334,8 +312,6 @@ async def async_setup_entry(
             heating_rate_sensor,
             cooling_rate_sensor,
             next_action_sensor,
-            debug_sensor,
-            burner_cycles_sensor,
         ],
         False,
     )
@@ -462,28 +438,8 @@ async def async_setup_entry(
         await save_fn({"active_session": sess})
 
     # Echte Gesamtraten-Bewertung der Aufheizrate & Lernen in die Außentemperatur-Matrix (ausschließlich beim eigenständigen Vorheizen)
-    async def _async_update_burner_cycle_stats(now_ref: datetime | None = None) -> None:
-        if not heating_active_sensor:
-            return
-        tracker_snap, completed_cycle = update_burner_cycle_tracker(
-            hass,
-            heating_active_sensor,
-            now_dt=now_ref or dt_util.now(),
-        )
-        if completed_cycle is not None and tracker_snap is not None:
-            serialized = serialize_burner_cycle_stats(
-                tracker_snap,
-                burner_sensor=heating_active_sensor,
-            )
-            if serialized is not None:
-                save_fn = _resolve_storage_save_fn(storage, prefer_delayed=False)
-                if callable(save_fn):
-                    await save_fn({"burner_cycle_stats": serialized})
-        refresh_group_burner_cycle_sensors(hass, heating_active_sensor)
-
     async def async_check_heating_session(event=None):
         now_dt = dt_util.now()
-        await _async_update_burner_cycle_stats(now_dt)
         is_burner_on = _is_burner_active()
         is_preheating, eval_preheat_target_t = _get_preheat_eval_info()
         climate_mode = get_target_hvac_mode(domain_data)
@@ -906,7 +862,6 @@ async def async_setup_entry(
             domain_data,
             schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
         )
-        async_write_ha_state_if_enabled(debug_sensor)
 
     def _schedule_trv_ext_temp_timer(delay_sec: float) -> None:
         clear_trv_ext_temp_timer(domain_data)
@@ -950,7 +905,6 @@ async def async_setup_entry(
                 schedule_ext_temp_fn=_schedule_trv_ext_temp_timer,
             )
             await _async_sync_preheat_state()
-        await _async_update_burner_cycle_stats()
 
     async_apply_schedule_to_climate_local = _async_apply_schedule_wrapper
     # Alias lokal behalten für Listener/Timer innerhalb async_setup_entry
@@ -1184,28 +1138,21 @@ async def async_setup_entry(
         if ent_id.startswith("person."):
             if old_val != new_val:
                 return True
-            debug_enabled = bool(
-                config_entry.options.get(
-                    CONF_ENABLE_DEBUG_SENSOR,
-                    config_entry.data.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR),
-                )
+            near_dist = _safe_float(
+                config_entry.options.get(CONF_NEAR_DISTANCE, config_entry.data.get(CONF_NEAR_DISTANCE)),
+                DEFAULT_NEAR_DISTANCE,
+                allow_zero_or_negative=True,
             )
-            if not debug_enabled:
-                near_dist = _safe_float(
-                    config_entry.options.get(CONF_NEAR_DISTANCE, config_entry.data.get(CONF_NEAR_DISTANCE)),
-                    DEFAULT_NEAR_DISTANCE,
-                    allow_zero_or_negative=True,
-                )
-                if near_dist is None or near_dist <= 0.0:
-                    return False
-                states_mgr = getattr(hass, "states", None)
-                home_st = states_mgr.get(zone_home_entity) if (states_mgr and zone_home_entity) else None
-                if home_st is not None and getattr(home_st, "state", None) is not None:
-                    try:
-                        if int(home_st.state) > 0:
-                            return False
-                    except (ValueError, TypeError):
-                        pass
+            if near_dist is None or near_dist <= 0.0:
+                return False
+            states_mgr = getattr(hass, "states", None)
+            home_st = states_mgr.get(zone_home_entity) if (states_mgr and zone_home_entity) else None
+            if home_st is not None and getattr(home_st, "state", None) is not None:
+                try:
+                    if int(home_st.state) > 0:
+                        return False
+                except (ValueError, TypeError):
+                    pass
             old_attrs = getattr(old_state, "attributes", None) or {}
             new_attrs = getattr(new_state, "attributes", None) or {}
             for coord_key in ("latitude", "longitude"):
@@ -1454,7 +1401,6 @@ async def async_setup_entry(
             bool(prev_snap.get("window_open", False)),
             tuple(prev_snap.get("unavailable_entities", [])),
         )
-        prev_unavail = prev_snap.get("unavailable_minutes", 0.0)
         new_snap = evaluate_and_update_anomaly(hass, config_entry, domain_data)
         new_key = (
             bool(new_snap.get("active", False)),
@@ -1465,14 +1411,12 @@ async def async_setup_entry(
             bool(new_snap.get("window_open", False)),
             tuple(new_snap.get("unavailable_entities", [])),
         )
-        new_unavail = new_snap.get("unavailable_minutes", 0.0)
         anomaly_ent = domain_data.get("anomaly_binary_sensor")
 
         if new_key != prev_key:
             domain_data["_anomaly_unchanged_ticks"] = 0
             if anomaly_ent is not None:
                 async_write_ha_state_if_enabled(anomaly_ent)
-            async_write_ha_state_if_enabled(debug_sensor)
             evaluate_and_fire_device_triggers(
                 hass, config_entry, domain_data, anomaly_only=True
             )
@@ -1482,16 +1426,10 @@ async def async_setup_entry(
                 domain_data["_anomaly_unchanged_ticks"] = 0
                 if anomaly_ent is not None:
                     async_write_ha_state_if_enabled(anomaly_ent)
-                async_write_ha_state_if_enabled(debug_sensor)
             else:
                 domain_data["_anomaly_unchanged_ticks"] = ticks
         else:
             domain_data["_anomaly_unchanged_ticks"] = 0
-            if new_unavail != prev_unavail:
-                async_write_ha_state_if_enabled(debug_sensor)
-
-        if heating_active_sensor:
-            await _async_update_burner_cycle_stats(now_dt if isinstance(now_dt, datetime) else None)
 
         # Pausierte Vorheiz-Session (>= 15 Min idle oder fehlendes Idle-Event) zeitnah abschließen
         active_sess = domain_data.get("active_session")

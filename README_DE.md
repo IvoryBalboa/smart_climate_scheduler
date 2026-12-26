@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.1.0)
+# Smart Climate Scheduler (v4.1.1)
 
 [English](README.md) | **Deutsch**
 
@@ -67,7 +67,7 @@ Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen → Smar
 1. **Raum & Geräte:** Name, Thermostate, optionaler Raumsensor (inkl. EMA & TRV-Sync), Brenner-Sensor, Standard-Preset.
 2. **Fenster & Türen:** Optionale Kontakte, Heizpause an/aus, Öffnungs-/Schließverzögerung (`0–60 Min`).
 3. **Thermik & Regelung:** Außensensor/Wetter, Vorheizen/Auskühlen, Lernmodus, Fallback-Raten, Hysterese, Mitheizen, Idle-Korrektur.
-4. **Anwesenheit & Diagnose:** Home-/Nahzone, Distanzschwelle (`0,5 km`), Abwesenheits-Presets, Anomalie-Schwelle, Diagnose-Sensor.
+4. **Anwesenheit & Anomalie-Wächter:** Home-/Nahzone, Distanzschwelle (`0,5 km`), Abwesenheits-Presets, Anomalie-Schwelle.
 
 ---
 
@@ -116,7 +116,6 @@ Nur `climate.<raum>` ist zwingend erforderlich; optionale Sensoren/Schalter kön
 | `binary_sensor.<raum>_vorheizen` (`_preheat`) | Binary Sensor | `on` während Vorheizen (`start_time`, `duration_minutes`) | Bei Vorheizen = An |
 | `binary_sensor.<raum>_abkuehlen` (`_cooldown`) | Binary Sensor | `on` während Auskühlen (`start_time`, `duration_minutes`) | Bei Abkühlen = An |
 | `binary_sensor.<raum>_anomalie` (`_anomaly`) | Binary Sensor | Problem-Sensor (`thermostat_unavailable`, `no_heating_response`, `sensor_frozen`) | Aktiv |
-| `sensor.<raum>_diagnose` (`_diagnostics`) | Sensor | Interner Thermik-, Zonen- & Idle-Korrektur-Status | Aus |
 | `switch.<raum>_adaptives_lernen` (`_self_learning`) | Switch | Adaptives Lernen ein/aus | Aktiv |
 | `switch.<raum>_vorheizen` (`_preheat`) | Switch | Vorheizen ein/aus | Aktiv |
 | `switch.<raum>_auskuehlen` (`_cooldown`) | Switch | Vorzeitiges Auskühlen ein/aus | Aktiv |

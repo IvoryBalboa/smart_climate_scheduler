@@ -38,7 +38,6 @@ from .helpers import (
     unbind_entry_runtime,
     unregister_entry_entities,
 )
-from .burner_cycles import clear_burner_cycle_trackers
 from .evaluation import invalidate_eval_cache
 from .events import evaluate_and_fire_device_triggers
 from .frontend_api import async_register_frontend_and_ws
@@ -279,15 +278,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if migrated_store:
         await storage.async_save_data(migrated_store)
 
-    if has_legacy_data or has_legacy_options:
+    has_legacy_debug_data = "enable_debug_sensor" in entry_data_dict
+    has_legacy_debug_options = "enable_debug_sensor" in entry_options
+    if has_legacy_data or has_legacy_options or has_legacy_debug_data or has_legacy_debug_options:
+        removed_keys = legacy_keys + ("enable_debug_sensor",)
         update_kwargs: dict = {}
-        if has_legacy_data:
+        if has_legacy_data or has_legacy_debug_data:
             update_kwargs["data"] = {
-                k: v for k, v in entry_data_dict.items() if k not in legacy_keys
+                k: v for k, v in entry_data_dict.items() if k not in removed_keys
             }
-        if has_legacy_options:
+        if has_legacy_options or has_legacy_debug_options:
             update_kwargs["options"] = {
-                k: v for k, v in entry_options.items() if k not in legacy_keys
+                k: v for k, v in entry_options.items() if k not in removed_keys
             }
         config_entries_mgr = getattr(hass, "config_entries", None)
         if config_entries_mgr and hasattr(config_entries_mgr, "async_update_entry"):
@@ -939,7 +941,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if isinstance(v, dict) and not str(k).startswith("_")
         ]
         if not remaining_entries:
-            clear_burner_cycle_trackers(hass)
             clear_startup_grace_state(hass)
             invalidate_weather_forecast_cache(hass)
             clear_shared_zone_cache(hass)

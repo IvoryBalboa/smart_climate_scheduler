@@ -679,7 +679,6 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             "locked_cooldown_slot_key",
             "locked_cooldown_duration",
             "cooldown_latched",
-            "burner_group_info",
             "_eval_cache",
         )
         saved_state = {k: domain_data.get(k) for k in state_keys if k in domain_data}

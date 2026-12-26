@@ -55,8 +55,7 @@
           "away_preset": "Preset bij afwezigheid (Away)",
           "preheat_ignores_away": "Voorverwarmen ondanks afwezigheid",
           "anomaly_detection_enabled": "Anomalie- & hardwarebewaking inschakelen (geen opwarming, thermostaat offline, sensor bevroren)",
-          "anomaly_no_heat_minutes": "Drempel zonder opwarming bij actieve brander (minuten, 0 = uit)",
-          "enable_debug_sensor": "Diagnose- / debugsensor inschakelen"
+          "anomaly_no_heat_minutes": "Drempel zonder opwarming bij actieve brander (minuten, 0 = uit)"
         }
       }
     },
@@ -135,8 +134,7 @@
           "away_preset": "Preset bij afwezigheid (Away)",
           "preheat_ignores_away": "Voorverwarmen ondanks afwezigheid",
           "anomaly_detection_enabled": "Anomalie- & hardwarebewaking inschakelen (geen opwarming, thermostaat offline, sensor bevroren)",
-          "anomaly_no_heat_minutes": "Drempel zonder opwarming bij actieve brander (minuten, 0 = uit)",
-          "enable_debug_sensor": "Diagnose- / debugsensor inschakelen"
+          "anomaly_no_heat_minutes": "Drempel zonder opwarming bij actieve brander (minuten, 0 = uit)"
         }
       },
       "schedule_menu": {
@@ -640,103 +638,6 @@
           },
           "average": {
             "name": "Gemiddelde afkoelsnelheid"
-          }
-        }
-      },
-      "debug": {
-        "name": "Diagnose",
-        "state_attributes": {
-          "profile": {
-            "name": "Profiel"
-          },
-          "preset": {
-            "name": "Actieve preset"
-          },
-          "active_slot": {
-            "name": "Actief tijdvak"
-          },
-          "next_slot": {
-            "name": "Volgend tijdvak"
-          },
-          "next_action": {
-            "name": "Volgende actie"
-          },
-          "preheat": {
-            "name": "Voorverwarmen details"
-          },
-          "cooldown": {
-            "name": "Afkoelen details"
-          },
-          "anomaly": {
-            "name": "Anomaliebewaking details"
-          },
-          "timestamp": {
-            "name": "Tijdstempel"
-          },
-          "zones": {
-            "name": "Zones & Aanwezigheid"
-          },
-          "temperatures": {
-            "name": "Temperaturen"
-          },
-          "thermal_parameters": {
-            "name": "Thermische parameters"
-          },
-          "settings": {
-            "name": "Instellingen"
-          },
-          "evaluation": {
-            "name": "Evaluatie & Berekeningen"
-          }
-        }
-      },
-      "burner_cycles": {
-        "name": "Brandercycli",
-        "state_attributes": {
-          "burner_sensor": {
-            "name": "Brandersensor"
-          },
-          "burner_active": {
-            "name": "Brander actief"
-          },
-          "current_cycle_minutes": {
-            "name": "Huidige cyclus (min)"
-          },
-          "short_cycle_threshold_minutes": {
-            "name": "Drempel korte cyclus (min)"
-          },
-          "short_cycles_today": {
-            "name": "Korte cycli vandaag (< 5 min)"
-          },
-          "avg_runtime_minutes": {
-            "name": "Gemiddelde looptijd (min)"
-          },
-          "avg_pause_minutes": {
-            "name": "Gemiddelde pauze (min)"
-          },
-          "bundled_cycles_today": {
-            "name": "Gebundelde cycli vandaag"
-          },
-          "bundling_rate_percent": {
-            "name": "Bundelingspercentage (%)"
-          },
-          "top_short_cycle_room": {
-            "name": "Kamer met meeste korte cycli"
-          },
-          "room_cycles_today": {
-            "name": "Kamercycli vandaag"
-          },
-          "room_solo_cycles_today": {
-            "name": "Kamer solocycli vandaag"
-          },
-          "room_solo_short_cycles_today": {
-            "name": "Kamer korte solocycli vandaag"
-          },
-          "room_coupled_cycles_today": {
-            "name": "Gekoppelde kamercycli vandaag"
-          },
-          "last_cycle": {
-            "name": "Laatste cyclus"
           }
         }
       }

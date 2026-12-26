@@ -55,8 +55,7 @@
           "away_preset": "Preset When Away",
           "preheat_ignores_away": "Preheat while away",
           "anomaly_detection_enabled": "Enable anomaly & hardware guard (no warming, unavailable thermostat, frozen sensor)",
-          "anomaly_no_heat_minutes": "No-warming anomaly threshold while burner active (minutes, 0 = disabled)",
-          "enable_debug_sensor": "Enable diagnostics / debug sensor"
+          "anomaly_no_heat_minutes": "No-warming anomaly threshold while burner active (minutes, 0 = disabled)"
         }
       }
     },
@@ -135,8 +134,7 @@
           "away_preset": "Preset When Away",
           "preheat_ignores_away": "Preheat while away",
           "anomaly_detection_enabled": "Enable anomaly & hardware guard (no warming, unavailable thermostat, frozen sensor)",
-          "anomaly_no_heat_minutes": "No-warming anomaly threshold while burner active (minutes, 0 = disabled)",
-          "enable_debug_sensor": "Enable diagnostics / debug sensor"
+          "anomaly_no_heat_minutes": "No-warming anomaly threshold while burner active (minutes, 0 = disabled)"
         }
       },
       "schedule_menu": {
@@ -640,103 +638,6 @@
           },
           "average": {
             "name": "Average Cooling Rate"
-          }
-        }
-      },
-      "debug": {
-        "name": "Diagnostics",
-        "state_attributes": {
-          "profile": {
-            "name": "Profile"
-          },
-          "preset": {
-            "name": "Active Preset"
-          },
-          "active_slot": {
-            "name": "Active Slot"
-          },
-          "next_slot": {
-            "name": "Next Slot"
-          },
-          "next_action": {
-            "name": "Next Action"
-          },
-          "preheat": {
-            "name": "Preheat Details"
-          },
-          "cooldown": {
-            "name": "Cooldown Details"
-          },
-          "anomaly": {
-            "name": "Anomaly Guard Details"
-          },
-          "timestamp": {
-            "name": "Timestamp"
-          },
-          "zones": {
-            "name": "Zones & Presence"
-          },
-          "temperatures": {
-            "name": "Temperatures"
-          },
-          "thermal_parameters": {
-            "name": "Thermal Parameters"
-          },
-          "settings": {
-            "name": "Settings"
-          },
-          "evaluation": {
-            "name": "Evaluation & Calculations"
-          }
-        }
-      },
-      "burner_cycles": {
-        "name": "Burner Cycles",
-        "state_attributes": {
-          "burner_sensor": {
-            "name": "Burner Sensor"
-          },
-          "burner_active": {
-            "name": "Burner Active"
-          },
-          "current_cycle_minutes": {
-            "name": "Current Cycle (min)"
-          },
-          "short_cycle_threshold_minutes": {
-            "name": "Short-Cycle Threshold (min)"
-          },
-          "short_cycles_today": {
-            "name": "Short Cycles Today (< 5 min)"
-          },
-          "avg_runtime_minutes": {
-            "name": "Average Runtime (min)"
-          },
-          "avg_pause_minutes": {
-            "name": "Average Pause (min)"
-          },
-          "bundled_cycles_today": {
-            "name": "Bundled Cycles Today"
-          },
-          "bundling_rate_percent": {
-            "name": "Bundling Rate (%)"
-          },
-          "top_short_cycle_room": {
-            "name": "Top Short-Cycle Room"
-          },
-          "room_cycles_today": {
-            "name": "Room Cycles Today"
-          },
-          "room_solo_cycles_today": {
-            "name": "Room Solo Cycles Today"
-          },
-          "room_solo_short_cycles_today": {
-            "name": "Room Solo Short Cycles Today"
-          },
-          "room_coupled_cycles_today": {
-            "name": "Room Coupled Cycles Today"
-          },
-          "last_cycle": {
-            "name": "Last Cycle"
           }
         }
       }

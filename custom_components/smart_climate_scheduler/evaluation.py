@@ -58,7 +58,6 @@ from .helpers import (
     get_effective_window_open,
     get_forecast_temperature_for_window,
     get_ha_language,
-    get_heating_active_sensor,
     get_idle_correction_boost,
     get_preset_labels_map,
     get_preset_temperature,
@@ -67,7 +66,6 @@ from .helpers import (
     get_room_temp_sensor,
     get_window_delays,
     get_window_sensors,
-    is_burner_entity_active,
     parse_time,
     resolve_preset_key,
     resolve_room_temperatures,
@@ -463,19 +461,6 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
     room_temp_sensor = get_room_temp_sensor(config_entry)
     window_sensors = get_window_sensors(config_entry)
-    room_window_open = bool(eff_win_open or raw_win_open)
-
-    automation_enabled = bool(entry_data.get("automation_enabled", True)) if isinstance(entry_data, dict) else True
-    climate_mode = str(entry_data.get("climate_mode") or ("auto" if automation_enabled else "off")).strip().lower()
-
-    burner_sensor = get_heating_active_sensor(config_entry)
-    burner_active = is_burner_entity_active(hass, burner_sensor)
-    room_name = str(
-        getattr(config_entry, "title", None)
-        or (data.get("name") if isinstance(data, Mapping) else None)
-        or getattr(config_entry, "entry_id", "")
-        or ""
-    ).strip()
 
     use_weather_forecast = bool(
         options.get(
@@ -817,81 +802,12 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         else None
     )
 
-    if is_active_override and active_override_temp is not None and not preheat_takes_over_override:
-        eval_target_temp = active_override_temp
-    elif next_is_override and preheat_controls_preset and next_override_temp is not None:
-        eval_target_temp = next_override_temp
-    elif preheat_controls_preset and next_temp is not None and next_preset_name and next_preset_name != "none":
-        eval_target_temp = next_temp
-    elif preset != "none":
-        eval_target_temp = get_preset_temperature(
-            climate_state,
-            preset,
-            config_entry=config_entry,
-            custom_presets=custom_presets,
-            hass=hass,
-            domain_data=entry_data,
-        )
-    else:
-        eval_target_temp = active_temp
-
     opportunistic_heating_cfg = bool(
         options.get(
             CONF_OPPORTUNISTIC_HEATING,
             data.get(CONF_OPPORTUNISTIC_HEATING, DEFAULT_OPPORTUNISTIC_HEATING),
         )
     )
-    rounded_measured_temp = (
-        round_temp_half_up(real_measured_temp) if real_measured_temp is not None else None
-    )
-    rounded_eval_target_temp = (
-        round_temp_half_up(eval_target_temp) if eval_target_temp is not None else None
-    )
-    is_opp_deadband_eval = bool(
-        opportunistic_heating_cfg
-        and burner_active
-        and rounded_eval_target_temp is not None
-        and rounded_measured_temp is not None
-        and round(rounded_eval_target_temp - tolerance, 2) < rounded_measured_temp < rounded_eval_target_temp
-        and not bool(entry_data.get("_two_point_heating_cycle", False))
-    )
-    if room_window_open or not automation_enabled or climate_mode == "off":
-        heating_role = "idle"
-    elif is_preheat_needed:
-        heating_role = "independent"
-    elif (
-        not is_cooling_down
-        and rounded_eval_target_temp is not None
-        and rounded_measured_temp is not None
-        and rounded_measured_temp < rounded_eval_target_temp
-        and (
-            rounded_measured_temp <= round(rounded_eval_target_temp - tolerance, 2)
-            or bool(entry_data.get("_two_point_heating_cycle", False))
-            or (
-                not is_opp_deadband_eval
-                and any(
-                    str((getattr(st_obj, "attributes", None) or {}).get("hvac_action") or "").strip().lower()
-                    == "heating"
-                    for st_obj in (
-                        [hass.states.get(cid) for cid in climate_entities] if (hass and climate_entities) else [climate_state]
-                    )
-                    if st_obj is not None
-                )
-            )
-        )
-    ):
-        heating_role = "independent"
-    else:
-        heating_role = "idle"
-
-    if isinstance(entry_data, dict):
-        entry_data["burner_group_info"] = {
-            "entry_id": getattr(config_entry, "entry_id", None),
-            "room_name": room_name,
-            "burner_sensor": burner_sensor,
-            "heating_role": heating_role,
-            "window_open": room_window_open,
-        }
 
     debug_info = {
         "zones": {

@@ -55,8 +55,7 @@
           "away_preset": "Tryb podczas nieobecności (Away)",
           "preheat_ignores_away": "Wstępne nagrzewanie mimo nieobecności",
           "anomaly_detection_enabled": "Włącz strażnika anomalii i sprzętu (brak nagrzewania, termostat offline, zamrożony czujnik)",
-          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)",
-          "enable_debug_sensor": "Włącz czujnik diagnostyczny / debugowania"
+          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)"
         }
       }
     },
@@ -135,8 +134,7 @@
           "away_preset": "Tryb podczas nieobecności (Away)",
           "preheat_ignores_away": "Wstępne nagrzewanie mimo nieobecności",
           "anomaly_detection_enabled": "Włącz strażnika anomalii i sprzętu (brak nagrzewania, termostat offline, zamrożony czujnik)",
-          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)",
-          "enable_debug_sensor": "Włącz czujnik diagnostyczny / debugowania"
+          "anomaly_no_heat_minutes": "Próg braku nagrzewania przy aktywnym palniku (minuty, 0 = wyłączone)"
         }
       },
       "schedule_menu": {
@@ -640,103 +638,6 @@
           },
           "average": {
             "name": "Średnia prędkość chłodzenia"
-          }
-        }
-      },
-      "debug": {
-        "name": "Diagnostyka",
-        "state_attributes": {
-          "profile": {
-            "name": "Profil"
-          },
-          "preset": {
-            "name": "Aktywny tryb"
-          },
-          "active_slot": {
-            "name": "Aktywny przedział"
-          },
-          "next_slot": {
-            "name": "Następny przedział"
-          },
-          "next_action": {
-            "name": "Następna akcja"
-          },
-          "preheat": {
-            "name": "Szczegóły nagrzewania"
-          },
-          "cooldown": {
-            "name": "Szczegóły chłodzenia"
-          },
-          "anomaly": {
-            "name": "Szczegóły strażnika anomalii"
-          },
-          "timestamp": {
-            "name": "Znacznik czasu"
-          },
-          "zones": {
-            "name": "Strefy i Obecność"
-          },
-          "temperatures": {
-            "name": "Temperatury"
-          },
-          "thermal_parameters": {
-            "name": "Parametry cieplne"
-          },
-          "settings": {
-            "name": "Ustawienia"
-          },
-          "evaluation": {
-            "name": "Ocena i Obliczenia"
-          }
-        }
-      },
-      "burner_cycles": {
-        "name": "Cykle palnika",
-        "state_attributes": {
-          "burner_sensor": {
-            "name": "Czujnik palnika"
-          },
-          "burner_active": {
-            "name": "Palnik aktywny"
-          },
-          "current_cycle_minutes": {
-            "name": "Bieżący cykl (min)"
-          },
-          "short_cycle_threshold_minutes": {
-            "name": "Próg krótkiego cyklu (min)"
-          },
-          "short_cycles_today": {
-            "name": "Krótkie cykle dzisiaj (< 5 min)"
-          },
-          "avg_runtime_minutes": {
-            "name": "Średni czas pracy (min)"
-          },
-          "avg_pause_minutes": {
-            "name": "Średnia przerwa (min)"
-          },
-          "bundled_cycles_today": {
-            "name": "Połączone cykle dzisiaj"
-          },
-          "bundling_rate_percent": {
-            "name": "Wskaźnik łączenia (%)"
-          },
-          "top_short_cycle_room": {
-            "name": "Pokój z najczęstszym krótkim cyklem"
-          },
-          "room_cycles_today": {
-            "name": "Cykle pokoju dzisiaj"
-          },
-          "room_solo_cycles_today": {
-            "name": "Samodzielne cykle dzisiaj"
-          },
-          "room_solo_short_cycles_today": {
-            "name": "Krótkie samodzielne cykle dzisiaj"
-          },
-          "room_coupled_cycles_today": {
-            "name": "Sprzężone cykle pokoju dzisiaj"
-          },
-          "last_cycle": {
-            "name": "Ostatni cykl"
           }
         }
       }

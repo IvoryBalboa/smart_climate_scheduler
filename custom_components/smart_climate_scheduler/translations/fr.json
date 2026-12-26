@@ -55,8 +55,7 @@
           "away_preset": "Préréglage en absence (Away)",
           "preheat_ignores_away": "Préchauffer malgré l'absence",
           "anomaly_detection_enabled": "Activer la surveillance d'anomalies et matériel (sans chauffe, thermostat hors ligne, capteur figé)",
-          "anomaly_no_heat_minutes": "Seuil sans chauffe avec brûleur actif (minutes, 0 = désactivé)",
-          "enable_debug_sensor": "Activer le capteur de diagnostic / débogage"
+          "anomaly_no_heat_minutes": "Seuil sans chauffe avec brûleur actif (minutes, 0 = désactivé)"
         }
       }
     },
@@ -135,8 +134,7 @@
           "away_preset": "Préréglage en absence (Away)",
           "preheat_ignores_away": "Préchauffer malgré l'absence",
           "anomaly_detection_enabled": "Activer la surveillance d'anomalies et matériel (sans chauffe, thermostat hors ligne, capteur figé)",
-          "anomaly_no_heat_minutes": "Seuil sans chauffe avec brûleur actif (minutes, 0 = désactivé)",
-          "enable_debug_sensor": "Activer le capteur de diagnostic / débogage"
+          "anomaly_no_heat_minutes": "Seuil sans chauffe avec brûleur actif (minutes, 0 = désactivé)"
         }
       },
       "schedule_menu": {
@@ -640,103 +638,6 @@
           },
           "average": {
             "name": "Taux de refroidissement moyen"
-          }
-        }
-      },
-      "debug": {
-        "name": "Diagnostic",
-        "state_attributes": {
-          "profile": {
-            "name": "Profil"
-          },
-          "preset": {
-            "name": "Préréglage actif"
-          },
-          "active_slot": {
-            "name": "Créneau actif"
-          },
-          "next_slot": {
-            "name": "Créneau suivant"
-          },
-          "next_action": {
-            "name": "Prochaine action"
-          },
-          "preheat": {
-            "name": "Détails du préchauffage"
-          },
-          "cooldown": {
-            "name": "Détails du refroidissement"
-          },
-          "anomaly": {
-            "name": "Détails surveillance anomalies"
-          },
-          "timestamp": {
-            "name": "Horodatage"
-          },
-          "zones": {
-            "name": "Zones & Présence"
-          },
-          "temperatures": {
-            "name": "Températures"
-          },
-          "thermal_parameters": {
-            "name": "Paramètres thermiques"
-          },
-          "settings": {
-            "name": "Paramètres"
-          },
-          "evaluation": {
-            "name": "Évaluation & Calculs"
-          }
-        }
-      },
-      "burner_cycles": {
-        "name": "Cycles du brûleur",
-        "state_attributes": {
-          "burner_sensor": {
-            "name": "Capteur du brûleur"
-          },
-          "burner_active": {
-            "name": "Brûleur actif"
-          },
-          "current_cycle_minutes": {
-            "name": "Cycle en cours (min)"
-          },
-          "short_cycle_threshold_minutes": {
-            "name": "Seuil de cycle court (min)"
-          },
-          "short_cycles_today": {
-            "name": "Cycles courts aujourd'hui (< 5 min)"
-          },
-          "avg_runtime_minutes": {
-            "name": "Durée moyenne (min)"
-          },
-          "avg_pause_minutes": {
-            "name": "Pause moyenne (min)"
-          },
-          "bundled_cycles_today": {
-            "name": "Cycles groupés aujourd'hui"
-          },
-          "bundling_rate_percent": {
-            "name": "Taux de groupement (%)"
-          },
-          "top_short_cycle_room": {
-            "name": "Pièce avec le plus de cycles courts"
-          },
-          "room_cycles_today": {
-            "name": "Cycles de la pièce aujourd'hui"
-          },
-          "room_solo_cycles_today": {
-            "name": "Cycles solo aujourd'hui"
-          },
-          "room_solo_short_cycles_today": {
-            "name": "Cycles courts solo aujourd'hui"
-          },
-          "room_coupled_cycles_today": {
-            "name": "Cycles couplés de la pièce aujourd'hui"
-          },
-          "last_cycle": {
-            "name": "Dernier cycle"
           }
         }
       }

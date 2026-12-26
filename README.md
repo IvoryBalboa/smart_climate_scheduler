@@ -1,4 +1,4 @@
-# Smart Climate Scheduler (v4.1.0)
+# Smart Climate Scheduler (v4.1.1)
 
 **English** | [Deutsch](README_DE.md)
 
@@ -68,7 +68,7 @@ Go to **Settings → Devices & Services → Add Integration → Smart Climate Sc
 1. **Room & Devices:** Name, thermostats (`climate.*`), optional room temperature sensor (with EMA smoothing & TRV sync), central burner sensor, default preset.
 2. **Windows & Doors:** Optional contact sensors, heating pause on/off, open/close delays (`0–60 min`).
 3. **Thermals & Control:** Outdoor sensor/weather entity, preheat/cooldown, adaptive learning, fallback rates, hysteresis, opportunistic heating, idle correction.
-4. **Presence & Diagnostics:** Home/near zones, distance threshold (`0.5 km`), away presets, anomaly threshold, optional diagnostics sensor.
+4. **Presence & Anomaly Watchdog:** Home/near zones, distance threshold (`0.5 km`), away presets, anomaly threshold.
 
 ---
 
@@ -117,7 +117,6 @@ Only `climate.<room>` is required; optional sensors and switches can be disabled
 | `binary_sensor.<room>_preheat` (`_vorheizen`) | Binary Sensor | `on` during preheating (`start_time`, `duration_minutes`) | Preheat on |
 | `binary_sensor.<room>_cooldown` (`_abkuehlen`) | Binary Sensor | `on` during cooldown (`start_time`, `duration_minutes`) | Cooldown on |
 | `binary_sensor.<room>_anomaly` (`_anomalie`) | Binary Sensor | Problem sensor (`thermostat_unavailable`, `no_heating_response`, `sensor_frozen`) | Enabled |
-| `sensor.<room>_diagnostics` (`_diagnose`) | Sensor | Internal thermal, zone, and idle-correction state | Disabled |
 | `switch.<room>_self_learning` (`_adaptives_lernen`) | Switch | Adaptive learning on/off | Enabled |
 | `switch.<room>_preheat` (`_vorheizen`) | Switch | Preheating on/off | Enabled |
 | `switch.<room>_cooldown` (`_auskuehlen`) | Switch | Early cooldown on/off | Enabled |

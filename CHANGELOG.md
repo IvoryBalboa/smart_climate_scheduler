@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.1.1 – Brenner-Takte & Debug-Sensor vollständig entfernt
+
+- **Rückstandsfreie Entfernung von Brenner-Takte & Debug-Sensor**: Die beiden Diagnose-Sensoren `sensor.<raum>_brenner_takte` (`burner_cycles.py`) und `sensor.<raum>_diagnose` (`debug.py`) sowie die zugehörige Option `enable_debug_sensor`, ungenutzte `burner_group_info`-Diagnosefelder, Entity-Slug-Einträge und sämtliche Übersetzungsschlüssel in `strings.json` und allen 7 Sprachen (`de`, `en`, `es`, `fr`, `it`, `nl`, `pl`) wurden vollständig entfernt.
+- **Automatische Migration beim Start & Reload**: Bereits angelegte Entitäten (`sensor.*_debug`, `sensor.*_burner_cycles`) werden beim Start automatisch aus der Home-Assistant-Entity-Registry entfernt; veraltete `burner_cycle_stats`-Einträge im Speicher (`ClimateSchedulerStorage`) sowie `enable_debug_sensor`-Schlüssel in `entry.data`/`entry.options` werden nahtlos bereinigt.
+- **Anomalie-Wächter bleibt unverändert erhalten**: `binary_sensor.<raum>_anomalie`, sämtliche Anomalie-Einstellungen, die Logik in `anomaly.py` sowie die Anomalie-Device-Trigger (`anomaly_detected` / `anomaly_cleared`) bleiben vollständig bestehen.
+
 ## v4.1.0 – Device Trigger für Automationen
 
 - **12 native Device Trigger (`device_trigger.py`)**: Alle Raum-Geräte bieten in der Home-Assistant-Automations-UI direkt unter **„Wenn → Gerät“** Event-basierte Auslöser für Vorheizen (`preheat_started`/`preheat_ended`), Abkühlen (`cooldown_started`/`cooldown_ended`), Overrides (`override_started`/`override_ended`, inkl. Quelle `climate_manual` vs. `schedule_or_service`), Preset-Wechsel (`preset_changed`), Fensterpause (`window_pause_started`/`window_pause_ended`), Anomalien (`anomaly_detected`/`anomaly_cleared`) sowie Zeitplanprofil-Wechsel (`profile_changed`).

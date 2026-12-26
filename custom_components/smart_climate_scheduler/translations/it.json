@@ -55,8 +55,7 @@
           "away_preset": "Modalità fuori casa (Away)",
           "preheat_ignores_away": "Preriscalda anche in assenza",
           "anomaly_detection_enabled": "Abilita controllo anomalie e hardware (mancato riscaldamento, termostato offline, sensore bloccato)",
-          "anomaly_no_heat_minutes": "Soglia senza riscaldamento con bruciatore attivo (minuti, 0 = disattivato)",
-          "enable_debug_sensor": "Attiva sensore di diagnostica / debug"
+          "anomaly_no_heat_minutes": "Soglia senza riscaldamento con bruciatore attivo (minuti, 0 = disattivato)"
         }
       }
     },
@@ -135,8 +134,7 @@
           "away_preset": "Modalità fuori casa (Away)",
           "preheat_ignores_away": "Preriscalda anche in assenza",
           "anomaly_detection_enabled": "Abilita controllo anomalie e hardware (mancato riscaldamento, termostato offline, sensore bloccato)",
-          "anomaly_no_heat_minutes": "Soglia senza riscaldamento con bruciatore attivo (minuti, 0 = disattivato)",
-          "enable_debug_sensor": "Attiva sensore di diagnostica / debug"
+          "anomaly_no_heat_minutes": "Soglia senza riscaldamento con bruciatore attivo (minuti, 0 = disattivato)"
         }
       },
       "schedule_menu": {
@@ -640,103 +638,6 @@
           },
           "average": {
             "name": "Tasso medio di raffreddamento"
-          }
-        }
-      },
-      "debug": {
-        "name": "Diagnosi",
-        "state_attributes": {
-          "profile": {
-            "name": "Profilo"
-          },
-          "preset": {
-            "name": "Preset attivo"
-          },
-          "active_slot": {
-            "name": "Fascia attiva"
-          },
-          "next_slot": {
-            "name": "Prossima fascia"
-          },
-          "next_action": {
-            "name": "Prossima azione"
-          },
-          "preheat": {
-            "name": "Dettagli preriscaldamento"
-          },
-          "cooldown": {
-            "name": "Dettagli raffreddamento"
-          },
-          "anomaly": {
-            "name": "Dettagli controllo anomalie"
-          },
-          "timestamp": {
-            "name": "Timestamp"
-          },
-          "zones": {
-            "name": "Zone e Presenza"
-          },
-          "temperatures": {
-            "name": "Temperature"
-          },
-          "thermal_parameters": {
-            "name": "Parametri termici"
-          },
-          "settings": {
-            "name": "Impostazioni"
-          },
-          "evaluation": {
-            "name": "Valutazione e Calcoli"
-          }
-        }
-      },
-      "burner_cycles": {
-        "name": "Cicli bruciatore",
-        "state_attributes": {
-          "burner_sensor": {
-            "name": "Sensore bruciatore"
-          },
-          "burner_active": {
-            "name": "Bruciatore attivo"
-          },
-          "current_cycle_minutes": {
-            "name": "Ciclo attuale (min)"
-          },
-          "short_cycle_threshold_minutes": {
-            "name": "Soglia ciclo breve (min)"
-          },
-          "short_cycles_today": {
-            "name": "Cicli brevi oggi (< 5 min)"
-          },
-          "avg_runtime_minutes": {
-            "name": "Durata media (min)"
-          },
-          "avg_pause_minutes": {
-            "name": "Pausa media (min)"
-          },
-          "bundled_cycles_today": {
-            "name": "Cicli combinati oggi"
-          },
-          "bundling_rate_percent": {
-            "name": "Tasso di combinazione (%)"
-          },
-          "top_short_cycle_room": {
-            "name": "Stanza con più cicli brevi"
-          },
-          "room_cycles_today": {
-            "name": "Cicli stanza oggi"
-          },
-          "room_solo_cycles_today": {
-            "name": "Cicli singoli stanza oggi"
-          },
-          "room_solo_short_cycles_today": {
-            "name": "Cicli brevi singoli oggi"
-          },
-          "room_coupled_cycles_today": {
-            "name": "Cicli accoppiati stanza oggi"
-          },
-          "last_cycle": {
-            "name": "Ultimo ciclo"
           }
         }
       }

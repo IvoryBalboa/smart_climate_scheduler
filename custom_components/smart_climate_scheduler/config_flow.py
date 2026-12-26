@@ -54,7 +54,6 @@ from .const import (
     CONF_AWAY_NEAR_PRESET,
     CONF_ANOMALY_DETECTION_ENABLED,
     CONF_ANOMALY_NO_HEAT_MINUTES,
-    CONF_ENABLE_DEBUG_SENSOR,
     CONF_ROOM_TEMP_EMA_MINUTES,
     CONF_SYNC_EXTERNAL_TEMP_TO_TRV,
     CONF_EXTERNAL_TEMP_NUMBER_ENTITIES,
@@ -64,7 +63,6 @@ from .const import (
     DAYS,
     DEFAULT_COOLDOWN_ENABLED,
     DEFAULT_CUSTOM_PRESETS,
-    DEFAULT_ENABLE_DEBUG_SENSOR,
     DEFAULT_FALLBACK_PRESET,
     DEFAULT_AWAY_PRESET,
     DEFAULT_AWAY_NEAR_PRESET,
@@ -505,9 +503,6 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 ),
             )
-            self._config_data[CONF_ENABLE_DEBUG_SENSOR] = bool(
-                user_input.get(CONF_ENABLE_DEBUG_SENSOR, DEFAULT_ENABLE_DEBUG_SENSOR)
-            )
 
             return self.async_create_entry(
                 title=self._config_data.get("name", "Room"),
@@ -559,9 +554,6 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         min=0, max=240, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX
                     )
                 ),
-                vol.Optional(
-                    CONF_ENABLE_DEBUG_SENSOR, default=DEFAULT_ENABLE_DEBUG_SENSOR
-                ): BooleanSelector(),
             }
         )
 

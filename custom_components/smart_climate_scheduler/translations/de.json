@@ -55,8 +55,7 @@
           "away_preset": "Preset bei vollständiger Abwesenheit (Away)",
           "preheat_ignores_away": "Vorheizen trotz Abwesenheit",
           "anomaly_detection_enabled": "Anomalie- & Hardware-Wächter aktivieren (Keine Erwärmung, Thermostat offline, Sensor eingefroren)",
-          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)",
-          "enable_debug_sensor": "Diagnose- / Debug-Sensor aktivieren"
+          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)"
         }
       }
     },
@@ -135,8 +134,7 @@
           "away_preset": "Preset bei vollständiger Abwesenheit (Away)",
           "preheat_ignores_away": "Vorheizen trotz Abwesenheit",
           "anomaly_detection_enabled": "Anomalie- & Hardware-Wächter aktivieren (Keine Erwärmung, Thermostat offline, Sensor eingefroren)",
-          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)",
-          "enable_debug_sensor": "Diagnose- / Debug-Sensor aktivieren"
+          "anomaly_no_heat_minutes": "Warnschwelle ohne Erwärmung bei aktivem Brenner (Minuten, 0 = aus)"
         }
       },
       "schedule_menu": {
@@ -640,103 +638,6 @@
           },
           "average": {
             "name": "Durchschnittliche Abkühlrate"
-          }
-        }
-      },
-      "debug": {
-        "name": "Diagnose",
-        "state_attributes": {
-          "profile": {
-            "name": "Profil"
-          },
-          "preset": {
-            "name": "Aktives Preset"
-          },
-          "active_slot": {
-            "name": "Aktiver Slot"
-          },
-          "next_slot": {
-            "name": "Nächster Slot"
-          },
-          "next_action": {
-            "name": "Nächste Aktion"
-          },
-          "preheat": {
-            "name": "Vorheizen Details"
-          },
-          "cooldown": {
-            "name": "Auskühlen Details"
-          },
-          "anomaly": {
-            "name": "Anomalie-Wächter Details"
-          },
-          "timestamp": {
-            "name": "Zeitstempel"
-          },
-          "zones": {
-            "name": "Zonen & Anwesenheit"
-          },
-          "temperatures": {
-            "name": "Temperaturen"
-          },
-          "thermal_parameters": {
-            "name": "Thermische Parameter"
-          },
-          "settings": {
-            "name": "Einstellungen"
-          },
-          "evaluation": {
-            "name": "Auswertung & Berechnungen"
-          }
-        }
-      },
-      "burner_cycles": {
-        "name": "Brenner-Takte",
-        "state_attributes": {
-          "burner_sensor": {
-            "name": "Brenner-Sensor"
-          },
-          "burner_active": {
-            "name": "Brenner aktiv"
-          },
-          "current_cycle_minutes": {
-            "name": "Aktueller Takt (Min)"
-          },
-          "short_cycle_threshold_minutes": {
-            "name": "Kurz-Takt-Schwelle (Min)"
-          },
-          "short_cycles_today": {
-            "name": "Kurz-Takte heute (< 5 Min)"
-          },
-          "avg_runtime_minutes": {
-            "name": "Durchschnittliche Laufzeit (Min)"
-          },
-          "avg_pause_minutes": {
-            "name": "Durchschnittliche Pause (Min)"
-          },
-          "bundled_cycles_today": {
-            "name": "Gebündelte Takte heute"
-          },
-          "bundling_rate_percent": {
-            "name": "Bündelungsquote (%)"
-          },
-          "top_short_cycle_room": {
-            "name": "Häufigster Kurz-Takt-Raum"
-          },
-          "room_cycles_today": {
-            "name": "Raum-Takte heute"
-          },
-          "room_solo_cycles_today": {
-            "name": "Raum-Solo-Takte heute"
-          },
-          "room_solo_short_cycles_today": {
-            "name": "Raum-Solo-Kurz-Takte heute"
-          },
-          "room_coupled_cycles_today": {
-            "name": "Gekoppelte Raum-Takte heute"
-          },
-          "last_cycle": {
-            "name": "Letzter Takt"
           }
         }
       }

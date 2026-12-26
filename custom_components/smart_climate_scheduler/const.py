@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "smart_climate_scheduler"
-VERSION = "4.1.0"
+VERSION = "4.1.1"
 
 CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_CLIMATE_ENTITIES = "climate_entities"
@@ -38,7 +38,6 @@ CONF_AWAY_PRESET = "away_preset"
 CONF_AWAY_NEAR_PRESET = "away_near_preset"
 CONF_ANOMALY_DETECTION_ENABLED = "anomaly_detection_enabled"
 CONF_ANOMALY_NO_HEAT_MINUTES = "anomaly_no_heat_minutes"
-CONF_ENABLE_DEBUG_SENSOR = "enable_debug_sensor"
 CONF_ROOM_TEMP_EMA_MINUTES = "room_temp_ema_minutes"
 CONF_SYNC_EXTERNAL_TEMP_TO_TRV = "sync_external_temp_to_trv"
 CONF_EXTERNAL_TEMP_NUMBER_ENTITIES = "external_temp_number_entities"
@@ -110,13 +109,11 @@ DEFAULT_USE_WEATHER_FORECAST_FOR_PREHEAT = False
 DEFAULT_PREHEAT_IGNORES_AWAY = True
 DEFAULT_ANOMALY_DETECTION_ENABLED = True
 DEFAULT_ANOMALY_NO_HEAT_MINUTES = 45
-DEFAULT_ENABLE_DEBUG_SENSOR = False
 
 ANOMALY_MIN_TEMP_RISE = 0.05
 ANOMALY_UNAVAILABLE_MINUTES = 5
 ANOMALY_FROZEN_DEMAND_MINUTES = 180
 ANOMALY_FROZEN_IDLE_MINUTES = 360
-BURNER_SHORT_CYCLE_MINUTES = 5.0
 
 # Standard-Defaults für Aufheizrate und Verlustrate in K/h (°C/h)
 DEFAULT_FALLBACK_HEATING_RATE = 1.0
