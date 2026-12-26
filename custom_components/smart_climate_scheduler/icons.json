@@ -1,0 +1,40 @@
+{
+  "triggers": {
+    "preheat_started": {
+      "trigger": "mdi:radiator"
+    },
+    "preheat_ended": {
+      "trigger": "mdi:radiator-off"
+    },
+    "cooldown_started": {
+      "trigger": "mdi:snowflake-thermometer"
+    },
+    "cooldown_ended": {
+      "trigger": "mdi:thermometer-check"
+    },
+    "override_started": {
+      "trigger": "mdi:hand-back-right"
+    },
+    "override_ended": {
+      "trigger": "mdi:calendar-sync"
+    },
+    "preset_changed": {
+      "trigger": "mdi:thermostat"
+    },
+    "window_pause_started": {
+      "trigger": "mdi:window-open-variant"
+    },
+    "window_pause_ended": {
+      "trigger": "mdi:window-closed-variant"
+    },
+    "anomaly_detected": {
+      "trigger": "mdi:alert-circle-outline"
+    },
+    "anomaly_cleared": {
+      "trigger": "mdi:check-circle-outline"
+    },
+    "profile_changed": {
+      "trigger": "mdi:calendar-account"
+    }
+  }
+}

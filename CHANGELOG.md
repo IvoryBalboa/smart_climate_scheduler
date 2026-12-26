@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.2.0 – Moderne Home-Assistant-Trigger (trigger.py & triggers.yaml)
+
+- **12 moderne Integrationstrigger für den neuen HA-2026-Automationseditor (`trigger.py` & `triggers.yaml`)**: Alle 12 Ereignisse (`preheat_started`, `preheat_ended`, `cooldown_started`, `cooldown_ended`, `override_started`, `override_ended`, `preset_changed`, `window_pause_started`, `window_pause_ended`, `anomaly_detected`, `anomaly_cleared`, `profile_changed`) stehen nun als eigenständige Home-Assistant-Trigger (`smart_climate_scheduler.<trigger>`) mit optionalem Raum-/Gerätefilter (`device_id`, einzeln, mehrfach oder leer für alle Räume) bereit.
+- **Eigene Trigger-Icons (`icons.json`) & vollständige Übersetzungen**: Sämtliche Trigger besitzen passende Material-Design-Icons in `icons.json` sowie vollständige Namen, Beschreibungen und Feldtexte unter `triggers` in `strings.json` und allen 7 Sprachen (`de`, `en`, `es`, `fr`, `it`, `nl`, `pl`).
+- **Bestehende Device-Trigger & Event-Bus bleiben erhalten**: `device_trigger.py` bleibt kompatibel bestehen und markiert Einträge nun explizit als primär (`metadata.secondary: false`) mit `CONF_PLATFORM` aus `homeassistant.const`; `smart_climate_scheduler_event` bleibt unverändert.
+
 ## v4.1.1 – Brenner-Takte & Debug-Sensor vollständig entfernt
 
 - **Rückstandsfreie Entfernung von Brenner-Takte & Debug-Sensor**: Die beiden Diagnose-Sensoren `sensor.<raum>_brenner_takte` (`burner_cycles.py`) und `sensor.<raum>_diagnose` (`debug.py`) sowie die zugehörige Option `enable_debug_sensor`, ungenutzte `burner_group_info`-Diagnosefelder, Entity-Slug-Einträge und sämtliche Übersetzungsschlüssel in `strings.json` und allen 7 Sprachen (`de`, `en`, `es`, `fr`, `it`, `nl`, `pl`) wurden vollständig entfernt.

@@ -683,5 +683,127 @@
       "anomaly_cleared": "Anomalía resuelta",
       "profile_changed": "Perfil de horario cambiado"
     }
+  },
+  "triggers": {
+    "preheat_started": {
+      "name": "Precalentamiento iniciado",
+      "description": "Se activa cuando una habitación comienza a precalentarse para el siguiente ajuste.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "preheat_ended": {
+      "name": "Precalentamiento finalizado",
+      "description": "Se activa cuando una habitación termina o detiene el precalentamiento.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "cooldown_started": {
+      "name": "Enfriamiento iniciado",
+      "description": "Se activa cuando una habitación empieza a enfriarse anticipadamente.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "cooldown_ended": {
+      "name": "Enfriamiento finalizado",
+      "description": "Se activa cuando termina el enfriamiento anticipado.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "override_started": {
+      "name": "Anulación iniciada",
+      "description": "Se activa cuando comienza una anulación manual o por servicio.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "override_ended": {
+      "name": "Anulación finalizada",
+      "description": "Se activa cuando finaliza o se reemplaza una anulación activa.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "preset_changed": {
+      "name": "Ajuste cambiado",
+      "description": "Se activa cada vez que cambia el ajuste activo de una habitación.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "window_pause_started": {
+      "name": "Pausa por ventana iniciada",
+      "description": "Se activa cuando la calefacción se pausa por una ventana o puerta abierta.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "window_pause_ended": {
+      "name": "Pausa por ventana finalizada",
+      "description": "Se activa cuando la calefacción se reanuda tras cerrar la ventana o puerta.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "anomaly_detected": {
+      "name": "Anomalía detectada",
+      "description": "Se activa cuando el monitor detecta una anomalía de calefacción o sensor.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "anomaly_cleared": {
+      "name": "Anomalía resuelta",
+      "description": "Se activa cuando se resuelven todas las anomalías activas de una habitación.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    },
+    "profile_changed": {
+      "name": "Perfil de horario cambiado",
+      "description": "Se activa cuando cambia el perfil de horario activo.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo de habitación",
+          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
+        }
+      }
+    }
   }
 }

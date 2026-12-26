@@ -683,5 +683,127 @@
       "anomaly_cleared": "Anomalia risolta",
       "profile_changed": "Profilo orario cambiato"
     }
+  },
+  "triggers": {
+    "preheat_started": {
+      "name": "Preriscaldamento avviato",
+      "description": "Si attiva quando una stanza inizia il preriscaldamento per il preset successivo.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "preheat_ended": {
+      "name": "Preriscaldamento terminato",
+      "description": "Si attiva quando una stanza completa o interrompe il preriscaldamento.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "cooldown_started": {
+      "name": "Raffreddamento avviato",
+      "description": "Si attiva quando una stanza inizia il raffreddamento anticipato.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "cooldown_ended": {
+      "name": "Raffreddamento terminato",
+      "description": "Si attiva quando il raffreddamento anticipato termina.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "override_started": {
+      "name": "Override avviato",
+      "description": "Si attiva quando viene attivato un override manuale o tramite servizio.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "override_ended": {
+      "name": "Override terminato",
+      "description": "Si attiva quando un override attivo termina o viene sostituito.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "preset_changed": {
+      "name": "Preset modificato",
+      "description": "Si attiva ogni volta che cambia il preset attivo di una stanza.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "window_pause_started": {
+      "name": "Pausa finestra avviata",
+      "description": "Si attiva quando il riscaldamento va in pausa per una finestra o porta aperta.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "window_pause_ended": {
+      "name": "Pausa finestra terminata",
+      "description": "Si attiva quando il riscaldamento riprende dopo la chiusura.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "anomaly_detected": {
+      "name": "Anomalia rilevata",
+      "description": "Si attiva quando il monitor rileva un'anomalia del riscaldamento o del sensore.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "anomaly_cleared": {
+      "name": "Anomalia risolta",
+      "description": "Si attiva quando tutte le anomalie attive della stanza sono risolte.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    },
+    "profile_changed": {
+      "name": "Profilo programmazione modificato",
+      "description": "Si attiva quando cambia il profilo di programmazione attivo.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo stanza",
+          "description": "Dispositivi stanza opzionali da monitorare. Lascia vuoto per tutte le stanze."
+        }
+      }
+    }
   }
 }

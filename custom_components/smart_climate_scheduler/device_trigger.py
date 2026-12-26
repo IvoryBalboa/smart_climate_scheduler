@@ -42,6 +42,7 @@ async def async_get_triggers(
             CONF_DEVICE_ID: device_id,
             CONF_DOMAIN: DOMAIN,
             CONF_TYPE: trigger_type,
+            "metadata": {"secondary": False},
         }
         for trigger_type in DEVICE_TRIGGER_TYPES
     ]
@@ -56,7 +57,7 @@ async def async_attach_trigger(
     """Attach a device trigger listening to Smart Climate Scheduler events."""
     event_config = event_trigger.TRIGGER_SCHEMA(
         {
-            event_trigger.CONF_PLATFORM: "event",
+            CONF_PLATFORM: "event",
             event_trigger.CONF_EVENT_TYPE: EVENT_SCHEDULER_EVENT,
             event_trigger.CONF_EVENT_DATA: {
                 CONF_DEVICE_ID: config[CONF_DEVICE_ID],

@@ -683,5 +683,127 @@
       "anomaly_cleared": "Anomalia usunięta",
       "profile_changed": "Profil harmonogramu zmieniony"
     }
+  },
+  "triggers": {
+    "preheat_started": {
+      "name": "Rozpoczęto wstępne grzanie",
+      "description": "Uruchamia się, gdy pokój zaczyna wstępne grzanie przed kolejnym ustawieniem.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "preheat_ended": {
+      "name": "Zakończono wstępne grzanie",
+      "description": "Uruchamia się, gdy wstępne grzanie w pokoju zakończy się lub zatrzyma.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "cooldown_started": {
+      "name": "Rozpoczęto wychładzanie",
+      "description": "Uruchamia się, gdy pokój zaczyna wcześniejsze wychładzanie.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "cooldown_ended": {
+      "name": "Zakończono wychładzanie",
+      "description": "Uruchamia się, gdy wcześniejsze wychładzanie w pokoju zakończy się.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "override_started": {
+      "name": "Rozpoczęto nadpisanie",
+      "description": "Uruchamia się po aktywacji ręcznego lub usługowego nadpisania.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "override_ended": {
+      "name": "Zakończono nadpisanie",
+      "description": "Uruchamia się po zakończeniu lub zastąpieniu aktywnego nadpisania.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "preset_changed": {
+      "name": "Zmieniono ustawienie wstępne",
+      "description": "Uruchamia się po każdej zmianie aktywnego ustawienia pokoju.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "window_pause_started": {
+      "name": "Rozpoczęto pauzę okienną",
+      "description": "Uruchamia się, gdy ogrzewanie zostaje wstrzymane z powodu otwartego okna lub drzwi.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "window_pause_ended": {
+      "name": "Zakończono pauzę okienną",
+      "description": "Uruchamia się po wznowieniu ogrzewania po zamknięciu okna lub drzwi.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "anomaly_detected": {
+      "name": "Wykryto anomalię",
+      "description": "Uruchamia się po wykryciu anomalii ogrzewania lub czujnika.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "anomaly_cleared": {
+      "name": "Usunięto anomalię",
+      "description": "Uruchamia się, gdy wszystkie aktywne anomalie w pokoju zostaną rozwiązane.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    },
+    "profile_changed": {
+      "name": "Zmieniono profil harmonogramu",
+      "description": "Uruchamia się po zmianie aktywnego profilu harmonogramu.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie pokoju",
+          "description": "Opcjonalne urządzenia pokojowe do monitorowania. Pozostaw puste dla wszystkich pokoi."
+        }
+      }
+    }
   }
 }

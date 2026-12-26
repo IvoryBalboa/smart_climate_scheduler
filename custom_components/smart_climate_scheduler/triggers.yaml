@@ -1,0 +1,119 @@
+preheat_started:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+preheat_ended:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+cooldown_started:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+cooldown_ended:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+override_started:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+override_ended:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+preset_changed:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+window_pause_started:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+window_pause_ended:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+anomaly_detected:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+anomaly_cleared:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
+
+profile_changed:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          filter:
+            - integration: smart_climate_scheduler
+          multiple: true
