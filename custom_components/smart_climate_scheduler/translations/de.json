@@ -687,123 +687,51 @@
   "triggers": {
     "preheat_started": {
       "name": "Vorheizen gestartet",
-      "description": "Löst aus, wenn ein Raum vor dem nächsten Zeitplan-Preset zu vorheizen beginnt.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn ein Raum vor dem nächsten Zeitplan-Preset zu vorheizen beginnt."
     },
     "preheat_ended": {
       "name": "Vorheizen beendet",
-      "description": "Löst aus, wenn das Vorheizen in einem Raum abgeschlossen oder abgebrochen wird.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn das Vorheizen in einem Raum abgeschlossen oder abgebrochen wird."
     },
     "cooldown_started": {
       "name": "Auskühlen gestartet",
-      "description": "Löst aus, wenn ein Raum vorzeitig in Richtung des nächsten Presets abkühlt.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn ein Raum vorzeitig in Richtung des nächsten Presets abkühlt."
     },
     "cooldown_ended": {
       "name": "Auskühlen beendet",
-      "description": "Löst aus, wenn das vorzeitige Auskühlen in einem Raum endet.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn das vorzeitige Auskühlen in einem Raum endet."
     },
     "override_started": {
       "name": "Override gestartet",
-      "description": "Löst aus, wenn ein manueller Override oder ein Zeitplan-/Service-Override aktiv wird.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn ein manueller Override oder ein Zeitplan-/Service-Override aktiv wird."
     },
     "override_ended": {
       "name": "Override beendet",
-      "description": "Löst aus, wenn ein aktiver Override endet oder durch einen anderen ersetzt wird.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn ein aktiver Override endet oder durch einen anderen ersetzt wird."
     },
     "preset_changed": {
       "name": "Preset geändert",
-      "description": "Löst aus, sobald sich das aktive Preset eines Raums ändert.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, sobald sich das aktive Preset eines Raums ändert."
     },
     "window_pause_started": {
       "name": "Fensterpause gestartet",
-      "description": "Löst aus, wenn die Heizung wegen eines geöffneten Fensters oder einer Tür pausiert wird.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn die Heizung wegen eines geöffneten Fensters oder einer Tür pausiert wird."
     },
     "window_pause_ended": {
       "name": "Fensterpause beendet",
-      "description": "Löst aus, wenn der normale Heizbetrieb nach dem Schließen wieder fortgesetzt wird.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn der normale Heizbetrieb nach dem Schließen wieder fortgesetzt wird."
     },
     "anomaly_detected": {
       "name": "Anomalie erkannt",
-      "description": "Löst aus, wenn der Anomalie-Wächter ein Heiz- oder Sensorproblem erkennt.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn der Anomalie-Wächter ein Heiz- oder Sensorproblem erkennt."
     },
     "anomaly_cleared": {
       "name": "Anomalie behoben",
-      "description": "Löst aus, wenn alle aktiven Anomalien in einem Raum behoben sind.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn alle aktiven Anomalien in einem Raum behoben sind."
     },
     "profile_changed": {
       "name": "Zeitplanprofil geändert",
-      "description": "Löst aus, wenn das aktive Zeitplanprofil gewechselt wird.",
-      "fields": {
-        "device_id": {
-          "name": "Raumgerät",
-          "description": "Optionale Raumgeräte, die überwacht werden sollen. Leer lassen für alle Räume."
-        }
-      }
+      "description": "Löst aus, wenn das aktive Zeitplanprofil gewechselt wird."
     }
   }
 }

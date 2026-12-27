@@ -687,123 +687,51 @@
   "triggers": {
     "preheat_started": {
       "name": "Preheat started",
-      "description": "Fires when a room begins preheating ahead of the next scheduled preset.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when a room begins preheating ahead of the next scheduled preset."
     },
     "preheat_ended": {
       "name": "Preheat ended",
-      "description": "Fires when a room finishes or stops preheating.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when a room finishes or stops preheating."
     },
     "cooldown_started": {
       "name": "Cooldown started",
-      "description": "Fires when a room starts cooling down early toward the next preset.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when a room starts cooling down early toward the next preset."
     },
     "cooldown_ended": {
       "name": "Cooldown ended",
-      "description": "Fires when a room finishes or stops cooling down early.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when a room finishes or stops cooling down early."
     },
     "override_started": {
       "name": "Override started",
-      "description": "Fires when a manual, schedule, or action override becomes active.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when a manual, schedule, or action override becomes active."
     },
     "override_ended": {
       "name": "Override ended",
-      "description": "Fires when an active override ends or is replaced.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when an active override ends or is replaced."
     },
     "preset_changed": {
       "name": "Preset changed",
-      "description": "Fires whenever the active preset of a room changes.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires whenever the active preset of a room changes."
     },
     "window_pause_started": {
       "name": "Window pause started",
-      "description": "Fires when heating pauses because an open window or door was detected.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when heating pauses because an open window or door was detected."
     },
     "window_pause_ended": {
       "name": "Window pause ended",
-      "description": "Fires when normal heating resumes after the window or door closes.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when normal heating resumes after the window or door closes."
     },
     "anomaly_detected": {
       "name": "Anomaly detected",
-      "description": "Fires when the anomaly monitor detects a heating or sensor anomaly.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when the anomaly monitor detects a heating or sensor anomaly."
     },
     "anomaly_cleared": {
       "name": "Anomaly cleared",
-      "description": "Fires when all active anomalies for a room are resolved.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when all active anomalies for a room are resolved."
     },
     "profile_changed": {
       "name": "Schedule profile changed",
-      "description": "Fires when the active schedule profile switches.",
-      "fields": {
-        "device_id": {
-          "name": "Room device",
-          "description": "Optional room device(s) to monitor. Leave empty to match all rooms."
-        }
-      }
+      "description": "Fires when the active schedule profile switches."
     }
   }
 }

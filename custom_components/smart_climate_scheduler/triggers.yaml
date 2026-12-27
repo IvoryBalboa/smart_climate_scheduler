@@ -1,119 +1,95 @@
 preheat_started:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 preheat_ended:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 cooldown_started:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 cooldown_ended:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 override_started:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 override_ended:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 preset_changed:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 window_pause_started:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 window_pause_ended:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 anomaly_detected:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 anomaly_cleared:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate
 
 profile_changed:
-  fields:
-    device_id:
-      required: false
-      selector:
-        device:
-          filter:
-            - integration: smart_climate_scheduler
-          multiple: true
+  target:
+    device:
+      - integration: smart_climate_scheduler
+    entity:
+      - integration: smart_climate_scheduler
+        domain: climate

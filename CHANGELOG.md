@@ -2,6 +2,12 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.2.1 – Target-basierte Trigger für die HA-2026-Geräteansicht
+
+- **Umstellung von `triggers.yaml` auf `target:` (`device` + `climate`-Entität)**: Damit alle 12 Trigger im neuen Home-Assistant-2026-Automationseditor nicht nur im globalen Integrationsmenü, sondern auch direkt in der Raum-/Geräteansicht erscheinen (analog zu `Auswahl → Dropdown-Auswahl geändert`), nutzen alle Einträge nun `target:` für `smart_climate_scheduler`-Geräte und deren `climate`-Entität.
+- **Vollständige Target-Auflösung & sicherere Imports in `trigger.py`**: Unterstützt neben `device_id` nun auch `entity_id`, `area_id`, `floor_id` und `label_id` (sowie `options.device_id` abwärtskompatibel); reine Typing-Aliase (`TriggerActionRunner`, `TriggerConfig`, `TriggerNotTriggeredReporter`) wurden unter `TYPE_CHECKING` verschoben, damit der Import unter jeder HA-2026-Version robust lädt.
+- **Übersetzungen bereinigt**: Veraltete `fields.device_id`-Einträge unter `triggers` wurden aus `strings.json` und allen 7 Sprachen entfernt (Hassfest-Konformität).
+
 ## v4.2.0 – Moderne Home-Assistant-Trigger (trigger.py & triggers.yaml)
 
 - **12 moderne Integrationstrigger für den neuen HA-2026-Automationseditor (`trigger.py` & `triggers.yaml`)**: Alle 12 Ereignisse (`preheat_started`, `preheat_ended`, `cooldown_started`, `cooldown_ended`, `override_started`, `override_ended`, `preset_changed`, `window_pause_started`, `window_pause_ended`, `anomaly_detected`, `anomaly_cleared`, `profile_changed`) stehen nun als eigenständige Home-Assistant-Trigger (`smart_climate_scheduler.<trigger>`) mit optionalem Raum-/Gerätefilter (`device_id`, einzeln, mehrfach oder leer für alle Räume) bereit.

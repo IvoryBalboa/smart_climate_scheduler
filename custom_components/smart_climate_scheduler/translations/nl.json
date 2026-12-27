@@ -687,123 +687,51 @@
   "triggers": {
     "preheat_started": {
       "name": "Voorverwarmen gestart",
-      "description": "Activeert wanneer een ruimte begint met voorverwarmen voor de volgende preset.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer een ruimte begint met voorverwarmen voor de volgende preset."
     },
     "preheat_ended": {
       "name": "Voorverwarmen gestopt",
-      "description": "Activeert wanneer het voorverwarmen in een ruimte eindigt of stopt.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer het voorverwarmen in een ruimte eindigt of stopt."
     },
     "cooldown_started": {
       "name": "Afkoelen gestart",
-      "description": "Activeert wanneer een ruimte vroegtijdig begint af te koelen.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer een ruimte vroegtijdig begint af te koelen."
     },
     "cooldown_ended": {
       "name": "Afkoelen gestopt",
-      "description": "Activeert wanneer het vroegtijdig afkoelen in een ruimte stopt.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer het vroegtijdig afkoelen in een ruimte stopt."
     },
     "override_started": {
       "name": "Override gestart",
-      "description": "Activeert wanneer een handmatige of service-override actief wordt.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer een handmatige of service-override actief wordt."
     },
     "override_ended": {
       "name": "Override gestopt",
-      "description": "Activeert wanneer een actieve override eindigt of wordt vervangen.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer een actieve override eindigt of wordt vervangen."
     },
     "preset_changed": {
       "name": "Preset gewijzigd",
-      "description": "Activeert telkens wanneer de actieve preset van een ruimte verandert.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert telkens wanneer de actieve preset van een ruimte verandert."
     },
     "window_pause_started": {
       "name": "Raampauze gestart",
-      "description": "Activeert wanneer verwarmen pauzeert door een open raam of deur.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer verwarmen pauzeert door een open raam of deur."
     },
     "window_pause_ended": {
       "name": "Raampauze gestopt",
-      "description": "Activeert wanneer verwarmen hervat nadat het raam of de deur is gesloten.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer verwarmen hervat nadat het raam of de deur is gesloten."
     },
     "anomaly_detected": {
       "name": "Afwijking gedetecteerd",
-      "description": "Activeert wanneer een verwarmings- of sensorafwijking wordt gedetecteerd.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer een verwarmings- of sensorafwijking wordt gedetecteerd."
     },
     "anomaly_cleared": {
       "name": "Afwijking verholpen",
-      "description": "Activeert wanneer alle actieve afwijkingen in een ruimte zijn opgelost.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer alle actieve afwijkingen in een ruimte zijn opgelost."
     },
     "profile_changed": {
       "name": "Schemaprofiel gewijzigd",
-      "description": "Activeert wanneer het actieve schemaprofiel verandert.",
-      "fields": {
-        "device_id": {
-          "name": "Ruimte-apparaat",
-          "description": "Optionele ruimte-apparaten om te volgen. Laat leeg voor alle ruimtes."
-        }
-      }
+      "description": "Activeert wanneer het actieve schemaprofiel verandert."
     }
   }
 }

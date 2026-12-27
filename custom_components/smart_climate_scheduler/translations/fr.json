@@ -687,123 +687,51 @@
   "triggers": {
     "preheat_started": {
       "name": "Préchauffage démarré",
-      "description": "Se déclenche lorsqu'une pièce commence à préchauffer pour le préréglage suivant.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsqu'une pièce commence à préchauffer pour le préréglage suivant."
     },
     "preheat_ended": {
       "name": "Préchauffage terminé",
-      "description": "Se déclenche lorsque le préchauffage d'une pièce s'arrête ou se termine.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque le préchauffage d'une pièce s'arrête ou se termine."
     },
     "cooldown_started": {
       "name": "Refroidissement démarré",
-      "description": "Se déclenche lorsqu'une pièce commence à se refroidir de façon anticipée.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsqu'une pièce commence à se refroidir de façon anticipée."
     },
     "cooldown_ended": {
       "name": "Refroidissement terminé",
-      "description": "Se déclenche lorsque le refroidissement anticipé d'une pièce s'arrête.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque le refroidissement anticipé d'une pièce s'arrête."
     },
     "override_started": {
       "name": "Dérogation démarrée",
-      "description": "Se déclenche lorsqu'une dérogation manuelle ou par service devient active.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsqu'une dérogation manuelle ou par service devient active."
     },
     "override_ended": {
       "name": "Dérogation terminée",
-      "description": "Se déclenche lorsqu'une dérogation active se termine ou est remplacée.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsqu'une dérogation active se termine ou est remplacée."
     },
     "preset_changed": {
       "name": "Préréglage modifié",
-      "description": "Se déclenche à chaque changement du préréglage actif d'une pièce.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche à chaque changement du préréglage actif d'une pièce."
     },
     "window_pause_started": {
       "name": "Pause fenêtre démarrée",
-      "description": "Se déclenche lorsque le chauffage se met en pause suite à une ouverture.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque le chauffage se met en pause suite à une ouverture."
     },
     "window_pause_ended": {
       "name": "Pause fenêtre terminée",
-      "description": "Se déclenche lorsque le chauffage reprend après la fermeture.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque le chauffage reprend après la fermeture."
     },
     "anomaly_detected": {
       "name": "Anomalie détectée",
-      "description": "Se déclenche lorsque le moniteur détecte une anomalie de chauffage ou de capteur.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque le moniteur détecte une anomalie de chauffage ou de capteur."
     },
     "anomaly_cleared": {
       "name": "Anomalie résolue",
-      "description": "Se déclenche lorsque toutes les anomalies actives d'une pièce sont résolues.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque toutes les anomalies actives d'une pièce sont résolues."
     },
     "profile_changed": {
       "name": "Profil de planning modifié",
-      "description": "Se déclenche lorsque le profil de planning actif change.",
-      "fields": {
-        "device_id": {
-          "name": "Appareil de pièce",
-          "description": "Appareils de pièce optionnels à surveiller. Laisser vide pour toutes les pièces."
-        }
-      }
+      "description": "Se déclenche lorsque le profil de planning actif change."
     }
   }
 }

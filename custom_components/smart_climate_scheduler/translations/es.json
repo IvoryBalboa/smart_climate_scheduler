@@ -687,123 +687,51 @@
   "triggers": {
     "preheat_started": {
       "name": "Precalentamiento iniciado",
-      "description": "Se activa cuando una habitación comienza a precalentarse para el siguiente ajuste.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando una habitación comienza a precalentarse para el siguiente ajuste."
     },
     "preheat_ended": {
       "name": "Precalentamiento finalizado",
-      "description": "Se activa cuando una habitación termina o detiene el precalentamiento.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando una habitación termina o detiene el precalentamiento."
     },
     "cooldown_started": {
       "name": "Enfriamiento iniciado",
-      "description": "Se activa cuando una habitación empieza a enfriarse anticipadamente.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando una habitación empieza a enfriarse anticipadamente."
     },
     "cooldown_ended": {
       "name": "Enfriamiento finalizado",
-      "description": "Se activa cuando termina el enfriamiento anticipado.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando termina el enfriamiento anticipado."
     },
     "override_started": {
       "name": "Anulación iniciada",
-      "description": "Se activa cuando comienza una anulación manual o por servicio.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando comienza una anulación manual o por servicio."
     },
     "override_ended": {
       "name": "Anulación finalizada",
-      "description": "Se activa cuando finaliza o se reemplaza una anulación activa.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando finaliza o se reemplaza una anulación activa."
     },
     "preset_changed": {
       "name": "Ajuste cambiado",
-      "description": "Se activa cada vez que cambia el ajuste activo de una habitación.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cada vez que cambia el ajuste activo de una habitación."
     },
     "window_pause_started": {
       "name": "Pausa por ventana iniciada",
-      "description": "Se activa cuando la calefacción se pausa por una ventana o puerta abierta.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando la calefacción se pausa por una ventana o puerta abierta."
     },
     "window_pause_ended": {
       "name": "Pausa por ventana finalizada",
-      "description": "Se activa cuando la calefacción se reanuda tras cerrar la ventana o puerta.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando la calefacción se reanuda tras cerrar la ventana o puerta."
     },
     "anomaly_detected": {
       "name": "Anomalía detectada",
-      "description": "Se activa cuando el monitor detecta una anomalía de calefacción o sensor.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando el monitor detecta una anomalía de calefacción o sensor."
     },
     "anomaly_cleared": {
       "name": "Anomalía resuelta",
-      "description": "Se activa cuando se resuelven todas las anomalías activas de una habitación.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando se resuelven todas las anomalías activas de una habitación."
     },
     "profile_changed": {
       "name": "Perfil de horario cambiado",
-      "description": "Se activa cuando cambia el perfil de horario activo.",
-      "fields": {
-        "device_id": {
-          "name": "Dispositivo de habitación",
-          "description": "Dispositivos de habitación opcionales a supervisar. Dejar vacío para todas las habitaciones."
-        }
-      }
+      "description": "Se activa cuando cambia el perfil de horario activo."
     }
   }
 }
