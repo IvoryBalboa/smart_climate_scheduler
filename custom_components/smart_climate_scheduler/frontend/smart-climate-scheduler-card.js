@@ -119,9 +119,7 @@ const I18N = {
     savePresets: "Presets speichern",
     thermostatGroup: "Thermostate",
     offline: "Offline",
-    roomSensorLabel: "Raumsensor",
     thermostatsMeanLabel: "Gruppen-Ø",
-    scsInternalOnlyHint: "nur SCS-Thermik",
     windowOpenBanner: "Fenster offen",
     windowOpeningCountdown: "Fenster erkannt – Pause in {sec}s",
     windowClosingCountdown: "Fenster zu – Wiederherstellung in {sec}s",
@@ -234,9 +232,7 @@ const I18N = {
     savePresets: "Save presets",
     thermostatGroup: "Thermostats",
     offline: "Offline",
-    roomSensorLabel: "Room sensor",
     thermostatsMeanLabel: "Group avg",
-    scsInternalOnlyHint: "SCS thermics only",
     windowOpenBanner: "Window open",
     windowOpeningCountdown: "Window detected – pausing in {sec}s",
     windowClosingCountdown: "Window closed – restoring in {sec}s",
@@ -349,9 +345,7 @@ const I18N = {
     savePresets: "Enregistrer",
     thermostatGroup: "Thermostats",
     offline: "Hors ligne",
-    roomSensorLabel: "Capteur pièce",
     thermostatsMeanLabel: "Moyenne groupe",
-    scsInternalOnlyHint: "thermique SCS uniq.",
     windowOpenBanner: "Fenêtre ouverte",
     windowOpeningCountdown: "Fenêtre détectée – pause dans {sec}s",
     windowClosingCountdown: "Fenêtre fermée – reprise dans {sec}s",
@@ -464,9 +458,7 @@ const I18N = {
     savePresets: "Guardar preajustes",
     thermostatGroup: "Termostatos",
     offline: "Desconectado",
-    roomSensorLabel: "Sensor de sala",
     thermostatsMeanLabel: "Media grupo",
-    scsInternalOnlyHint: "solo térmica SCS",
     windowOpenBanner: "Ventana abierta",
     windowOpeningCountdown: "Ventana detectada – pausa en {sec}s",
     windowClosingCountdown: "Ventana cerrada – reanuda en {sec}s",
@@ -579,9 +571,7 @@ const I18N = {
     savePresets: "Salva preset",
     thermostatGroup: "Termostati",
     offline: "Non disponibile",
-    roomSensorLabel: "Sensore stanza",
     thermostatsMeanLabel: "Media gruppo",
-    scsInternalOnlyHint: "solo termica SCS",
     windowOpenBanner: "Finestra aperta",
     windowOpeningCountdown: "Finestra rilevata – pausa tra {sec}s",
     windowClosingCountdown: "Finestra chiusa – ripristino tra {sec}s",
@@ -694,9 +684,7 @@ const I18N = {
     savePresets: "Presets opslaan",
     thermostatGroup: "Thermostaten",
     offline: "Offline",
-    roomSensorLabel: "Ruimtesensor",
     thermostatsMeanLabel: "Groepsgem.",
-    scsInternalOnlyHint: "alleen SCS-thermiek",
     windowOpenBanner: "Raam open",
     windowOpeningCountdown: "Raam gedetecteerd – pauze over {sec}s",
     windowClosingCountdown: "Raam dicht – herstel over {sec}s",
@@ -809,9 +797,7 @@ const I18N = {
     savePresets: "Zapisz presety",
     thermostatGroup: "Termostaty",
     offline: "Niedostępny",
-    roomSensorLabel: "Czujnik pokoju",
     thermostatsMeanLabel: "Średnia grupy",
-    scsInternalOnlyHint: "tylko termika SCS",
     windowOpenBanner: "Okno otwarte",
     windowOpeningCountdown: "Wykryto okno – pauza za {sec}s",
     windowClosingCountdown: "Okno zamknięte – wznowienie za {sec}s",
@@ -2290,9 +2276,7 @@ class SmartClimateSchedulerCard extends HTMLElement {
     const onlineTrvs = live.thermostats.filter((x) => x.available).length;
     const totalTrvs = live.thermostats.length;
     const metaParts = [];
-    if (d.room_temp_sensor) {
-      metaParts.push(`${t.roomSensorLabel} (${t.scsInternalOnlyHint})`);
-    } else if (totalTrvs > 1) {
+    if (!d.room_temp_sensor && totalTrvs > 1) {
       metaParts.push(t.thermostatsMeanLabel);
     }
     const showTrvToggle = totalTrvs > 1 || onlineTrvs < totalTrvs;
@@ -4925,8 +4909,7 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
           : "";
 
         const drawerMetaParts = [];
-        if (d.room_temp_sensor) drawerMetaParts.push(`${t.roomSensorLabel}: ${d.room_temp_sensor}`);
-        else if (totalTrvs > 1) drawerMetaParts.push(t.thermostatsMeanLabel);
+        if (!d.room_temp_sensor && totalTrvs > 1) drawerMetaParts.push(t.thermostatsMeanLabel);
         if (live.windowPendingAction && live.windowPendingSeconds !== null) {
           const msgKey = live.windowPendingAction === "pause" ? t.windowOpeningCountdown : t.windowClosingCountdown;
           drawerMetaParts.push(msgKey.replace("{sec}", String(live.windowPendingSeconds)));

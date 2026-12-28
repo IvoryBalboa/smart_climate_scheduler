@@ -2,6 +2,14 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.2.3 – Raumsensor-Anzeige vollständig von beiden Karten entfernt
+
+- **Kein Raumsensor-Hinweis mehr auf den Lovelace-Karten**: Die Anzeige `Raumsensor` (Einzelraumkarte) bzw. `Raumsensor: <entity_id>` (Übersichtskarten-Drawer) sowie die zugehörigen `roomSensorLabel`-Übersetzungen in allen 7 Sprachen wurden vollständig entfernt. Der Hinweis `Gruppen-Ø` erscheint weiterhin nur dann, wenn mehrere Thermostate ohne externen Raumsensor genutzt werden.
+
+## v4.2.2 – Hinweis „(nur SCS-Thermik)“ in der Raumkarte entfernt
+
+- **Aufgeräumtere Raumsensor-Anzeige in der Lovelace-Karte**: Der Zusatz **„(nur SCS-Thermik)“** (`scsInternalOnlyHint`) wurde aus allen 7 Sprachen und der Anzeige in `smart-climate-scheduler-card.js` entfernt; bei konfiguriertem externem Sensor wird nun schlicht **„Raumsensor“** angezeigt.
+
 ## v4.2.1 – Target-basierte Trigger für die HA-2026-Geräteansicht
 
 - **Umstellung von `triggers.yaml` auf `target:` (`device` + `climate`-Entität)**: Damit alle 12 Trigger im neuen Home-Assistant-2026-Automationseditor nicht nur im globalen Integrationsmenü, sondern auch direkt in der Raum-/Geräteansicht erscheinen (analog zu `Auswahl → Dropdown-Auswahl geändert`), nutzen alle Einträge nun `target:` für `smart_climate_scheduler`-Geräte und deren `climate`-Entität.
