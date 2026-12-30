@@ -202,9 +202,10 @@ class _BaseThermalRateSensor(SensorEntity):
     @property
     def native_value(self) -> float:
         """Gibt während einer aktiven Phase die geglättete Schritt-Rate zurück, sonst 0.0."""
-        if not self.hass:
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
             return 0.0
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
+        domain_data = hass_obj.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
         session = domain_data.get(self._session_key)
         if not session:
             return 0.0
@@ -222,7 +223,8 @@ class _BaseThermalRateSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt active_session, averages und average zurück."""
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if self.hass else {}
+        hass_obj = getattr(self, "hass", None)
+        domain_data = hass_obj.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if hass_obj else {}
         fallback_rate = _safe_float(
             self.config_entry.options.get(
                 self._fallback_conf_key,
@@ -298,14 +300,24 @@ class SmartClimateSchedulerNextActionSensor(SensorEntity):
         """Ordnet die Entität dem Device des Config Entrys zu."""
         return get_device_info(self.config_entry)
 
+    def _evaluate_cached(self) -> tuple | None:
+        from . import sensor as _sensor_mod
+
+        cycle_eval = getattr(self, "_cycle_eval", None)
+        if cycle_eval is not None:
+            return cycle_eval
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
+            return None
+        return _sensor_mod.evaluate_state(hass_obj, self.config_entry)
+
     @property
     def native_value(self) -> str:
         """Gibt die nächste geplante Aktion als Zustand zurück."""
-        from . import sensor as _sensor_mod
-
-        if not self.hass:
+        result = self._evaluate_cached()
+        if not result:
             return "none"
-        _, _, _, _, _, next_action, _ = _sensor_mod.evaluate_state(self.hass, self.config_entry)
+        _, _, _, _, _, next_action, _ = result
         if isinstance(next_action, dict):
             return next_action.get("action") or "none"
         return str(next_action or "none")
@@ -313,17 +325,23 @@ class SmartClimateSchedulerNextActionSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt den Zeitpunkt der nächsten Aktion als Attribut zurück."""
-        from . import sensor as _sensor_mod
-
-        if not self.hass:
+        result = self._evaluate_cached()
+        if not result:
             return {"time": None}
-        _, _, _, _, _, next_action, _ = _sensor_mod.evaluate_state(self.hass, self.config_entry)
+        _, _, _, _, _, next_action, _ = result
         if isinstance(next_action, dict):
             return {"time": next_action.get("time")}
         return {"time": None}
 
     def _state_write_signature(self) -> Any:
-        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+        from . import sensor as _sensor_mod
+
+        hass_obj = getattr(self, "hass", None)
+        self._cycle_eval = _sensor_mod.evaluate_state(hass_obj, self.config_entry) if hass_obj else None
+        try:
+            return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+        finally:
+            self._cycle_eval = None
 
     def async_write_ha_state_if_changed(self) -> bool:
         """Schreibt den Nächste-Aktion-Sensor nur bei tatsächlicher Änderung."""

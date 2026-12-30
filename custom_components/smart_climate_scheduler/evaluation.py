@@ -505,10 +505,12 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         "start_time": None,
         "duration_minutes": 0,
         "effective_rate_k_h": round(effective_heating_rate, 3),
+        "target_preset": None,
         "forecast_temp": forecast_outside_temp,
         "forecast_used": forecast_used,
         "forecast_window": forecast_window_str,
     }
+    target_preheat_preset = next_slot.get("preset") if isinstance(next_slot, dict) else None
     is_preheat_needed = False
     is_preheat_holding = False
     preheat_duration = 0
@@ -576,6 +578,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         "start_time": None,
                         "duration_minutes": 0,
                         "effective_rate_k_h": round(effective_heating_rate, 3),
+                        "target_preset": target_preheat_preset if is_preheat_holding else None,
                         "target_reached_holding": is_preheat_holding,
                     }
                     preheat_duration = 0
@@ -590,6 +593,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                         "start_time": preheat_result.get("start_time") if preheat_result else None,
                         "duration_minutes": 0,
                         "effective_rate_k_h": round(effective_heating_rate, 3),
+                        "target_preset": None,
                         "target_reached_holding": False,
                     }
                     preheat_duration = 0
@@ -605,6 +609,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                             "start_time": preheat_start.strftime("%H:%M"),
                             "duration_minutes": locked_dur,
                             "effective_rate_k_h": round(effective_heating_rate, 3),
+                            "target_preset": target_preheat_preset,
                         }
                         preheat_duration = locked_dur
                     else:
@@ -630,10 +635,12 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
                             "start_time": preheat_start.strftime("%H:%M"),
                             "duration_minutes": calc_dur,
                             "effective_rate_k_h": round(effective_heating_rate, 3),
+                            "target_preset": target_preheat_preset,
                         }
                         preheat_duration = calc_dur
                     else:
                         preheat = dict(preheat_result)
+                        preheat.setdefault("target_preset", None)
                         is_preheat_needed = False
                         preheat_duration = int(preheat.get("duration_minutes", 0) or 0)
             except Exception as e:

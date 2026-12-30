@@ -200,6 +200,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
     def _compute_room_snapshot(self) -> dict[str, Any]:
         """Berechnet Raum-Snapshot und Soll-Zustand über compute_room_desired_heating_state."""
+        cycle_snap = getattr(self, "_cycle_snapshot", None)
+        if cycle_snap is not None:
+            return cycle_snap
         return compute_room_desired_heating_state(
             self.hass,
             self.config_entry,
@@ -209,6 +212,9 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
     def _resolve_evaluated_target_temp(self, primary_state: Any) -> tuple[float, str, dict | None, dict | None, dict | None]:
         """Liefert effektive Solltemperatur, Preset, Preheat, Cooldown und active_slot aus evaluate_state."""
+        cycle_eval_target = getattr(self, "_cycle_eval_target", None)
+        if cycle_eval_target is not None:
+            return cycle_eval_target
         preset, preheat, cooldown, active_slot, next_slot, _, debug_info = evaluate_state(self.hass, self.config_entry)
         preheat_took_over_override = bool(
             isinstance(debug_info, dict)
@@ -455,17 +461,24 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             )
 
     def _state_write_signature(self) -> Any:
-        return freeze_state_signature(
-            (
-                self.available,
-                self.hvac_mode,
-                self.hvac_action,
-                self.native_current_temperature,
-                self.native_target_temperature,
-                self.preset_mode,
-                self.extra_state_attributes,
+        snap = self._compute_room_snapshot()
+        self._cycle_snapshot = snap
+        self._cycle_eval_target = self._resolve_evaluated_target_temp(snap["primary_state"])
+        try:
+            return freeze_state_signature(
+                (
+                    self.available,
+                    self.hvac_mode,
+                    self.hvac_action,
+                    self.native_current_temperature,
+                    self.native_target_temperature,
+                    self.preset_mode,
+                    self.extra_state_attributes,
+                )
             )
-        )
+        finally:
+            self._cycle_snapshot = None
+            self._cycle_eval_target = None
 
     def async_write_ha_state_if_changed(self) -> bool:
         """Schreibt den Climate-Zustand nur bei tatsächlicher Änderung."""

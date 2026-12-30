@@ -2350,17 +2350,12 @@ def get_profiles_and_active(
     hass: Any = None,
     domain_data: dict[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, list[dict]]], str]:
-    """Extrahiert alle Zeitplan-Profile und das aktive Profil (vorrangig aus Store/Laufzeit, mit ConfigEntry-Fallback)."""
+    """Extrahiert alle Zeitplan-Profile und das aktive Profil ausschließlich aus Store/Laufzeit."""
     if not config_entry:
         return {"Standard": {}}, "Standard"
 
     ddata = get_entry_domain_data(config_entry, hass=hass, domain_data=domain_data)
-    options = getattr(config_entry, "options", {}) or {}
-    data = getattr(config_entry, "data", {}) or {}
-
     raw_profiles = ddata.get("profiles") if isinstance(ddata, Mapping) else None
-    if not (isinstance(raw_profiles, Mapping) and raw_profiles):
-        raw_profiles = options.get("profiles") or data.get("profiles")
 
     if isinstance(raw_profiles, Mapping) and raw_profiles:
         profiles = {
@@ -2375,8 +2370,6 @@ def get_profiles_and_active(
 
     active_profile = (
         (ddata.get("active_profile") if isinstance(ddata, Mapping) else None)
-        or options.get("active_profile")
-        or data.get("active_profile")
         or "Standard"
     )
     if active_profile not in profiles:

@@ -118,26 +118,40 @@ class SmartClimateSchedulerPreheatBinarySensor(BinarySensorEntity):
         """Ordnet die Entität dem Device des Config Entrys zu."""
         return get_device_info(self.config_entry)
 
+    def _evaluate_cached(self) -> tuple | None:
+        cycle_eval = getattr(self, "_cycle_eval", None)
+        if cycle_eval is not None:
+            return cycle_eval
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
+            return None
+        return evaluate_state(hass_obj, self.config_entry)
+
     @property
     def is_on(self) -> bool:
         """Gibt an, ob aktuell die vorgezogene Aufheizphase (Preheat) aktiv ist."""
-        hass_obj = getattr(self, "hass", None)
-        if not hass_obj:
+        result = self._evaluate_cached()
+        if not result:
             return False
-        _, preheat, _, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
+        _, preheat, _, _, _, _, _ = result
         return bool(preheat and preheat.get("is_preheating", False))
 
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt alle Detailattribute des Preheat-Vorgangs in einheitlichem Schema zurück."""
-        hass_obj = getattr(self, "hass", None)
-        if not hass_obj:
+        result = self._evaluate_cached()
+        if not result:
             return _format_transition_attributes(None, "effective_rate_k_h")
-        _, preheat, _, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
+        _, preheat, _, _, _, _, _ = result
         return _format_transition_attributes(preheat, "effective_rate_k_h")
 
     def _state_write_signature(self) -> object:
-        return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+        hass_obj = getattr(self, "hass", None)
+        self._cycle_eval = evaluate_state(hass_obj, self.config_entry) if hass_obj else None
+        try:
+            return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+        finally:
+            self._cycle_eval = None
 
     def async_write_ha_state_if_changed(self) -> bool:
         """Schreibt den Preheat-Binary-Sensor nur bei tatsächlicher Änderung."""
@@ -180,26 +194,40 @@ class SmartClimateSchedulerCooldownBinarySensor(BinarySensorEntity):
         """Ordnet die Entität dem Device des Config Entrys zu."""
         return get_device_info(self.config_entry)
 
+    def _evaluate_cached(self) -> tuple | None:
+        cycle_eval = getattr(self, "_cycle_eval", None)
+        if cycle_eval is not None:
+            return cycle_eval
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
+            return None
+        return evaluate_state(hass_obj, self.config_entry)
+
     @property
     def is_on(self) -> bool:
         """Gibt an, ob aktuell die vorgezogene Abkühlphase (Cooldown) aktiv ist."""
-        hass_obj = getattr(self, "hass", None)
-        if not hass_obj:
+        result = self._evaluate_cached()
+        if not result:
             return False
-        _, _, cooldown, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
+        _, _, cooldown, _, _, _, _ = result
         return bool(cooldown and cooldown.get("is_cooling_down", False))
 
     @property
     def extra_state_attributes(self) -> dict:
         """Gibt alle Detailattribute des Cooldown-Vorgangs in einheitlichem Schema zurück."""
-        hass_obj = getattr(self, "hass", None)
-        if not hass_obj:
+        result = self._evaluate_cached()
+        if not result:
             return _format_transition_attributes(None, "effective_loss_rate_k_h")
-        _, _, cooldown, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
+        _, _, cooldown, _, _, _, _ = result
         return _format_transition_attributes(cooldown, "effective_loss_rate_k_h")
 
     def _state_write_signature(self) -> object:
-        return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+        hass_obj = getattr(self, "hass", None)
+        self._cycle_eval = evaluate_state(hass_obj, self.config_entry) if hass_obj else None
+        try:
+            return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
+        finally:
+            self._cycle_eval = None
 
     def async_write_ha_state_if_changed(self) -> bool:
         """Schreibt den Cooldown-Binary-Sensor nur bei tatsächlicher Änderung."""
