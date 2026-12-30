@@ -10,7 +10,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import (
-    CONF_CLIMATE_ENTITY,
     DOMAIN,
     TRV_EXTERNAL_TEMP_HEARTBEAT_SECONDS,
     TRV_EXTERNAL_TEMP_MAX_VALUE,
@@ -158,13 +157,6 @@ async def async_sync_external_temperature_to_trvs(
             return
 
         climate_entities = get_climate_entities(config_entry)
-        if not climate_entities:
-            legacy_single = (
-                config_entry.options.get(CONF_CLIMATE_ENTITY)
-                or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-            )
-            if isinstance(legacy_single, str) and legacy_single.strip():
-                climate_entities = [legacy_single.strip()]
 
         targets = resolve_external_temp_number_targets(hass, config_entry, climate_entities)
         if not targets:
@@ -270,13 +262,6 @@ def _can_skip_ext_temp_sync_task(
         return True
 
     climate_entities = get_climate_entities(config_entry)
-    if not climate_entities:
-        legacy_single = (
-            config_entry.options.get(CONF_CLIMATE_ENTITY)
-            or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-        )
-        if isinstance(legacy_single, str) and legacy_single.strip():
-            climate_entities = [legacy_single.strip()]
 
     targets = resolve_external_temp_number_targets(hass, config_entry, climate_entities)
     if not targets:

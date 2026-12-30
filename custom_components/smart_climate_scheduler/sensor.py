@@ -1,4 +1,4 @@
-"""Sensor-Plattform für Smart Climate Scheduler (v4.0.0)."""
+"""Sensor-Plattform für Smart Climate Scheduler."""
 from __future__ import annotations
 
 import asyncio
@@ -88,7 +88,6 @@ from .helpers import (
     write_entity_state_if_changed,
 )
 from .const import (
-    CONF_CLIMATE_ENTITY,
     CONF_CUSTOM_PRESETS,
     CONF_OUTSIDE_TEMP_SENSOR,
     CONF_OUTSIDE_WEATHER_ENTITY,
@@ -251,8 +250,6 @@ async def async_setup_entry(
     if "idle_correction_trv_profiles" not in domain_data:
         domain_data["idle_correction_trv_profiles"] = normalize_idle_correction_trv_profiles(
             stored_data.get("idle_correction_trv_profiles")
-            if stored_data.get("idle_correction_trv_profiles") is not None
-            else stored_data.get("kickstart_trv_profiles")
         )
     if "window_state" not in domain_data:
         restored_win = deserialize_window_state(stored_data.get("window_state"))
@@ -321,12 +318,6 @@ async def async_setup_entry(
         await async_sync_entity_registry_disabled(hass, config_entry)
 
     climate_entities = get_climate_entities(config_entry)
-    climate_entity = climate_entities[0] if climate_entities else (
-        config_entry.options.get(CONF_CLIMATE_ENTITY)
-        or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-    ).strip()
-    if not climate_entities and climate_entity:
-        climate_entities = [climate_entity]
 
     room_temp_sensor = get_room_temp_sensor(config_entry)
     window_sensors = get_window_sensors(config_entry)

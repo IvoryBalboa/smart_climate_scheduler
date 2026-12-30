@@ -25,7 +25,6 @@ from homeassistant.helpers.selector import (
 from .actions import _format_preset, get_localized_ui_text
 from .const import (
     CONF_CLIMATE_ENTITIES,
-    CONF_CLIMATE_ENTITY,
     CONF_COOLDOWN_ENABLED,
     CONF_CUSTOM_PRESETS,
     CONF_DEFAULT_PRESET,
@@ -49,7 +48,6 @@ from .const import (
     CONF_FALLBACK_TOLERANCE,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_IDLE_CORRECTION_BOOST,
-    CONF_LEGACY_KICKSTART_BOOST,
     CONF_USE_WEATHER_FORECAST_FOR_PREHEAT,
     CONF_PREHEAT_IGNORES_AWAY,
     CONF_AWAY_PRESET,
@@ -242,7 +240,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
 
             self.settings_data = {
                 CONF_CLIMATE_ENTITIES: climate_entities,
-                CONF_CLIMATE_ENTITY: climate_entities[0] if climate_entities else "",
                 CONF_CUSTOM_PRESETS: [
                     dict(p) for p in get_custom_presets(self.config_entry, hass=hass_obj)
                 ],
@@ -379,13 +376,7 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                             _safe_float(
                                 options.get(
                                     CONF_IDLE_CORRECTION_BOOST,
-                                    data.get(
-                                        CONF_IDLE_CORRECTION_BOOST,
-                                        options.get(
-                                            CONF_LEGACY_KICKSTART_BOOST,
-                                            data.get(CONF_LEGACY_KICKSTART_BOOST),
-                                        ),
-                                    ),
+                                    data.get(CONF_IDLE_CORRECTION_BOOST),
                                 ),
                                 DEFAULT_IDLE_CORRECTION_BOOST,
                                 allow_zero_or_negative=True,
@@ -493,8 +484,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
         if not entities:
             entities = get_climate_entities(self.config_entry)
         self.settings_data[CONF_CLIMATE_ENTITIES] = entities
-        if entities:
-            self.settings_data[CONF_CLIMATE_ENTITY] = entities[0]
         custom_presets = self._get_custom_presets_list()
         self._ensure_valid_direct_presets_in_settings()
 
@@ -524,25 +513,22 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 "profiles": clean_profiles,
                 "active_profile": clean_active,
                 CONF_CUSTOM_PRESETS: custom_presets,
-                "entry_schedules_migrated": True,
             },
         )
 
-        legacy_keys = (
-            "schedule",
+        store_only_keys = (
             "profiles",
             "active_profile",
             CONF_CUSTOM_PRESETS,
-            CONF_LEGACY_KICKSTART_BOOST,
         )
         clean_settings = {
-            k: v for k, v in self.settings_data.items() if k not in legacy_keys
+            k: v for k, v in self.settings_data.items() if k not in store_only_keys
         }
         new_options = dict(clean_settings)
         new_data = dict(self.config_entry.data)
         new_data.update(clean_settings)
-        for lk in legacy_keys:
-            new_data.pop(lk, None)
+        for sk in store_only_keys:
+            new_data.pop(sk, None)
 
         data_changed = new_data != dict(self.config_entry.data)
         options_changed = new_options != dict(self.config_entry.options)
@@ -861,17 +847,14 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
         )
 
         if user_input is not None:
-            has_climate_input = (
-                CONF_CLIMATE_ENTITIES in user_input or CONF_CLIMATE_ENTITY in user_input
-            )
+            has_climate_input = CONF_CLIMATE_ENTITIES in user_input
             if has_climate_input:
                 climate_entities = _normalize_entity_list(
-                    user_input.get(CONF_CLIMATE_ENTITIES) or user_input.get(CONF_CLIMATE_ENTITY)
+                    user_input.get(CONF_CLIMATE_ENTITIES)
                 )
             else:
                 climate_entities = _normalize_entity_list(
                     self.settings_data.get(CONF_CLIMATE_ENTITIES)
-                    or self.settings_data.get(CONF_CLIMATE_ENTITY)
                 )
             if has_climate_input and not climate_entities:
                 errors["base"] = "climate_required"
@@ -879,8 +862,6 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 errors["base"] = "climate_self_reference"
             else:
                 self.settings_data[CONF_CLIMATE_ENTITIES] = climate_entities
-                if climate_entities:
-                    self.settings_data[CONF_CLIMATE_ENTITY] = climate_entities[0]
                 raw_room_sensor = user_input.get(CONF_ROOM_TEMP_SENSOR)
                 self.settings_data[CONF_ROOM_TEMP_SENSOR] = (
                     raw_room_sensor.strip()

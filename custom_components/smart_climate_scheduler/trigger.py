@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from homeassistant.const import CONF_DEVICE_ID, CONF_OPTIONS, CONF_TARGET
+from homeassistant.const import CONF_TARGET
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import (
     area_registry as ar,
@@ -27,13 +27,6 @@ if TYPE_CHECKING:
 
 _TARGET_KEYS = ("device_id", "entity_id", "area_id", "floor_id", "label_id")
 
-_OPTIONS_SCHEMA = vol.Schema(
-    {
-        vol.Optional(CONF_DEVICE_ID): vol.All(cv.ensure_list, [cv.string]),
-    },
-    extra=vol.ALLOW_EXTRA,
-)
-
 _TARGET_SCHEMA = vol.Schema(
     {
         vol.Optional(key): vol.All(cv.ensure_list, [cv.string])
@@ -44,7 +37,6 @@ _TARGET_SCHEMA = vol.Schema(
 
 TRIGGER_CONFIG_SCHEMA = vol.Schema(
     {
-        vol.Optional(CONF_OPTIONS): _OPTIONS_SCHEMA,
         vol.Optional(CONF_TARGET): _TARGET_SCHEMA,
     },
     extra=vol.ALLOW_EXTRA,
@@ -65,14 +57,6 @@ def _normalize_id_set(raw: Any) -> frozenset[str]:
     return frozenset()
 
 
-def _extract_options_device_ids(config: Any) -> frozenset[str]:
-    """Extract legacy optional options.device_id filter."""
-    options = getattr(config, "options", None)
-    if isinstance(options, dict):
-        return _normalize_id_set(options.get(CONF_DEVICE_ID))
-    return frozenset()
-
-
 def _extract_target_filters(config: Any) -> dict[str, frozenset[str]]:
     """Extract all target selector ID sets (device/entity/area/floor/label)."""
     target = getattr(config, "target", None)
@@ -89,17 +73,13 @@ def _extract_target_filters(config: Any) -> dict[str, frozenset[str]]:
 def _matches_target(
     hass: HomeAssistant,
     event_device_id: Any,
-    options_device_ids: frozenset[str],
     target_filters: dict[str, frozenset[str]],
 ) -> bool:
-    """Return True if the event device matches the configured target/options."""
-    if not options_device_ids and not target_filters:
+    """Return True if the event device matches the configured target."""
+    if not target_filters:
         return True
     if not isinstance(event_device_id, str) or not event_device_id:
         return False
-
-    if options_device_ids and event_device_id in options_device_ids:
-        return True
 
     if event_device_id in target_filters.get("device_id", ()):
         return True
@@ -164,7 +144,6 @@ class _SchedulerEventTrigger(Trigger):
         """Initialize the trigger instance."""
         super().__init__(hass, config)
         self._hass = hass
-        self._options_device_ids = _extract_options_device_ids(config)
         self._target_filters = _extract_target_filters(config)
 
     @classmethod
@@ -191,7 +170,6 @@ class _SchedulerEventTrigger(Trigger):
             if not _matches_target(
                 self._hass,
                 data.get("device_id"),
-                self._options_device_ids,
                 self._target_filters,
             ):
                 return

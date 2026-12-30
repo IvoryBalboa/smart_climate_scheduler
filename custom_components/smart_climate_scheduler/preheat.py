@@ -1,4 +1,4 @@
-"""Preheat-Berechnungslogik für Smart Climate Scheduler (Version 2.0)."""
+"""Preheat-Berechnungslogik für Smart Climate Scheduler."""
 from __future__ import annotations
 
 import logging

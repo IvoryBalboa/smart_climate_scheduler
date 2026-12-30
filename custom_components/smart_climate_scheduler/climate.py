@@ -1,4 +1,4 @@
-"""Climate-Plattform (verpflichtender Raum-Wrapper) für Smart Climate Scheduler (Version 4.0.0)."""
+"""Climate-Plattform (verpflichtender Raum-Wrapper) für Smart Climate Scheduler."""
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +39,6 @@ from .helpers import (
     get_device_info,
     get_entry_entities,
     get_preset_temperature,
-    get_profiles_and_active,
     get_target_hvac_mode,
     register_entry_entities,
     reset_idle_correction,
@@ -332,41 +331,41 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Transparente Raum-Diagnoseattribute (ohne eigene Regelungs-Parameter)."""
+        """Transparente, gruppierte Raum-Diagnoseattribute (ohne eigene Regelungs-Parameter)."""
         snap = self._compute_room_snapshot()
-        _, _, preheat, cooldown, active_slot = self._resolve_evaluated_target_temp(snap["primary_state"])
-        _, active_profile = get_profiles_and_active(self.config_entry, hass=self.hass)
+        _, _, _, _, active_slot = self._resolve_evaluated_target_temp(snap["primary_state"])
         domain_data = self._get_domain_data()
-        is_override = bool(isinstance(active_slot, dict) and active_slot.get("is_override"))
-        override_id = active_slot.get("override_id") if is_override else None
-        override_temp = (
-            _clamp_target_temp(active_slot.get("temperature"))
-            if is_override and isinstance(active_slot, dict)
-            else None
-        )
-        override_end = None
-        if override_id:
-            ov_entry = domain_data.get("overrides", {}).get(override_id)
-            if isinstance(ov_entry, dict):
-                override_end = ov_entry.get("end")
+        override_info: dict[str, Any] | None = None
+        if isinstance(active_slot, dict) and active_slot.get("is_override"):
+            override_id = active_slot.get("override_id")
+            override_end = None
+            if override_id:
+                ov_entry = domain_data.get("overrides", {}).get(override_id)
+                if isinstance(ov_entry, dict):
+                    override_end = ov_entry.get("end")
+            override_info = {
+                "id": override_id,
+                "end": override_end,
+                "temperature": _clamp_target_temp(active_slot.get("temperature")),
+            }
 
         return {
-            "climate_entities": snap["climate_entities"],
-            "room_temp_source": snap["room_temp_source"],
-            "raw_current_temperature": snap.get("raw_current_temp"),
-            "room_temp_ema_minutes": snap.get("room_temp_ema_minutes", 0),
-            "tolerance": round(float(snap.get("tolerance", 0.0)), 2),
-            "window_open": snap["window_open"],
-            "window_pause_active": snap["window_paused"],
-            "heating_demand": snap.get("desired_hvac_action") == "heating",
-            "heating_thermostats": snap["heating_thermostats"],
-            "active_profile": active_profile,
-            "preheat_active": bool(preheat and preheat.get("is_preheating", False)),
-            "cooldown_active": bool(cooldown and cooldown.get("is_cooling_down", False)),
-            "is_override": is_override,
-            "override_id": override_id,
-            "override_end": override_end,
-            "override_temperature": override_temp,
+            "override": override_info,
+            "window": {
+                "open": bool(snap["window_open"]),
+                "paused": bool(snap["window_paused"]),
+            },
+            "sensor": {
+                "source": snap["room_temp_source"],
+                "raw": snap.get("raw_current_temp"),
+                "ema_minutes": snap.get("room_temp_ema_minutes", 0),
+                "tolerance": round(float(snap.get("tolerance", 0.0)), 2),
+            },
+            "heating": {
+                "demand": snap.get("desired_hvac_action") == "heating",
+                "thermostats": snap["heating_thermostats"],
+                "entities": snap["climate_entities"],
+            },
         }
 
     async def _async_push_trvs_manual_heat(self, target_temp: float) -> None:

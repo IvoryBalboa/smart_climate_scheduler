@@ -435,7 +435,6 @@ async def _async_persist_profiles_and_apply(
         {
             "profiles": clean_profiles,
             "active_profile": clean_active,
-            "entry_schedules_migrated": True,
         },
     )
 
@@ -927,7 +926,6 @@ async def async_ws_save_custom_presets(
             CONF_CUSTOM_PRESETS: normalized,
             "profiles": clean_profiles,
             "active_profile": active_profile,
-            "entry_schedules_migrated": True,
         },
     )
 

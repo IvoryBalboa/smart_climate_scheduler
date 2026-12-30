@@ -1,4 +1,4 @@
-"""Brenner-sensitiver Anomalie- und Hardware-Wächter für Smart Climate Scheduler (v3.3.0)."""
+"""Brenner-sensitiver Anomalie- und Hardware-Wächter für Smart Climate Scheduler."""
 from __future__ import annotations
 
 import math
@@ -14,7 +14,6 @@ from .const import (
     ANOMALY_UNAVAILABLE_MINUTES,
     CONF_ANOMALY_DETECTION_ENABLED,
     CONF_ANOMALY_NO_HEAT_MINUTES,
-    CONF_CLIMATE_ENTITY,
     CONF_HEATING_ACTIVE_SENSOR,
     DEFAULT_ANOMALY_DETECTION_ENABLED,
     DEFAULT_ANOMALY_NO_HEAT_MINUTES,
@@ -88,9 +87,7 @@ def evaluate_and_update_anomaly(
         no_heat_minutes = DEFAULT_ANOMALY_NO_HEAT_MINUTES
 
     climate_entities = get_climate_entities(config_entry)
-    climate_entity = climate_entities[0] if climate_entities else str(_get_opt(config_entry, CONF_CLIMATE_ENTITY, "") or "").strip()
-    if not climate_entities and climate_entity:
-        climate_entities = [climate_entity]
+    climate_entity = climate_entities[0] if climate_entities else ""
 
     raw_burner = _get_opt(config_entry, CONF_HEATING_ACTIVE_SENSOR, None)
     heating_active_sensor = str(raw_burner).strip() if isinstance(raw_burner, str) and raw_burner.strip() else None

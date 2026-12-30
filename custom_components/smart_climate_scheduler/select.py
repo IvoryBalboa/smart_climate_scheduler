@@ -57,13 +57,6 @@ class SmartClimateSchedulerProfileSelect(SelectEntity):
         suffix = get_localized_slug_suffix("schedule_profile", lang)
         self.entity_id = f"select.{self._slug}_{suffix}"
         self._attr_device_info = get_device_info(config_entry)
-        self._update_from_entry()
-
-    def _update_from_entry(self) -> None:
-        """Load available profiles and the active profile from the Store/entry."""
-        profiles, active_profile = get_profiles_and_active(self.config_entry, hass=self.hass)
-        self._attr_options = list(profiles.keys())
-        self._attr_current_option = active_profile
 
     @property
     def options(self) -> list[str]:
@@ -100,7 +93,6 @@ class SmartClimateSchedulerProfileSelect(SelectEntity):
         invalidate_eval_cache(domain_data)
 
         # 3. Write state of select entity
-        self._attr_current_option = option
         self.async_write_ha_state()
 
         # 4. Trigger scheduler evaluation, climate preset and two-point control

@@ -1,4 +1,4 @@
-"""Zentrale Hilfs-, Geräte- und Matrix-Funktionen für den Smart Climate Scheduler (Version 4.0.0)."""
+"""Zentrale Hilfs-, Geräte- und Matrix-Funktionen für den Smart Climate Scheduler."""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +22,6 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .const import (
     CONF_ANOMALY_DETECTION_ENABLED,
     CONF_CLIMATE_ENTITIES,
-    CONF_CLIMATE_ENTITY,
     CONF_COOLDOWN_ENABLED,
     CONF_CUSTOM_PRESETS,
     CONF_DEFAULT_PRESET,
@@ -31,7 +30,6 @@ from .const import (
     CONF_FALLBACK_TOLERANCE,
     CONF_HEATING_ACTIVE_SENSOR,
     CONF_IDLE_CORRECTION_BOOST,
-    CONF_LEGACY_KICKSTART_BOOST,
     CONF_OPPORTUNISTIC_HEATING,
     CONF_PREHEAT_ENABLED,
     CONF_ROOM_TEMP_EMA_MINUTES,
@@ -101,7 +99,7 @@ _ACTIVE_BURNER_STATES = frozenset({"on", "true", "active", "heat", "heating"})
 
 
 def get_idle_correction_boost(config_entry: Any) -> float:
-    """Liest den Start-Offset der Idle-Korrektur (inkl. Migration von legacy kickstart_boost)."""
+    """Liest den Start-Offset der Idle-Korrektur."""
     if not config_entry:
         return DEFAULT_IDLE_CORRECTION_BOOST
     options = getattr(config_entry, "options", {}) or {}
@@ -109,10 +107,6 @@ def get_idle_correction_boost(config_entry: Any) -> float:
     raw = options.get(CONF_IDLE_CORRECTION_BOOST)
     if raw is None:
         raw = data.get(CONF_IDLE_CORRECTION_BOOST)
-    if raw is None:
-        raw = options.get(CONF_LEGACY_KICKSTART_BOOST)
-    if raw is None:
-        raw = data.get(CONF_LEGACY_KICKSTART_BOOST)
     parsed = safe_float(raw, DEFAULT_IDLE_CORRECTION_BOOST, allow_zero_or_negative=True)
     return round(max(0.0, min(IDLE_CORRECTION_MAX_BOOST, float(parsed if parsed is not None else 0.0))), 1)
 
@@ -683,14 +677,6 @@ def get_climate_entities(config_entry: Any) -> list[str]:
                 candidates.append(item.strip())
     elif isinstance(raw_list, str) and raw_list.strip():
         candidates.extend([p.strip() for p in raw_list.split(",") if p.strip()])
-
-    legacy_single = options.get(CONF_CLIMATE_ENTITY)
-    if legacy_single is None:
-        legacy_single = data.get(CONF_CLIMATE_ENTITY)
-    if isinstance(legacy_single, str) and legacy_single.strip():
-        legacy_str = legacy_single.strip()
-        if not candidates:
-            candidates.append(legacy_str)
 
     deduped: list[str] = []
     seen: set[str] = set()
@@ -2310,23 +2296,6 @@ async def async_sync_entity_registry_disabled(hass: Any, config_entry: Any) -> N
             )
         )
         _sync_entity("binary_sensor", f"{config_entry.entry_id}_anomaly", anomaly_on)
-
-        # 5. Veraltete Entitäten rückstandsfrei aus der Entity Registry entfernen
-        for deprecated_domain, deprecated_uid, label in (
-            ("switch", f"{config_entry.entry_id}_hvac_off_on_target", "Veralteter Schalter"),
-            ("sensor", f"{config_entry.entry_id}_debug", "Entfernter Diagnose-Sensor"),
-            ("sensor", f"{config_entry.entry_id}_burner_cycles", "Entfernter Brenner-Takt-Sensor"),
-        ):
-            deprecated_ent_id = ent_reg.async_get_entity_id(
-                deprecated_domain, DOMAIN, deprecated_uid
-            )
-            if deprecated_ent_id and hasattr(ent_reg, "async_remove"):
-                ent_reg.async_remove(deprecated_ent_id)
-                _LOGGER.info(
-                    "%s '%s' wurde aus der Entity Registry entfernt.",
-                    label,
-                    deprecated_ent_id,
-                )
     except Exception as err:
         _LOGGER.debug("Fehler beim Synchronisieren der Entity-Registry Deaktivierung: %s", err)
 
@@ -2399,11 +2368,7 @@ def get_profiles_and_active(
             for k, v in raw_profiles.items()
         }
     else:
-        # Fallback / Migration: Einzelzeitplan 'schedule' wird als 'Standard'-Profil übernommen
-        legacy_schedule = options.get("schedule") or data.get("schedule") or {}
-        profiles = {
-            "Standard": dict(legacy_schedule) if isinstance(legacy_schedule, Mapping) else {}
-        }
+        profiles = {"Standard": {}}
 
     if not profiles:
         profiles = {"Standard": {}}

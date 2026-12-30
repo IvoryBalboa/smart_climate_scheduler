@@ -2,6 +2,18 @@
 
 Jede veröffentlichte Versionsnummer besitzt hier einen eigenen, eigenständigen Changelog-Eintrag. Dieser wird beim Build automatisch für HACS (`README.md`) und das GitHub Release übernommen.
 
+## v4.4.0 – Attribute vereinheitlicht, Code entschlackt & Migrations-Brücken entfernt
+
+- **Climate-Attribute gruppiert & Redundanzen entfernt (Breaking Change)**: `active_profile`, `preheat_active` und `cooldown_active` entfallen (jeweils als eigene Entität vorhanden). Die übrigen Attribute sind kompakt in `override` (bereits seit v4.3.0), `window` (`open`, `paused`), `sensor` (`source`, `raw`, `ema_minutes`, `tolerance`) und `heating` (`demand`, `thermostats`, `entities`) gebündelt.
+- **Preheat- & Cooldown-Binärsensoren vereinheitlicht**: Beide liefern nun durchgängig das identische Schema `start_time`, `duration_minutes`, `rate_k_h` und `target_preset` (aktiv wie inaktiv).
+- **Anomalie-Binärsensor strukturiert & Karten-Leser synchronisiert**: Kerndaten (`primary_type`, `anomalies`, `detected_since`) bleiben oben; Schwellen-/Messwerte liegen unter `checks`, Raum-/Brenner-Status unter `context`. Die internen Attributleser und Live-Signaturen in `smart-climate-scheduler-card.js` wurden ohne visuelle Änderungen entsprechend angepasst.
+- **Sensoren & Profil-Auswahl bereinigt**: Das redundante `profile`-Attribut entfällt auf dem Zeitplan-Sensor; Heiz- und Abkühlraten-Sensor teilen sich nun eine gemeinsame Basisklasse; ungenutzter Cache-Code in `select.py` sowie veraltete Versionsangaben in Modul-Docstrings wurden entfernt.
+- **Sämtliche Migrations-Brücken ersatzlos entfernt**: Altes Einzel-Thermostat-Feld (`climate_entity`), veraltete Optionen (`kickstart_boost`, `enable_debug_sensor`), alte Speicher-Bereinigung (`kickstart_trv_profiles`, `burner_cycle_stats`), einmalige Zeitplan-/Profil-Migrationslogik (`entry_schedules_migrated`, flacher `schedule`-Fallback), Alt-Schalter-Registry-Cleanup (`hvac_off_on_target`) sowie der Legacy-`options.device_id`-Filter in `trigger.py` wurden vollständig entfernt.
+
+## v4.3.0 – Override-Attribute der Climate-Entität gebündelt
+
+- **Ein gebündeltes `override`-Attribut statt 4 Einzelfeldern (Breaking Change)**: Die bisherigen Attribute `is_override`, `override_id`, `override_end` und `override_temperature` der `climate`-Entität wurden durch ein einzelnes Attribut `override` ersetzt. Ohne aktiven Override ist der Wert `null`; bei aktivem Override enthält es ein Dict mit `id`, `end` und `temperature`.
+
 ## v4.2.3 – Raumsensor-Anzeige vollständig von beiden Karten entfernt
 
 - **Kein Raumsensor-Hinweis mehr auf den Lovelace-Karten**: Die Anzeige `Raumsensor` (Einzelraumkarte) bzw. `Raumsensor: <entity_id>` (Übersichtskarten-Drawer) sowie die zugehörigen `roomSensorLabel`-Übersetzungen in allen 7 Sprachen wurden vollständig entfernt. Der Hinweis `Gruppen-Ø` erscheint weiterhin nur dann, wenn mehrere Thermostate ohne externen Raumsensor genutzt werden.

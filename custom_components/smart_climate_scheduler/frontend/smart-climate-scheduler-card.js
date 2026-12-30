@@ -947,6 +947,8 @@ function resolveLiveAnomaly(d, hassStates) {
   const anSt = d?.anomaly_entity_id ? hassStates?.[d.anomaly_entity_id] : null;
   if (anSt && !["unknown", "unavailable"].includes(anSt.state)) {
     const attrs = anSt.attributes || {};
+    const checks = attrs.checks && typeof attrs.checks === "object" ? attrs.checks : {};
+    const context = attrs.context && typeof attrs.context === "object" ? attrs.context : {};
     return {
       ...base,
       enabled: base.enabled !== false,
@@ -954,14 +956,14 @@ function resolveLiveAnomaly(d, hassStates) {
       primary_type: attrs.primary_type ?? base.primary_type ?? null,
       anomalies: Array.isArray(attrs.anomalies) ? attrs.anomalies : (base.anomalies || []),
       detected_since: attrs.detected_since ?? base.detected_since ?? null,
-      no_heat_threshold_minutes: attrs.no_heat_threshold_minutes ?? base.no_heat_threshold_minutes ?? 45,
-      heating_watch_minutes: attrs.heating_watch_minutes ?? base.heating_watch_minutes ?? 0,
-      temp_delta: attrs.temp_delta !== undefined ? attrs.temp_delta : base.temp_delta,
-      unchanged_minutes: attrs.unchanged_minutes ?? base.unchanged_minutes ?? 0,
-      burner_configured: attrs.burner_configured !== undefined ? attrs.burner_configured : Boolean(base.burner_configured),
-      burner_active: attrs.burner_active !== undefined ? attrs.burner_active : Boolean(base.burner_active),
-      thermostat_heating: attrs.thermostat_heating !== undefined ? attrs.thermostat_heating : Boolean(base.thermostat_heating),
-      window_open: attrs.window_open !== undefined ? attrs.window_open : Boolean(base.window_open),
+      no_heat_threshold_minutes: checks.no_heat_threshold_minutes ?? base.no_heat_threshold_minutes ?? 45,
+      heating_watch_minutes: checks.heating_watch_minutes ?? base.heating_watch_minutes ?? 0,
+      temp_delta: checks.temp_delta !== undefined ? checks.temp_delta : base.temp_delta,
+      unchanged_minutes: checks.unchanged_minutes ?? base.unchanged_minutes ?? 0,
+      burner_configured: context.burner_configured !== undefined ? context.burner_configured : Boolean(base.burner_configured),
+      burner_active: context.burner_active !== undefined ? context.burner_active : Boolean(base.burner_active),
+      thermostat_heating: context.thermostat_heating !== undefined ? context.thermostat_heating : Boolean(base.thermostat_heating),
+      window_open: context.window_open !== undefined ? context.window_open : Boolean(base.window_open),
       climate_state: attrs.climate_state ?? base.climate_state ?? null,
     };
   }
@@ -1468,7 +1470,10 @@ class SmartClimateSchedulerCard extends HTMLElement {
         const st = statesMap?.[id];
         if (!st) return `${id}:missing`;
         const attrs = st.attributes || {};
-        return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.preset_mode}:${attrs.primary_type}:${attrs.heating_watch_minutes}:${attrs.window_open}:${attrs.door_open}:${attrs.pending_action}`;
+        const checks = attrs.checks && typeof attrs.checks === "object" ? attrs.checks : null;
+        const win = attrs.window && typeof attrs.window === "object" ? attrs.window : null;
+        const ctx = attrs.context && typeof attrs.context === "object" ? attrs.context : null;
+        return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.preset_mode}:${attrs.primary_type}:${checks?.heating_watch_minutes}:${win?.open ?? ctx?.window_open}:${attrs.door_open}:${attrs.pending_action}`;
       })
       .join("|");
   }
@@ -4125,7 +4130,9 @@ class SmartClimateSchedulerOverviewCard extends HTMLElement {
             const st = statesMap?.[id];
             if (!st) return `${id}:missing`;
             const attrs = st.attributes || {};
-            return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.profile}:${attrs.primary_type}:${attrs.window_open}`;
+            const win = attrs.window && typeof attrs.window === "object" ? attrs.window : null;
+            const ctx = attrs.context && typeof attrs.context === "object" ? attrs.context : null;
+            return `${id}:${st.state}:${attrs.current_temperature}:${attrs.temperature}:${attrs.hvac_action}:${attrs.primary_type}:${win?.open ?? ctx?.window_open}`;
           })
           .join(",");
       })

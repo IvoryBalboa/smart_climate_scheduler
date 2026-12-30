@@ -11,7 +11,6 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 
 from .const import (
-    CONF_CLIMATE_ENTITY,
     CONF_HEATING_ACTIVE_SENSOR,
     DOMAIN,
     IDLE_CORRECTION_DOWNWARD_PROBE_CYCLES,
@@ -197,13 +196,6 @@ async def _async_apply_schedule_climate_actions(
     )
 
     climate_entities = get_climate_entities(config_entry)
-    if not climate_entities:
-        legacy_single = (
-            config_entry.options.get(CONF_CLIMATE_ENTITY)
-            or config_entry.data.get(CONF_CLIMATE_ENTITY, "")
-        )
-        if isinstance(legacy_single, str) and legacy_single.strip():
-            climate_entities = [legacy_single.strip()]
 
     available_devices: list[tuple[str, Any]] = []
     unavailable_now: dict[str, str] = {}

@@ -1,10 +1,9 @@
-"""Konstanten für den Smart Climate Scheduler (Version 4.0.4)."""
+"""Konstanten für den Smart Climate Scheduler."""
 from __future__ import annotations
 
 DOMAIN = "smart_climate_scheduler"
-VERSION = "4.2.3"
+VERSION = "4.4.0"
 
-CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_CLIMATE_ENTITIES = "climate_entities"
 CONF_CUSTOM_PRESETS = "custom_presets"
 CONF_ROOM_TEMP_SENSOR = "room_temp_sensor"
@@ -31,7 +30,6 @@ CONF_FALLBACK_COOLING_RATE = "fallback_cooling_rate"
 CONF_FALLBACK_TOLERANCE = "fallback_tolerance"
 CONF_OPPORTUNISTIC_HEATING = "opportunistic_heating"
 CONF_IDLE_CORRECTION_BOOST = "idle_correction_boost"
-CONF_LEGACY_KICKSTART_BOOST = "kickstart_boost"
 CONF_USE_WEATHER_FORECAST_FOR_PREHEAT = "use_weather_forecast_for_preheat"
 CONF_PREHEAT_IGNORES_AWAY = "preheat_ignores_away"
 CONF_AWAY_PRESET = "away_preset"

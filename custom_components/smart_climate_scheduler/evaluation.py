@@ -1,4 +1,4 @@
-"""Zustands- und Thermik-Evaluierung für Smart Climate Scheduler (Version 4.0.0)."""
+"""Zustands- und Thermik-Evaluierung für Smart Climate Scheduler."""
 from __future__ import annotations
 
 import logging
@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_CLIMATE_ENTITY,
     CONF_ZONE_HOME_ENTITY,
     CONF_ZONE_AWAY_NEAR_ENTITY,
     CONF_NEAR_DISTANCE,
@@ -120,10 +119,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     subsequent_slot = format_slot(raw_subsequent_slot)
 
     climate_entities = get_climate_entities(config_entry)
-    climate_entity = climate_entities[0] if climate_entities else (
-        options.get(CONF_CLIMATE_ENTITY)
-        or data.get(CONF_CLIMATE_ENTITY, "")
-    )
+    climate_entity = climate_entities[0] if climate_entities else ""
     custom_presets = get_custom_presets(config_entry, hass=hass, domain_data=entry_data)
     custom_labels = get_preset_labels_map(config_entry, hass=hass, domain_data=entry_data)
 

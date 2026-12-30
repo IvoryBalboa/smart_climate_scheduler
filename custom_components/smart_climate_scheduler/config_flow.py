@@ -24,7 +24,6 @@ from homeassistant.helpers.selector import (
 from .actions import _format_preset, get_localized_ui_text
 from .const import (
     CONF_CLIMATE_ENTITIES,
-    CONF_CLIMATE_ENTITY,
     CONF_COOLDOWN_ENABLED,
     CONF_CUSTOM_PRESETS,
     CONF_DEFAULT_PRESET,
@@ -134,7 +133,7 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             name = str(user_input.get("name", "")).strip()
             climate_entities = _normalize_entity_list(
-                user_input.get(CONF_CLIMATE_ENTITIES) or user_input.get(CONF_CLIMATE_ENTITY)
+                user_input.get(CONF_CLIMATE_ENTITIES)
             )
             own_climate_ids = get_own_climate_entity_ids(
                 getattr(self, "hass", None), candidate_name=name
@@ -174,7 +173,6 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._config_data = {
                     "name": name,
                     CONF_CLIMATE_ENTITIES: climate_entities,
-                    CONF_CLIMATE_ENTITY: climate_entities[0],
                     CONF_ROOM_TEMP_SENSOR: (
                         raw_room_sensor.strip()
                         if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()

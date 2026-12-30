@@ -28,10 +28,25 @@ from .helpers import (
     get_device_info,
     get_ha_language,
     get_localized_slug_suffix,
-    get_profiles_and_active,
     safe_float as _safe_float,
     write_entity_state_if_changed,
 )
+
+
+def _serialize_thermal_session(session: dict | None) -> dict[str, Any] | None:
+    """Serialize an active heating or cooling session for entity attributes."""
+    if not session:
+        return None
+    start_t = session.get("start_time")
+    last_st = session.get("last_step_time")
+    return {
+        "start_time": start_t.isoformat() if isinstance(start_t, datetime) else (str(start_t) if start_t else None),
+        "start_temp": session.get("start_temp"),
+        "last_step_time": last_st.isoformat() if isinstance(last_st, datetime) else (str(last_st) if last_st else None),
+        "last_step_temp": session.get("last_step_temp"),
+        "outside_start": session.get("outside_start"),
+        "live_rate": session.get("live_rate"),
+    }
 
 
 class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
@@ -110,17 +125,15 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Gibt das aktive Profil sowie die aktiven und nachfolgenden Slots des Zeitplans zurück."""
+        """Gibt die aktiven und nachfolgenden Slots des Zeitplans zurück."""
         from . import sensor as _sensor_mod
 
         hass_obj = getattr(self, "hass", None)
         _, _, _, active_slot, next_slot, _, _ = _sensor_mod.evaluate_state(
             hass_obj, self.config_entry
         )
-        _, active_profile = get_profiles_and_active(self.config_entry, hass=hass_obj)
 
         return {
-            "profile": active_profile,
             "active_slot": active_slot,
             "next_slot": next_slot,
         }
@@ -135,234 +148,133 @@ class SmartClimateSchedulerSensor(RestoreEntity, SensorEntity):
         return write_entity_state_if_changed(self, self._state_write_signature)
 
 
-class SmartClimateSchedulerHeatingRateSensor(SensorEntity):
-    """Live-Sensor für die gemessene und gelernte Aufheizrate in K/h (Version 2.0)."""
+class _BaseThermalRateSensor(SensorEntity):
+    """Gemeinsame Basis für live gemessene und gelernte Heiz-/Abkühlraten-Sensoren in K/h."""
+
+    _attr_native_unit_of_measurement = "K/h"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    _unique_suffix: str
+    _slug_key: str
+    _session_key: str
+    _average_key: str
+    _averages_key: str
+    _fallback_conf_key: str
+    _fallback_default: float
+
+    def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
+        self.config_entry = config_entry
+        self._attr_unique_id = f"{config_entry.entry_id}_{self._unique_suffix}"
+        slug = get_config_entry_slug(config_entry)
+        lang = get_ha_language(hass or getattr(config_entry, "hass", None))
+        suffix = get_localized_slug_suffix(self._slug_key, lang)
+        self.entity_id = f"sensor.{slug}_{suffix}"
+
+    async def async_update(self) -> None:
+        """Manuelle Aktualisierung des Sensors."""
+        pass
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Ordnet die Entität dem Device des Config Entrys zu."""
+        return get_device_info(self.config_entry)
+
+    def _is_learning_enabled(self) -> bool:
+        return bool(
+            self.config_entry.options.get(
+                CONF_ENABLE_SELF_LEARNING,
+                self.config_entry.data.get(CONF_ENABLE_SELF_LEARNING, DEFAULT_ENABLE_SELF_LEARNING),
+            )
+        )
+
+    @property
+    def entity_registry_enabled_default(self) -> bool:
+        """Sensor ist standardmäßig nur aktiv wenn Lernen aktiviert ist."""
+        return self._is_learning_enabled()
+
+    @property
+    def available(self) -> bool:
+        """Sensor ist deaktiviert, wenn das Lernen ausgeschaltet ist."""
+        return self._is_learning_enabled()
+
+    @property
+    def native_value(self) -> float:
+        """Gibt während einer aktiven Phase die geglättete Schritt-Rate zurück, sonst 0.0."""
+        if not self.hass:
+            return 0.0
+        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
+        session = domain_data.get(self._session_key)
+        if not session:
+            return 0.0
+
+        live_val = session.get("live_rate")
+        if live_val is not None:
+            try:
+                f_live = float(live_val)
+                if not math.isnan(f_live) and not math.isinf(f_live) and f_live > 0:
+                    return round(f_live, 3)
+            except (ValueError, TypeError):
+                pass
+        return 0.0
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Gibt active_session, averages und average zurück."""
+        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if self.hass else {}
+        fallback_rate = _safe_float(
+            self.config_entry.options.get(
+                self._fallback_conf_key,
+                self.config_entry.data.get(self._fallback_conf_key),
+            ),
+            self._fallback_default,
+        )
+        avg_val = domain_data.get(self._average_key)
+        return {
+            "active_session": _serialize_thermal_session(domain_data.get(self._session_key)),
+            "averages": domain_data.get(self._averages_key, {}),
+            "average": _safe_float(avg_val, fallback_rate),
+        }
+
+    def _state_write_signature(self) -> Any:
+        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Raten-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
+
+
+class SmartClimateSchedulerHeatingRateSensor(_BaseThermalRateSensor):
+    """Live-Sensor für die gemessene und gelernte Aufheizrate in K/h."""
 
     _attr_icon = "mdi:thermometer-chevron-up"
-    _attr_native_unit_of_measurement = "K/h"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_has_entity_name = True
     _attr_translation_key = "heating_rate"
-    _attr_should_poll = False
-
-    def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
-        self.config_entry = config_entry
-        self._attr_unique_id = f"{config_entry.entry_id}_heating_rate"
-        slug = get_config_entry_slug(config_entry)
-        lang = get_ha_language(hass or getattr(config_entry, "hass", None))
-        suffix = get_localized_slug_suffix("heating_rate", lang)
-        self.entity_id = f"sensor.{slug}_{suffix}"
-
-    async def async_update(self) -> None:
-        """Manuelle Aktualisierung des Sensors."""
-        pass
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Ordnet die Entität dem Device des Config Entrys zu."""
-        return get_device_info(self.config_entry)
-
-    @property
-    def entity_registry_enabled_default(self) -> bool:
-        """Sensor ist standardmäßig nur aktiv wenn Lernen aktiviert ist."""
-        return bool(
-            self.config_entry.options.get(
-                CONF_ENABLE_SELF_LEARNING,
-                self.config_entry.data.get(CONF_ENABLE_SELF_LEARNING, DEFAULT_ENABLE_SELF_LEARNING),
-            )
-        )
-
-    @property
-    def available(self) -> bool:
-        """Sensor ist deaktiviert, wenn das Lernen ausgeschaltet ist."""
-        return bool(
-            self.config_entry.options.get(
-                CONF_ENABLE_SELF_LEARNING,
-                self.config_entry.data.get(CONF_ENABLE_SELF_LEARNING, DEFAULT_ENABLE_SELF_LEARNING),
-            )
-        )
-
-    @property
-    def native_value(self) -> float:
-        """Gibt solange der Brenner 'on' ist die geglättete Schritt-Aufheizrate zurück, sonst 0.0."""
-        if not self.hass:
-            return 0.0
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
-        session = domain_data.get("active_session")
-
-        if not session:
-            return 0.0
-
-        live_val = session.get("live_rate")
-        if live_val is not None:
-            try:
-                f_live = float(live_val)
-                if not math.isnan(f_live) and not math.isinf(f_live) and f_live > 0:
-                    return round(f_live, 3)
-            except (ValueError, TypeError):
-                pass
-
-        return 0.0
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        """Gibt ausschließlich active_session, averages und average zurück."""
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if self.hass else {}
-        session = domain_data.get("active_session")
-
-        session_dict = None
-        if session:
-            start_t = session.get("start_time")
-            last_st = session.get("last_step_time")
-            session_dict = {
-                "start_time": start_t.isoformat() if isinstance(start_t, datetime) else (str(start_t) if start_t else None),
-                "start_temp": session.get("start_temp"),
-                "last_step_time": last_st.isoformat() if isinstance(last_st, datetime) else (str(last_st) if last_st else None),
-                "last_step_temp": session.get("last_step_temp"),
-                "outside_start": session.get("outside_start"),
-                "live_rate": session.get("live_rate"),
-            }
-
-        fallback_rate = _safe_float(
-            self.config_entry.options.get(
-                CONF_FALLBACK_HEATING_RATE,
-                self.config_entry.data.get(CONF_FALLBACK_HEATING_RATE),
-            ),
-            DEFAULT_FALLBACK_HEATING_RATE,
-        )
-
-        avg_val = domain_data.get("average")
-        clean_avg = _safe_float(avg_val, fallback_rate)
-
-        return {
-            "active_session": session_dict,
-            "averages": domain_data.get("averages", {}),
-            "average": clean_avg,
-        }
-
-    def _state_write_signature(self) -> Any:
-        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
-
-    def async_write_ha_state_if_changed(self) -> bool:
-        """Schreibt den Heizraten-Sensor nur bei tatsächlicher Änderung."""
-        return write_entity_state_if_changed(self, self._state_write_signature)
+    _unique_suffix = "heating_rate"
+    _slug_key = "heating_rate"
+    _session_key = "active_session"
+    _average_key = "average"
+    _averages_key = "averages"
+    _fallback_conf_key = CONF_FALLBACK_HEATING_RATE
+    _fallback_default = DEFAULT_FALLBACK_HEATING_RATE
 
 
-class SmartClimateSchedulerCoolingRateSensor(SensorEntity):
-    """Live-Sensor für die gemessene und gelernte Abkühlrate in K/h (Version 2.3.2)."""
+class SmartClimateSchedulerCoolingRateSensor(_BaseThermalRateSensor):
+    """Live-Sensor für die gemessene und gelernte Abkühlrate in K/h."""
 
     _attr_icon = "mdi:thermometer-chevron-down"
-    _attr_native_unit_of_measurement = "K/h"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_has_entity_name = True
     _attr_translation_key = "cooling_rate"
-    _attr_should_poll = False
-
-    def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
-        self.config_entry = config_entry
-        self._attr_unique_id = f"{config_entry.entry_id}_cooling_rate"
-        slug = get_config_entry_slug(config_entry)
-        lang = get_ha_language(hass or getattr(config_entry, "hass", None))
-        suffix = get_localized_slug_suffix("cooling_rate", lang)
-        self.entity_id = f"sensor.{slug}_{suffix}"
-
-    async def async_update(self) -> None:
-        """Manuelle Aktualisierung des Sensors."""
-        pass
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Ordnet die Entität dem Device des Config Entrys zu."""
-        return get_device_info(self.config_entry)
-
-    @property
-    def entity_registry_enabled_default(self) -> bool:
-        """Sensor ist standardmäßig nur aktiv wenn Lernen aktiviert ist."""
-        return bool(
-            self.config_entry.options.get(
-                CONF_ENABLE_SELF_LEARNING,
-                self.config_entry.data.get(CONF_ENABLE_SELF_LEARNING, DEFAULT_ENABLE_SELF_LEARNING),
-            )
-        )
-
-    @property
-    def available(self) -> bool:
-        """Sensor ist deaktiviert, wenn das Lernen ausgeschaltet ist."""
-        return bool(
-            self.config_entry.options.get(
-                CONF_ENABLE_SELF_LEARNING,
-                self.config_entry.data.get(CONF_ENABLE_SELF_LEARNING, DEFAULT_ENABLE_SELF_LEARNING),
-            )
-        )
-
-    @property
-    def native_value(self) -> float:
-        """Gibt während einer aktiven Abkühlphase die geglättete Schritt-Abkühlrate zurück, sonst 0.0."""
-        if not self.hass:
-            return 0.0
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
-        session = domain_data.get("active_cooling_session")
-
-        if not session:
-            return 0.0
-
-        live_val = session.get("live_rate")
-        if live_val is not None:
-            try:
-                f_live = float(live_val)
-                if not math.isnan(f_live) and not math.isinf(f_live) and f_live > 0:
-                    return round(f_live, 3)
-            except (ValueError, TypeError):
-                pass
-
-        return 0.0
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        """Gibt active_session, averages und average für die Abkühlrate zurück."""
-        domain_data = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}) if self.hass else {}
-        session = domain_data.get("active_cooling_session")
-
-        session_dict = None
-        if session:
-            start_t = session.get("start_time")
-            last_st = session.get("last_step_time")
-            session_dict = {
-                "start_time": start_t.isoformat() if isinstance(start_t, datetime) else (str(start_t) if start_t else None),
-                "start_temp": session.get("start_temp"),
-                "last_step_time": last_st.isoformat() if isinstance(last_st, datetime) else (str(last_st) if last_st else None),
-                "last_step_temp": session.get("last_step_temp"),
-                "outside_start": session.get("outside_start"),
-                "live_rate": session.get("live_rate"),
-            }
-
-        fallback_rate = _safe_float(
-            self.config_entry.options.get(
-                CONF_FALLBACK_COOLING_RATE,
-                self.config_entry.data.get(CONF_FALLBACK_COOLING_RATE),
-            ),
-            DEFAULT_FALLBACK_COOLING_RATE,
-        )
-
-        avg_val = domain_data.get("cooling_average")
-        clean_avg = _safe_float(avg_val, fallback_rate)
-
-        return {
-            "active_session": session_dict,
-            "averages": domain_data.get("cooling_averages", {}),
-            "average": clean_avg,
-        }
-
-    def _state_write_signature(self) -> Any:
-        return freeze_state_signature((self.available, self.native_value, self.extra_state_attributes))
-
-    def async_write_ha_state_if_changed(self) -> bool:
-        """Schreibt den Abkühlraten-Sensor nur bei tatsächlicher Änderung."""
-        return write_entity_state_if_changed(self, self._state_write_signature)
+    _unique_suffix = "cooling_rate"
+    _slug_key = "cooling_rate"
+    _session_key = "active_cooling_session"
+    _average_key = "cooling_average"
+    _averages_key = "cooling_averages"
+    _fallback_conf_key = CONF_FALLBACK_COOLING_RATE
+    _fallback_default = DEFAULT_FALLBACK_COOLING_RATE
 
 
 class SmartClimateSchedulerNextActionSensor(SensorEntity):
-    """Sensor für die nächste geplante Aktion des Zeitplans (Version 2.3.2)."""
+    """Sensor für die nächste geplante Aktion des Zeitplans."""
 
     _attr_icon = "mdi:calendar-arrow-right"
     _attr_has_entity_name = True

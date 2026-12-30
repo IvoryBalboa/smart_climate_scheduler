@@ -1,4 +1,4 @@
-"""Binary-Sensor Plattform für Smart Climate Scheduler (Version 4.0.0)."""
+"""Binary-Sensor Plattform für Smart Climate Scheduler."""
 from __future__ import annotations
 
 import logging
@@ -36,6 +36,23 @@ from .helpers import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _format_transition_attributes(data: dict | None, rate_key: str) -> dict:
+    """Return a unified attribute schema for Preheat and Cooldown binary sensors."""
+    if not data or not isinstance(data, dict):
+        return {
+            "start_time": None,
+            "duration_minutes": 0,
+            "rate_k_h": None,
+            "target_preset": None,
+        }
+    return {
+        "start_time": data.get("start_time"),
+        "duration_minutes": data.get("duration_minutes", 0),
+        "rate_k_h": data.get(rate_key),
+        "target_preset": data.get("target_preset"),
+    }
 
 
 async def async_setup_entry(
@@ -104,32 +121,20 @@ class SmartClimateSchedulerPreheatBinarySensor(BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Gibt an, ob aktuell die vorgezogene Aufheizphase (Preheat) aktiv ist."""
-        if not self.hass:
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
             return False
-        _, preheat, _, _, _, _, _ = evaluate_state(self.hass, self.config_entry)
+        _, preheat, _, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
         return bool(preheat and preheat.get("is_preheating", False))
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Gibt alle Detailattribute des Preheat-Vorgangs zurück."""
-        if not self.hass:
-            return {
-                "start_time": None,
-                "duration_minutes": 0,
-                "effective_rate_k_h": None,
-            }
-        _, preheat, _, _, _, _, _ = evaluate_state(self.hass, self.config_entry)
-        if not preheat or not isinstance(preheat, dict):
-            return {
-                "start_time": None,
-                "duration_minutes": 0,
-                "effective_rate_k_h": None,
-            }
-        return {
-            "start_time": preheat.get("start_time"),
-            "duration_minutes": preheat.get("duration_minutes", 0),
-            "effective_rate_k_h": preheat.get("effective_rate_k_h"),
-        }
+        """Gibt alle Detailattribute des Preheat-Vorgangs in einheitlichem Schema zurück."""
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
+            return _format_transition_attributes(None, "effective_rate_k_h")
+        _, preheat, _, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
+        return _format_transition_attributes(preheat, "effective_rate_k_h")
 
     def _state_write_signature(self) -> object:
         return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
@@ -178,29 +183,20 @@ class SmartClimateSchedulerCooldownBinarySensor(BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Gibt an, ob aktuell die vorgezogene Abkühlphase (Cooldown) aktiv ist."""
-        if not self.hass:
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
             return False
-        _, _, cooldown, _, _, _, _ = evaluate_state(self.hass, self.config_entry)
+        _, _, cooldown, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
         return bool(cooldown and cooldown.get("is_cooling_down", False))
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Gibt alle Detailattribute des Cooldown-Vorgangs zurück."""
-        if not self.hass:
-            return {"start_time": None, "duration_minutes": 0, "effective_loss_rate_k_h": None}
-        _, _, cooldown, _, _, _, _ = evaluate_state(self.hass, self.config_entry)
-        if not cooldown or not isinstance(cooldown, dict):
-            return {
-                "start_time": None,
-                "duration_minutes": 0,
-                "effective_loss_rate_k_h": None,
-            }
-        return {
-            "start_time": cooldown.get("start_time"),
-            "duration_minutes": cooldown.get("duration_minutes", 0),
-            "effective_loss_rate_k_h": cooldown.get("effective_loss_rate_k_h"),
-            "target_preset": cooldown.get("target_preset"),
-        }
+        """Gibt alle Detailattribute des Cooldown-Vorgangs in einheitlichem Schema zurück."""
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
+            return _format_transition_attributes(None, "effective_loss_rate_k_h")
+        _, _, cooldown, _, _, _, _ = evaluate_state(hass_obj, self.config_entry)
+        return _format_transition_attributes(cooldown, "effective_loss_rate_k_h")
 
     def _state_write_signature(self) -> object:
         return freeze_state_signature((self.available, self.is_on, self.extra_state_attributes))
@@ -276,22 +272,26 @@ class SmartClimateSchedulerAnomalyBinarySensor(BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Gibt Detail-Informationen zur erkannten Anomalie inklusive Brenner-Kontext zurück."""
+        """Gibt gruppierte Diagnose- und Kontext-Attribute zur Anomalie-Erkennung zurück."""
         snap = self._evaluate_snapshot(allow_recent_cached=True)
         return {
             "primary_type": snap.get("primary_type"),
             "anomalies": snap.get("anomalies", []),
             "detected_since": snap.get("detected_since"),
-            "no_heat_threshold_minutes": snap.get("no_heat_threshold_minutes"),
-            "heating_watch_minutes": snap.get("heating_watch_minutes", 0.0),
-            "temp_delta": snap.get("temp_delta"),
-            "unchanged_minutes": snap.get("unchanged_minutes", 0.0),
-            "unavailable_threshold_minutes": snap.get("unavailable_threshold_minutes"),
-            "unavailable_minutes": snap.get("unavailable_minutes", 0.0),
-            "burner_configured": snap.get("burner_configured", False),
-            "burner_active": snap.get("burner_active", False),
-            "thermostat_heating": snap.get("thermostat_heating", False),
-            "window_open": snap.get("window_open", False),
+            "checks": {
+                "no_heat_threshold_minutes": snap.get("no_heat_threshold_minutes"),
+                "heating_watch_minutes": snap.get("heating_watch_minutes", 0.0),
+                "temp_delta": snap.get("temp_delta"),
+                "unchanged_minutes": snap.get("unchanged_minutes", 0.0),
+                "unavailable_threshold_minutes": snap.get("unavailable_threshold_minutes"),
+                "unavailable_minutes": snap.get("unavailable_minutes", 0.0),
+            },
+            "context": {
+                "burner_configured": bool(snap.get("burner_configured", False)),
+                "burner_active": bool(snap.get("burner_active", False)),
+                "thermostat_heating": bool(snap.get("thermostat_heating", False)),
+                "window_open": bool(snap.get("window_open", False)),
+            },
         }
 
     def _state_write_signature(self) -> object:

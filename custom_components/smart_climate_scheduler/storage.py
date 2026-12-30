@@ -1,4 +1,4 @@
-"""Persistenter Speicher für gelernte Aufheizraten und Scheduler-Zustände (Version 4.0.0)."""
+"""Persistenter Speicher für gelernte Aufheizraten und Scheduler-Zustände."""
 from __future__ import annotations
 
 import asyncio
@@ -339,18 +339,11 @@ class ClimateSchedulerStorage:
             data["automation_enabled"] = bool(data.get("automation_enabled", False))
             raw_ov = data.get("overrides")
             data["overrides"] = dict(raw_ov) if isinstance(raw_ov, dict) else {}
-            migrated_legacy_profiles = "kickstart_trv_profiles" in data
-            raw_profiles = data.get("idle_correction_trv_profiles")
-            if not raw_profiles:
-                raw_profiles = data.get("kickstart_trv_profiles")
-            data["idle_correction_trv_profiles"] = normalize_idle_correction_trv_profiles(raw_profiles)
-            if migrated_legacy_profiles:
-                data.pop("kickstart_trv_profiles", None)
+            data["idle_correction_trv_profiles"] = normalize_idle_correction_trv_profiles(
+                data.get("idle_correction_trv_profiles")
+            )
             data["active_session"] = serialize_active_session(data.get("active_session"))
             data["preheat_state"] = serialize_preheat_state(data.get("preheat_state"))
-            migrated_legacy_burner = "burner_cycle_stats" in data
-            if migrated_legacy_burner:
-                data.pop("burner_cycle_stats", None)
             data["window_state"] = serialize_window_state(data.get("window_state"))
             if "profiles" in data:
                 if isinstance(data.get("profiles"), Mapping) and data["profiles"]:
@@ -371,8 +364,6 @@ class ClimateSchedulerStorage:
                     data[CONF_CUSTOM_PRESETS] = norm_cp
                 else:
                     data.pop(CONF_CUSTOM_PRESETS, None)
-            if migrated_legacy_profiles or migrated_legacy_burner:
-                await self._store.async_save(data)
 
         self._cached_data = data
         return data
