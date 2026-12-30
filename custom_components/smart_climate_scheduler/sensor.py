@@ -1108,7 +1108,7 @@ async def async_setup_entry(
                         return True
                     if round_temp_half_up(old_ct) != round_temp_half_up(new_ct):
                         return True
-                    if not room_temp_sensors and abs(old_ct - new_ct) >= 0.05:
+                    if not room_temp_sensors and abs(old_ct - new_ct) >= 0.01:
                         return True
             return False
 
@@ -1487,6 +1487,9 @@ async def async_setup_entry(
                     await _async_apply_schedule_wrapper()
                     evaluate_and_update_anomaly(hass, config_entry, domain_data)
                     _async_update_all_entities(invalidate_cache=False)
+                elif round(float(prev_ema_val), 2) != round(float(new_ema_val), 2):
+                    # 2-stellige Anzeige auf der Climate-Entität ohne unnötige TRV-Auslösung nachführen
+                    async_write_ha_state_if_enabled(domain_data.get("climate_entity"))
 
     domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(
