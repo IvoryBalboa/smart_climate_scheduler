@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Durata preriscaldamento"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Tasso effettivo di riscaldamento"
+          },
+          "target_preset": {
+            "name": "Preset di destinazione",
+            "state": {
+              "none": "Nessuno",
+              "home": "A casa",
+              "away": "Fuori casa",
+              "comfort": "Comfort",
+              "eco": "Eco",
+              "sleep": "Sonno",
+              "boost": "Boost",
+              "activity": "Attività"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Durata raffreddamento"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Tasso effettivo di raffreddamento"
           },
           "target_preset": {
-            "name": "Preset di destinazione"
+            "name": "Preset di destinazione",
+            "state": {
+              "none": "Nessuno",
+              "home": "A casa",
+              "away": "Fuori casa",
+              "comfort": "Comfort",
+              "eco": "Eco",
+              "sleep": "Sonno",
+              "boost": "Boost",
+              "activity": "Attività"
+            }
           }
         }
       },

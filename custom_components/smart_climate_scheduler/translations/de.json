@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Vorheizdauer"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Effektive Aufheizrate"
+          },
+          "target_preset": {
+            "name": "Ziel-Preset",
+            "state": {
+              "none": "Keine",
+              "home": "Zuhause",
+              "away": "Abwesend",
+              "comfort": "Komfort",
+              "eco": "Eco",
+              "sleep": "Schlafen",
+              "boost": "Boost",
+              "activity": "Aktivität"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Abkühldauer"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Effektive Abkühlrate"
           },
           "target_preset": {
-            "name": "Ziel-Preset"
+            "name": "Ziel-Preset",
+            "state": {
+              "none": "Keine",
+              "home": "Zuhause",
+              "away": "Abwesend",
+              "comfort": "Komfort",
+              "eco": "Eco",
+              "sleep": "Schlafen",
+              "boost": "Boost",
+              "activity": "Aktivität"
+            }
           }
         }
       },

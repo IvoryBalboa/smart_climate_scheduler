@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Duration"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Effective Heating Rate"
+          },
+          "target_preset": {
+            "name": "Target Preset",
+            "state": {
+              "none": "None",
+              "home": "Home",
+              "away": "Away",
+              "comfort": "Comfort",
+              "eco": "Eco",
+              "sleep": "Sleep",
+              "boost": "Boost",
+              "activity": "Activity"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Duration"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Effective Cooling Rate"
           },
           "target_preset": {
-            "name": "Target Preset"
+            "name": "Target Preset",
+            "state": {
+              "none": "None",
+              "home": "Home",
+              "away": "Away",
+              "comfort": "Comfort",
+              "eco": "Eco",
+              "sleep": "Sleep",
+              "boost": "Boost",
+              "activity": "Activity"
+            }
           }
         }
       },

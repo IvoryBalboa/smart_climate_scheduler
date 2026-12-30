@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Duración de precalentamiento"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Tasa efectiva de calentamiento"
+          },
+          "target_preset": {
+            "name": "Modo objetivo",
+            "state": {
+              "none": "Ninguno",
+              "home": "En casa",
+              "away": "Ausente",
+              "comfort": "Confort",
+              "eco": "Eco",
+              "sleep": "Dormir",
+              "boost": "Boost",
+              "activity": "Actividad"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Duración de enfriamiento"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Tasa efectiva de enfriamiento"
           },
           "target_preset": {
-            "name": "Modo objetivo"
+            "name": "Modo objetivo",
+            "state": {
+              "none": "Ninguno",
+              "home": "En casa",
+              "away": "Ausente",
+              "comfort": "Confort",
+              "eco": "Eco",
+              "sleep": "Dormir",
+              "boost": "Boost",
+              "activity": "Actividad"
+            }
           }
         }
       },

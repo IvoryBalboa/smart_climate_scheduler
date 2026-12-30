@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Czas trwania"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Efektywna prędkość nagrzewania"
+          },
+          "target_preset": {
+            "name": "Tryb docelowy",
+            "state": {
+              "none": "Brak",
+              "home": "W domu",
+              "away": "Poza domem",
+              "comfort": "Komfort",
+              "eco": "Eko",
+              "sleep": "Sen",
+              "boost": "Boost",
+              "activity": "Aktywność"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Czas chłodzenia"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Efektywna prędkość chłodzenia"
           },
           "target_preset": {
-            "name": "Tryb docelowy"
+            "name": "Tryb docelowy",
+            "state": {
+              "none": "Brak",
+              "home": "W domu",
+              "away": "Poza domem",
+              "comfort": "Komfort",
+              "eco": "Eko",
+              "sleep": "Sen",
+              "boost": "Boost",
+              "activity": "Aktywność"
+            }
           }
         }
       },

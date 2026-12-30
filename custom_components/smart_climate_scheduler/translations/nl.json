@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Voorverwarmduur"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Effectieve opwarmsnelheid"
+          },
+          "target_preset": {
+            "name": "Doel-preset",
+            "state": {
+              "none": "Geen",
+              "home": "Thuis",
+              "away": "Afwezig",
+              "comfort": "Comfort",
+              "eco": "Eco",
+              "sleep": "Slapen",
+              "boost": "Boost",
+              "activity": "Activiteit"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Afkoelduur"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Effectieve afkoelsnelheid"
           },
           "target_preset": {
-            "name": "Doel-preset"
+            "name": "Doel-preset",
+            "state": {
+              "none": "Geen",
+              "home": "Thuis",
+              "away": "Afwezig",
+              "comfort": "Comfort",
+              "eco": "Eco",
+              "sleep": "Slapen",
+              "boost": "Boost",
+              "activity": "Activiteit"
+            }
           }
         }
       },

@@ -356,6 +356,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
             }
 
         return {
+            "tolerance": round(float(snap.get("tolerance", 0.0)), 2),
             "override": override_info,
             "window": {
                 "open": bool(snap["window_open"]),
@@ -365,7 +366,6 @@ class SmartClimateSchedulerClimate(ClimateEntity):
                 "source": snap["room_temp_source"],
                 "raw": snap.get("raw_current_temp"),
                 "ema_minutes": snap.get("room_temp_ema_minutes", 0),
-                "tolerance": round(float(snap.get("tolerance", 0.0)), 2),
             },
             "heating": {
                 "demand": snap.get("desired_hvac_action") == "heating",

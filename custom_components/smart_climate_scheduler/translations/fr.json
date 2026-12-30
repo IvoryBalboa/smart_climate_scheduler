@@ -519,8 +519,21 @@
           "duration_minutes": {
             "name": "Durée de préchauffage"
           },
-          "effective_rate_k_h": {
+          "rate_k_h": {
             "name": "Taux de chauffe effectif"
+          },
+          "target_preset": {
+            "name": "Préréglage cible",
+            "state": {
+              "none": "Aucun",
+              "home": "Maison",
+              "away": "Absent",
+              "comfort": "Confort",
+              "eco": "Éco",
+              "sleep": "Sommeil",
+              "boost": "Boost",
+              "activity": "Activité"
+            }
           }
         }
       },
@@ -533,11 +546,21 @@
           "duration_minutes": {
             "name": "Durée de refroidissement"
           },
-          "effective_loss_rate_k_h": {
+          "rate_k_h": {
             "name": "Taux de refroidissement effectif"
           },
           "target_preset": {
-            "name": "Préréglage cible"
+            "name": "Préréglage cible",
+            "state": {
+              "none": "Aucun",
+              "home": "Maison",
+              "away": "Absent",
+              "comfort": "Confort",
+              "eco": "Éco",
+              "sleep": "Sommeil",
+              "boost": "Boost",
+              "activity": "Activité"
+            }
           }
         }
       },
