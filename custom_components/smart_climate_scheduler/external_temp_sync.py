@@ -19,7 +19,7 @@ from .helpers import (
     convert_to_celsius,
     get_climate_entities,
     get_room_temp_ema_minutes,
-    get_room_temp_sensor,
+    get_room_temp_sensors,
     get_sync_external_temp_config,
     is_hass_starting,
     is_in_startup_grace,
@@ -111,6 +111,41 @@ def _get_ext_temp_sync_lock(domain_data: dict[str, Any]) -> asyncio.Lock:
     return lock_obj
 
 
+def _read_external_room_temp(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+) -> tuple[float | None, str | None, bool]:
+    """Liest und mittelt alle erreichbaren externen Raumsensoren im zulässigen Bereich."""
+    sensors = get_room_temp_sensors(config_entry)
+    if not sensors:
+        return None, None, True
+
+    states_mgr = getattr(hass, "states", None)
+    temps: list[float] = []
+    any_available = False
+    for sensor_id in sensors:
+        sensor_st = states_mgr.get(sensor_id) if states_mgr else None
+        raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
+        if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
+            continue
+        any_available = True
+        try:
+            val_c = convert_to_celsius(hass, float(raw_sensor), sensor_st)
+        except (ValueError, TypeError):
+            continue
+        if math.isnan(val_c) or math.isinf(val_c):
+            continue
+        if val_c < TRV_EXTERNAL_TEMP_MIN_VALUE or val_c > TRV_EXTERNAL_TEMP_MAX_VALUE:
+            continue
+        temps.append(val_c)
+
+    if not temps:
+        return None, None, not any_available
+
+    src_label = sensors[0] if len(sensors) == 1 else "sensor_group"
+    return round(sum(temps) / len(temps), 2), src_label, False
+
+
 async def async_sync_external_temperature_to_trvs(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -135,25 +170,10 @@ async def async_sync_external_temperature_to_trvs(
             clear_trv_ext_temp_timer(domain_data)
             return
 
-        room_temp_sensor = get_room_temp_sensor(config_entry)
-        if not room_temp_sensor:
-            clear_trv_ext_temp_timer(domain_data)
-            return
-
-        states_mgr = getattr(hass, "states", None)
-        sensor_st = states_mgr.get(room_temp_sensor) if states_mgr else None
-        raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
-        if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
-            clear_trv_ext_temp_timer(domain_data)
-            return
-
-        try:
-            room_temp_val = convert_to_celsius(hass, float(raw_sensor), sensor_st)
-        except (ValueError, TypeError):
-            return
-        if math.isnan(room_temp_val) or math.isinf(room_temp_val):
-            return
-        if room_temp_val < TRV_EXTERNAL_TEMP_MIN_VALUE or room_temp_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
+        room_temp_val, room_temp_source, _should_clear = _read_external_room_temp(hass, config_entry)
+        if room_temp_val is None:
+            if _should_clear:
+                clear_trv_ext_temp_timer(domain_data)
             return
 
         climate_entities = get_climate_entities(config_entry)
@@ -170,7 +190,7 @@ async def async_sync_external_temperature_to_trvs(
         temp_info = update_room_temp_ema_state(
             domain_data,
             room_temp_val,
-            room_temp_sensor,
+            room_temp_source,
             ema_minutes,
             now_mono=now_mono,
             advance_ema=True,
@@ -240,25 +260,10 @@ def _can_skip_ext_temp_sync_task(
     if is_hass_starting(hass):
         return True
 
-    room_temp_sensor = get_room_temp_sensor(config_entry)
-    if not room_temp_sensor:
-        clear_trv_ext_temp_timer(domain_data)
-        return True
-
-    states_mgr = getattr(hass, "states", None)
-    sensor_st = states_mgr.get(room_temp_sensor) if states_mgr else None
-    raw_sensor = getattr(sensor_st, "state", None) if sensor_st else None
-    if not sensor_st or str(raw_sensor or "").strip().lower() in ("unavailable", "unknown", "none", ""):
-        clear_trv_ext_temp_timer(domain_data)
-        return True
-
-    try:
-        room_temp_val = convert_to_celsius(hass, float(raw_sensor), sensor_st)
-    except (ValueError, TypeError):
-        return True
-    if math.isnan(room_temp_val) or math.isinf(room_temp_val):
-        return True
-    if room_temp_val < TRV_EXTERNAL_TEMP_MIN_VALUE or room_temp_val > TRV_EXTERNAL_TEMP_MAX_VALUE:
+    room_temp_val, room_temp_source, _should_clear = _read_external_room_temp(hass, config_entry)
+    if room_temp_val is None:
+        if _should_clear:
+            clear_trv_ext_temp_timer(domain_data)
         return True
 
     climate_entities = get_climate_entities(config_entry)
@@ -277,12 +282,13 @@ def _can_skip_ext_temp_sync_task(
     temp_info = update_room_temp_ema_state(
         domain_data,
         room_temp_val,
-        room_temp_sensor,
+        room_temp_source,
         ema_minutes,
         now_mono=now_mono,
         advance_ema=False,
     )
 
+    states_mgr = getattr(hass, "states", None)
     for target in targets:
         nid = target["number_entity"]
         st = dispatch_store.get(nid)

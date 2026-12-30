@@ -1001,7 +1001,7 @@ def compute_room_desired_heating_state(
     return {
         "climate_mode": climate_mode,
         "target_temp": base_target_temp,
-        "current_temp": rounded_current_temp,
+        "current_temp": round(float(resolved_current_temp), 2) if resolved_current_temp is not None else None,
         "raw_current_temp": round(float(raw_current_temp), 2) if raw_current_temp is not None else None,
         "ema_active": ema_active,
         "room_temp_ema_minutes": ema_minutes,
@@ -1325,18 +1325,32 @@ def resolve_preset_key(
     return custom_list[0]["id"] if custom_list else "eco"
 
 
-def get_room_temp_sensor(config_entry: Any) -> str | None:
-    """Liest die optionale externe Raumtemperatursensor-Entität."""
+def get_room_temp_sensors(config_entry: Any) -> list[str]:
+    """Liest die optionalen externen Raumtemperatursensor-Entitäten (Einzelwert oder Liste)."""
     if not config_entry:
-        return None
+        return []
     options = getattr(config_entry, "options", None) or {}
     data = getattr(config_entry, "data", None) or {}
     raw = options.get(CONF_ROOM_TEMP_SENSOR)
     if raw is None:
         raw = data.get(CONF_ROOM_TEMP_SENSOR)
-    if isinstance(raw, str) and raw.strip():
-        return raw.strip()
-    return None
+    result: list[str] = []
+    if isinstance(raw, (list, tuple, set)):
+        for item in raw:
+            if isinstance(item, str) and item.strip() and item.strip() not in result:
+                result.append(item.strip())
+    elif isinstance(raw, str) and raw.strip():
+        for part in raw.split(","):
+            p = part.strip()
+            if p and p not in result:
+                result.append(p)
+    return result
+
+
+def get_room_temp_sensor(config_entry: Any) -> str | None:
+    """Liest die erste optionale externe Raumtemperatursensor-Entität."""
+    sensors = get_room_temp_sensors(config_entry)
+    return sensors[0] if sensors else None
 
 
 def get_room_temp_with_timestamp(
@@ -1344,22 +1358,34 @@ def get_room_temp_with_timestamp(
     config_entry: Any,
     climate_entities: list[str] | None = None,
 ) -> tuple[float | None, str | None, datetime | None]:
-    """Ermittelt die Raumtemperatur für SCS-Thermik/Hysterese: externer Sensor (Vorrang) oder Mittelwert der Thermostate."""
+    """Ermittelt die Raumtemperatur für SCS-Thermik/Hysterese: Mittelwert externer Sensoren (Vorrang) oder der Thermostate."""
     states_mgr = getattr(hass, "states", None) if hass else None
     if not states_mgr:
         return None, None, None
 
-    ext_sensor = get_room_temp_sensor(config_entry)
-    if ext_sensor:
-        st = states_mgr.get(ext_sensor)
-        if st and getattr(st, "state", None) not in ("unavailable", "unknown", "None", None, ""):
+    ext_sensors = get_room_temp_sensors(config_entry)
+    if ext_sensors:
+        ext_temps: list[float] = []
+        ext_timestamps: list[datetime] = []
+        for sensor_id in ext_sensors:
+            st = states_mgr.get(sensor_id)
+            if not st or getattr(st, "state", None) in ("unavailable", "unknown", "None", None, ""):
+                continue
             try:
                 val = float(st.state)
                 if not math.isnan(val) and not math.isinf(val):
-                    val_c = convert_to_celsius(hass, val, st)
-                    return round(val_c, 2), ext_sensor, getattr(st, "last_updated", None)
+                    ext_temps.append(convert_to_celsius(hass, val, st))
+                    lu = getattr(st, "last_updated", None)
+                    if isinstance(lu, datetime):
+                        ext_timestamps.append(lu)
             except (ValueError, TypeError):
-                pass
+                continue
+        if ext_temps:
+            mean_ext = round(sum(ext_temps) / len(ext_temps), 2)
+            # Stabile Quellen-Kennung bei mehreren Sensoren verhindert EMA-Reset bei Teilausfall
+            src_label = ext_sensors[0] if len(ext_sensors) == 1 else "sensor_group"
+            latest_ts = max(ext_timestamps) if ext_timestamps else None
+            return mean_ext, src_label, latest_ts
 
     entities = climate_entities if climate_entities is not None else get_climate_entities(config_entry)
     temps: list[float] = []

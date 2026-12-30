@@ -243,8 +243,10 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_CUSTOM_PRESETS: [
                     dict(p) for p in get_custom_presets(self.config_entry, hass=hass_obj)
                 ],
-                CONF_ROOM_TEMP_SENSOR: options.get(
-                    CONF_ROOM_TEMP_SENSOR, data.get(CONF_ROOM_TEMP_SENSOR)
+                CONF_ROOM_TEMP_SENSOR: _normalize_entity_list(
+                    options.get(
+                        CONF_ROOM_TEMP_SENSOR, data.get(CONF_ROOM_TEMP_SENSOR)
+                    )
                 ),
                 CONF_ROOM_TEMP_EMA_MINUTES: max(
                     0,
@@ -863,10 +865,8 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             else:
                 self.settings_data[CONF_CLIMATE_ENTITIES] = climate_entities
                 raw_room_sensor = user_input.get(CONF_ROOM_TEMP_SENSOR)
-                self.settings_data[CONF_ROOM_TEMP_SENSOR] = (
-                    raw_room_sensor.strip()
-                    if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()
-                    else None
+                self.settings_data[CONF_ROOM_TEMP_SENSOR] = _normalize_entity_list(
+                    raw_room_sensor
                 )
                 raw_ema_mins = user_input.get(CONF_ROOM_TEMP_EMA_MINUTES)
                 if raw_ema_mins is None:
@@ -918,7 +918,11 @@ class SmartClimateSchedulerOptionsFlowHandler(config_entries.OptionsFlow):
             {
                 vol.Required(CONF_CLIMATE_ENTITIES): EntitySelector(climate_selector_cfg),
                 vol.Optional(CONF_ROOM_TEMP_SENSOR): EntitySelector(
-                    EntitySelectorConfig(domain="sensor", device_class="temperature")
+                    EntitySelectorConfig(
+                        domain="sensor",
+                        device_class="temperature",
+                        multiple=True,
+                    )
                 ),
                 vol.Optional(CONF_ROOM_TEMP_EMA_MINUTES): NumberSelector(
                     NumberSelectorConfig(

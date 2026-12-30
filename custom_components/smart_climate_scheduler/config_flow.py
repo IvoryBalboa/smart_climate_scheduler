@@ -173,11 +173,7 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._config_data = {
                     "name": name,
                     CONF_CLIMATE_ENTITIES: climate_entities,
-                    CONF_ROOM_TEMP_SENSOR: (
-                        raw_room_sensor.strip()
-                        if isinstance(raw_room_sensor, str) and raw_room_sensor.strip()
-                        else None
-                    ),
+                    CONF_ROOM_TEMP_SENSOR: _normalize_entity_list(raw_room_sensor),
                     CONF_ROOM_TEMP_EMA_MINUTES: ema_mins,
                     CONF_SYNC_EXTERNAL_TEMP_TO_TRV: bool(
                         user_input.get(CONF_SYNC_EXTERNAL_TEMP_TO_TRV, DEFAULT_SYNC_EXTERNAL_TEMP_TO_TRV)
@@ -205,7 +201,11 @@ class SmartClimateSchedulerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required("name"): TextSelector(TextSelectorConfig()),
                 vol.Required(CONF_CLIMATE_ENTITIES): EntitySelector(climate_selector_cfg),
                 vol.Optional(CONF_ROOM_TEMP_SENSOR): EntitySelector(
-                    EntitySelectorConfig(domain="sensor", device_class="temperature")
+                    EntitySelectorConfig(
+                        domain="sensor",
+                        device_class="temperature",
+                        multiple=True,
+                    )
                 ),
                 vol.Optional(
                     CONF_ROOM_TEMP_EMA_MINUTES, default=DEFAULT_ROOM_TEMP_EMA_MINUTES

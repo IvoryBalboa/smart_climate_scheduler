@@ -62,7 +62,7 @@ from .helpers import (
     get_preset_temperature,
     get_raw_window_open,
     get_resolved_outside_info,
-    get_room_temp_sensor,
+    get_room_temp_sensors,
     get_window_delays,
     get_window_sensors,
     parse_time,
@@ -455,7 +455,8 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
     raw_win_open, _ = get_raw_window_open(hass, config_entry, climate_entities)
     eff_win_open = get_effective_window_open(entry_data, hass, config_entry)
     open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(config_entry)
-    room_temp_sensor = get_room_temp_sensor(config_entry)
+    room_temp_sensors = get_room_temp_sensors(config_entry)
+    room_temp_sensor = room_temp_sensors[0] if room_temp_sensors else None
     window_sensors = get_window_sensors(config_entry)
 
     use_weather_forecast = bool(
@@ -854,6 +855,7 @@ def evaluate_state(hass, config_entry) -> tuple[str, dict | None, dict | None, d
         "settings": {
             "climate_entities": climate_entities,
             "room_temp_sensor": room_temp_sensor,
+            "room_temp_sensors": room_temp_sensors,
             "room_temp_ema_minutes": ema_minutes,
             "window_sensors": window_sensors,
             "window_open_delay_minutes": open_delay_min,

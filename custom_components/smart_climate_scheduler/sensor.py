@@ -62,7 +62,7 @@ from .helpers import (
     get_raw_window_open,
     get_room_current_temperature,
     get_room_temp_ema_minutes,
-    get_room_temp_sensor,
+    get_room_temp_sensors,
     get_sync_external_temp_config,
     get_target_hvac_mode,
     get_window_delays,
@@ -319,7 +319,7 @@ async def async_setup_entry(
 
     climate_entities = get_climate_entities(config_entry)
 
-    room_temp_sensor = get_room_temp_sensor(config_entry)
+    room_temp_sensors = get_room_temp_sensors(config_entry)
     window_sensors = get_window_sensors(config_entry)
 
     outside_sensor = (
@@ -1100,7 +1100,7 @@ async def async_setup_entry(
             if old_t != new_t:
                 if old_t is None or new_t is None or abs(old_t - new_t) >= 0.05:
                     return True
-            if not room_temp_sensor or ext_sync_enabled:
+            if not room_temp_sensors or ext_sync_enabled:
                 old_ct = _safe_float(old_attrs.get("current_temperature"), None, allow_zero_or_negative=True) if old_attrs.get("current_temperature") is not None else None
                 new_ct = _safe_float(new_attrs.get("current_temperature"), None, allow_zero_or_negative=True) if new_attrs.get("current_temperature") is not None else None
                 if old_ct != new_ct:
@@ -1108,7 +1108,7 @@ async def async_setup_entry(
                         return True
                     if round_temp_half_up(old_ct) != round_temp_half_up(new_ct):
                         return True
-                    if not room_temp_sensor and abs(old_ct - new_ct) >= 0.05:
+                    if not room_temp_sensors and abs(old_ct - new_ct) >= 0.05:
                         return True
             return False
 
@@ -1241,8 +1241,9 @@ async def async_setup_entry(
         _reschedule_target_timer()
 
     tracked_entities: list[str] = list(climate_entities)
-    if room_temp_sensor and room_temp_sensor not in tracked_entities:
-        tracked_entities.append(room_temp_sensor)
+    for rts_id in room_temp_sensors:
+        if rts_id and rts_id not in tracked_entities:
+            tracked_entities.append(rts_id)
     for ws_id in window_sensors:
         if ws_id and ws_id not in tracked_entities:
             tracked_entities.append(ws_id)

@@ -35,7 +35,7 @@ from .helpers import (
     get_ha_language,
     get_profiles_and_active,
     get_raw_window_open,
-    get_room_temp_sensor,
+    get_room_temp_sensors,
     get_window_delays,
     get_window_sensors,
     normalize_custom_presets,
@@ -234,7 +234,8 @@ def _build_schedule_payload(
     climate_entities = get_climate_entities(entry_obj)
     climate_entity = climate_entities[0] if climate_entities else ""
     custom_presets = get_custom_presets(entry_obj, hass=hass, domain_data=domain_data)
-    room_temp_sensor = get_room_temp_sensor(entry_obj)
+    room_temp_sensors = get_room_temp_sensors(entry_obj)
+    room_temp_sensor = room_temp_sensors[0] if room_temp_sensors else None
     window_sensors = get_window_sensors(entry_obj)
     open_delay_min, close_delay_min, win_pause_enabled = get_window_delays(entry_obj)
 
@@ -368,6 +369,7 @@ def _build_schedule_payload(
         "climate_entities": climate_entities,
         "thermostat_states": thermostat_states,
         "room_temp_sensor": room_temp_sensor,
+        "room_temp_sensors": room_temp_sensors,
         "room_temp_source": room_temp_source,
         "window_sensors": window_sensors,
         "window_open": eff_win_open,

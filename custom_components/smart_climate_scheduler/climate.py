@@ -243,8 +243,18 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
     @property
     def native_current_temperature(self) -> float | None:
-        """Aktuelle Raumtemperatur (externer Raumsensor vor TRV-Durchschnitt)."""
+        """Aktuelle Raumtemperatur (externe Raumsensoren gemittelt vor TRV-Durchschnitt)."""
         return self._compute_room_snapshot()["current_temp"]
+
+    @property
+    def state_attributes(self) -> dict[str, Any]:
+        """Bewahrt zwei Nachkommastellen für current_temperature trotz HA-Standardrundung."""
+        base_attrs = getattr(super(), "state_attributes", None)
+        attrs = dict(base_attrs) if isinstance(base_attrs, dict) else {}
+        cur_temp = self.native_current_temperature
+        if cur_temp is not None:
+            attrs["current_temperature"] = round(float(cur_temp), 2)
+        return attrs
 
     @property
     def hvac_mode(self) -> HVACMode:
