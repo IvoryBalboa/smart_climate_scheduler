@@ -509,6 +509,27 @@
     }
   },
   "entity": {
+    "climate": {
+      "room": {
+        "state_attributes": {
+          "tolerance": {
+            "name": "Histereza / Tolerancja"
+          },
+          "override": {
+            "name": "Nadpisanie"
+          },
+          "window": {
+            "name": "Stan okien"
+          },
+          "sensor": {
+            "name": "Czujnik temperatury"
+          },
+          "heating": {
+            "name": "Zapotrzebowanie na ciepło i termostaty"
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "preheat": {
         "name": "Wstępne nagrzewanie",
@@ -568,7 +589,12 @@
         "name": "Strażnik anomalii i sprzętu",
         "state_attributes": {
           "primary_type": {
-            "name": "Główna anomalia"
+            "name": "Główna anomalia",
+            "state": {
+              "thermostat_unavailable": "Termostat niedostępny",
+              "sensor_frozen": "Czujnik temperatury zawieszony",
+              "no_heating_response": "Brak nagrzewania"
+            }
           },
           "anomalies": {
             "name": "Wykryte anomalie"
@@ -576,29 +602,11 @@
           "detected_since": {
             "name": "Wykryto od"
           },
-          "no_heat_threshold_minutes": {
-            "name": "Próg braku nagrzewania (min)"
+          "checks": {
+            "name": "Testy"
           },
-          "heating_watch_minutes": {
-            "name": "Aktywne grzanie bez wzrostu (min)"
-          },
-          "temp_delta": {
-            "name": "Zmiana temperatury"
-          },
-          "unchanged_minutes": {
-            "name": "Czujnik bez zmian od (min)"
-          },
-          "burner_configured": {
-            "name": "Skonfigurowano czujnik palnika"
-          },
-          "burner_active": {
-            "name": "Palnik aktywny"
-          },
-          "thermostat_heating": {
-            "name": "Termostat grzeje"
-          },
-          "window_open": {
-            "name": "Okno lub drzwi otwarte"
+          "context": {
+            "name": "Kontekst"
           }
         }
       }
@@ -617,9 +625,6 @@
           "activity": "Aktywność"
         },
         "state_attributes": {
-          "profile": {
-            "name": "Profil"
-          },
           "active_slot": {
             "name": "Aktywny przedział"
           },

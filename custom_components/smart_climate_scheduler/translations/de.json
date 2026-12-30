@@ -509,6 +509,27 @@
     }
   },
   "entity": {
+    "climate": {
+      "room": {
+        "state_attributes": {
+          "tolerance": {
+            "name": "Hysterese / Toleranz"
+          },
+          "override": {
+            "name": "Override"
+          },
+          "window": {
+            "name": "Fensterstatus"
+          },
+          "sensor": {
+            "name": "Temperatursensor"
+          },
+          "heating": {
+            "name": "Heizbedarf & Thermostate"
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "preheat": {
         "name": "Vorheizen",
@@ -568,7 +589,12 @@
         "name": "Anomalie- & Hardware-Wächter",
         "state_attributes": {
           "primary_type": {
-            "name": "Haupt-Anomalie"
+            "name": "Haupt-Anomalie",
+            "state": {
+              "thermostat_unavailable": "Thermostat nicht erreichbar",
+              "sensor_frozen": "Temperatursensor eingefroren",
+              "no_heating_response": "Keine Erwärmung"
+            }
           },
           "anomalies": {
             "name": "Erkannte Anomalien"
@@ -576,29 +602,11 @@
           "detected_since": {
             "name": "Erkannt seit"
           },
-          "no_heat_threshold_minutes": {
-            "name": "Schwelle ohne Erwärmung (Min)"
+          "checks": {
+            "name": "Prüfwerte"
           },
-          "heating_watch_minutes": {
-            "name": "Heizdauer ohne Anstieg (Min)"
-          },
-          "temp_delta": {
-            "name": "Temperaturänderung"
-          },
-          "unchanged_minutes": {
-            "name": "Sensor unverändert seit (Min)"
-          },
-          "burner_configured": {
-            "name": "Brenner-Sensor konfiguriert"
-          },
-          "burner_active": {
-            "name": "Brenner aktiv"
-          },
-          "thermostat_heating": {
-            "name": "Thermostat heizt"
-          },
-          "window_open": {
-            "name": "Fenster oder Tür offen"
+          "context": {
+            "name": "Kontext"
           }
         }
       }
@@ -617,9 +625,6 @@
           "activity": "Aktivität"
         },
         "state_attributes": {
-          "profile": {
-            "name": "Profil"
-          },
           "active_slot": {
             "name": "Aktiver Slot"
           },

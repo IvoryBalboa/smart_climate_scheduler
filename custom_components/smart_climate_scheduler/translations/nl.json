@@ -509,6 +509,27 @@
     }
   },
   "entity": {
+    "climate": {
+      "room": {
+        "state_attributes": {
+          "tolerance": {
+            "name": "Hysterese / Tolerantie"
+          },
+          "override": {
+            "name": "Overschrijving"
+          },
+          "window": {
+            "name": "Raamstatus"
+          },
+          "sensor": {
+            "name": "Temperatuursensor"
+          },
+          "heating": {
+            "name": "Warmtevraag & thermostaten"
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "preheat": {
         "name": "Voorverwarmen",
@@ -568,7 +589,12 @@
         "name": "Anomalie- & hardwarebewaking",
         "state_attributes": {
           "primary_type": {
-            "name": "Primaire afwijking"
+            "name": "Primaire afwijking",
+            "state": {
+              "thermostat_unavailable": "Thermostaat niet beschikbaar",
+              "sensor_frozen": "Temperatuursensor bevroren",
+              "no_heating_response": "Geen opwarming"
+            }
           },
           "anomalies": {
             "name": "Gedetecteerde afwijkingen"
@@ -576,29 +602,11 @@
           "detected_since": {
             "name": "Gedetecteerd sinds"
           },
-          "no_heat_threshold_minutes": {
-            "name": "Drempel zonder opwarming (min)"
+          "checks": {
+            "name": "Controles"
           },
-          "heating_watch_minutes": {
-            "name": "Actieve verwarming zonder stijging (min)"
-          },
-          "temp_delta": {
-            "name": "Temperatuurverandering"
-          },
-          "unchanged_minutes": {
-            "name": "Sensor ongewijzigd sinds (min)"
-          },
-          "burner_configured": {
-            "name": "Brandersensor geconfigureerd"
-          },
-          "burner_active": {
-            "name": "Brander actief"
-          },
-          "thermostat_heating": {
-            "name": "Thermostaat verwarmt"
-          },
-          "window_open": {
-            "name": "Raam of deur open"
+          "context": {
+            "name": "Context"
           }
         }
       }
@@ -617,9 +625,6 @@
           "activity": "Activiteit"
         },
         "state_attributes": {
-          "profile": {
-            "name": "Profiel"
-          },
           "active_slot": {
             "name": "Actief tijdvak"
           },

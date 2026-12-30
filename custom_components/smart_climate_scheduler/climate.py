@@ -115,6 +115,7 @@ class SmartClimateSchedulerClimate(ClimateEntity):
 
     _attr_has_entity_name = True
     _attr_name = None
+    _attr_translation_key = "room"
     _attr_native_temperature_unit = getattr(UnitOfTemperature, "CELSIUS", "°C")
     _attr_min_temp = MIN_TARGET_TEMP
     _attr_max_temp = MAX_TARGET_TEMP

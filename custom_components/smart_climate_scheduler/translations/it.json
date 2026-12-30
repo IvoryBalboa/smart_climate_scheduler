@@ -509,6 +509,27 @@
     }
   },
   "entity": {
+    "climate": {
+      "room": {
+        "state_attributes": {
+          "tolerance": {
+            "name": "Isteresi / Tolleranza"
+          },
+          "override": {
+            "name": "Override"
+          },
+          "window": {
+            "name": "Stato finestre"
+          },
+          "sensor": {
+            "name": "Sensore di temperatura"
+          },
+          "heating": {
+            "name": "Richiesta di calore e termostati"
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "preheat": {
         "name": "Preriscaldamento",
@@ -568,7 +589,12 @@
         "name": "Controllo anomalie e hardware",
         "state_attributes": {
           "primary_type": {
-            "name": "Anomalia principale"
+            "name": "Anomalia principale",
+            "state": {
+              "thermostat_unavailable": "Termostato non disponibile",
+              "sensor_frozen": "Sensore di temperatura bloccato",
+              "no_heating_response": "Nessun riscaldamento"
+            }
           },
           "anomalies": {
             "name": "Anomalie rilevate"
@@ -576,29 +602,11 @@
           "detected_since": {
             "name": "Rilevata da"
           },
-          "no_heat_threshold_minutes": {
-            "name": "Soglia mancato riscaldamento (min)"
+          "checks": {
+            "name": "Controlli"
           },
-          "heating_watch_minutes": {
-            "name": "Riscaldamento attivo senza aumento (min)"
-          },
-          "temp_delta": {
-            "name": "Variazione temperatura"
-          },
-          "unchanged_minutes": {
-            "name": "Sensore invariato da (min)"
-          },
-          "burner_configured": {
-            "name": "Sensore bruciatore configurato"
-          },
-          "burner_active": {
-            "name": "Bruciatore attivo"
-          },
-          "thermostat_heating": {
-            "name": "Termostato in riscaldamento"
-          },
-          "window_open": {
-            "name": "Finestra o porta aperta"
+          "context": {
+            "name": "Contesto"
           }
         }
       }
@@ -617,9 +625,6 @@
           "activity": "Attività"
         },
         "state_attributes": {
-          "profile": {
-            "name": "Profilo"
-          },
           "active_slot": {
             "name": "Fascia attiva"
           },

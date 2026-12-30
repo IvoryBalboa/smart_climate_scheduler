@@ -509,6 +509,27 @@
     }
   },
   "entity": {
+    "climate": {
+      "room": {
+        "state_attributes": {
+          "tolerance": {
+            "name": "Histéresis / Tolerancia"
+          },
+          "override": {
+            "name": "Anulación"
+          },
+          "window": {
+            "name": "Estado de ventanas"
+          },
+          "sensor": {
+            "name": "Sensor de temperatura"
+          },
+          "heating": {
+            "name": "Demanda de calor y termostatos"
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "preheat": {
         "name": "Precalentamiento",
@@ -568,7 +589,12 @@
         "name": "Supervisor de anomalías y hardware",
         "state_attributes": {
           "primary_type": {
-            "name": "Anomalía principal"
+            "name": "Anomalía principal",
+            "state": {
+              "thermostat_unavailable": "Termostato no disponible",
+              "sensor_frozen": "Sensor de temperatura congelado",
+              "no_heating_response": "Sin aumento de temperatura"
+            }
           },
           "anomalies": {
             "name": "Anomalías detectadas"
@@ -576,29 +602,11 @@
           "detected_since": {
             "name": "Detectado desde"
           },
-          "no_heat_threshold_minutes": {
-            "name": "Umbral sin calentamiento (min)"
+          "checks": {
+            "name": "Comprobaciones"
           },
-          "heating_watch_minutes": {
-            "name": "Calefacción activa sin subida (min)"
-          },
-          "temp_delta": {
-            "name": "Cambio de temperatura"
-          },
-          "unchanged_minutes": {
-            "name": "Sensor sin cambios (min)"
-          },
-          "burner_configured": {
-            "name": "Sensor de quemador configurado"
-          },
-          "burner_active": {
-            "name": "Quemador activo"
-          },
-          "thermostat_heating": {
-            "name": "Termostato calentando"
-          },
-          "window_open": {
-            "name": "Ventana o puerta abierta"
+          "context": {
+            "name": "Contexto"
           }
         }
       }
@@ -617,9 +625,6 @@
           "activity": "Actividad"
         },
         "state_attributes": {
-          "profile": {
-            "name": "Perfil"
-          },
           "active_slot": {
             "name": "Franja activa"
           },

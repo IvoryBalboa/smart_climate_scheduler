@@ -509,6 +509,27 @@
     }
   },
   "entity": {
+    "climate": {
+      "room": {
+        "state_attributes": {
+          "tolerance": {
+            "name": "Hystérésis / Tolérance"
+          },
+          "override": {
+            "name": "Dérogation"
+          },
+          "window": {
+            "name": "État des fenêtres"
+          },
+          "sensor": {
+            "name": "Capteur de température"
+          },
+          "heating": {
+            "name": "Demande de chauffe et thermostats"
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "preheat": {
         "name": "Préchauffage",
@@ -568,7 +589,12 @@
         "name": "Surveillance anomalies & matériel",
         "state_attributes": {
           "primary_type": {
-            "name": "Anomalie principale"
+            "name": "Anomalie principale",
+            "state": {
+              "thermostat_unavailable": "Thermostat indisponible",
+              "sensor_frozen": "Capteur de température figé",
+              "no_heating_response": "Aucune montée en température"
+            }
           },
           "anomalies": {
             "name": "Anomalies détectées"
@@ -576,29 +602,11 @@
           "detected_since": {
             "name": "Détectée depuis"
           },
-          "no_heat_threshold_minutes": {
-            "name": "Seuil sans chauffe (min)"
+          "checks": {
+            "name": "Vérifications"
           },
-          "heating_watch_minutes": {
-            "name": "Chauffe active sans hausse (min)"
-          },
-          "temp_delta": {
-            "name": "Variation de température"
-          },
-          "unchanged_minutes": {
-            "name": "Capteur figé depuis (min)"
-          },
-          "burner_configured": {
-            "name": "Capteur brûleur configuré"
-          },
-          "burner_active": {
-            "name": "Brûleur actif"
-          },
-          "thermostat_heating": {
-            "name": "Thermostat en chauffe"
-          },
-          "window_open": {
-            "name": "Fenêtre ou porte ouverte"
+          "context": {
+            "name": "Contexte"
           }
         }
       }
@@ -617,9 +625,6 @@
           "activity": "Activité"
         },
         "state_attributes": {
-          "profile": {
-            "name": "Profil"
-          },
           "active_slot": {
             "name": "Créneau actif"
           },
