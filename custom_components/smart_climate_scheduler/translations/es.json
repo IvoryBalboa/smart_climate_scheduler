@@ -668,6 +668,26 @@
             "name": "Tasa media de enfriamiento"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Temperatura ambiente",
+        "state_attributes": {
+          "raw": {
+            "name": "Temperatura bruta"
+          },
+          "ema_minutes": {
+            "name": "Suavizado (minutos EMA)"
+          },
+          "ema_active": {
+            "name": "Suavizado activo"
+          },
+          "source": {
+            "name": "Fuente de temperatura"
+          },
+          "sources": {
+            "name": "Sensores configurados"
+          }
+        }
       }
     },
     "switch": {

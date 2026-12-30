@@ -668,6 +668,26 @@
             "name": "Średnia prędkość chłodzenia"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Temperatura pokoju",
+        "state_attributes": {
+          "raw": {
+            "name": "Temperatura surowa"
+          },
+          "ema_minutes": {
+            "name": "Wygładzanie (minuty EMA)"
+          },
+          "ema_active": {
+            "name": "Wygładzanie aktywne"
+          },
+          "source": {
+            "name": "Źródło temperatury"
+          },
+          "sources": {
+            "name": "Skonfigurowane czujniki"
+          }
+        }
       }
     },
     "switch": {

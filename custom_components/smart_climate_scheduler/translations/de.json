@@ -668,6 +668,26 @@
             "name": "Durchschnittliche Abkühlrate"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Raumtemperatur",
+        "state_attributes": {
+          "raw": {
+            "name": "Rohwert (ungeglättet)"
+          },
+          "ema_minutes": {
+            "name": "Glättung (EMA-Minuten)"
+          },
+          "ema_active": {
+            "name": "Glättung aktiv"
+          },
+          "source": {
+            "name": "Temperaturquelle"
+          },
+          "sources": {
+            "name": "Konfigurierte Sensoren"
+          }
+        }
       }
     },
     "switch": {

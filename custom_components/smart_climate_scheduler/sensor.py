@@ -154,6 +154,7 @@ from .sensor_entities import (
     SmartClimateSchedulerCoolingRateSensor,
     SmartClimateSchedulerHeatingRateSensor,
     SmartClimateSchedulerNextActionSensor,
+    SmartClimateSchedulerRoomTemperatureSensor,
     SmartClimateSchedulerSensor,
 )
 
@@ -290,8 +291,10 @@ async def async_setup_entry(
     heating_rate_sensor = SmartClimateSchedulerHeatingRateSensor(config_entry, hass=hass)
     cooling_rate_sensor = SmartClimateSchedulerCoolingRateSensor(config_entry, hass=hass)
     next_action_sensor = SmartClimateSchedulerNextActionSensor(config_entry, hass=hass)
+    room_temperature_sensor = SmartClimateSchedulerRoomTemperatureSensor(config_entry, hass=hass)
 
     domain_data["main_sensor"] = main_sensor
+    domain_data["room_temperature_sensor"] = room_temperature_sensor
     register_entry_entities(
         hass,
         config_entry.entry_id,
@@ -300,6 +303,7 @@ async def async_setup_entry(
             heating_rate_sensor,
             cooling_rate_sensor,
             next_action_sensor,
+            room_temperature_sensor,
         ],
     )
 
@@ -309,6 +313,7 @@ async def async_setup_entry(
             heating_rate_sensor,
             cooling_rate_sensor,
             next_action_sensor,
+            room_temperature_sensor,
         ],
         False,
     )
@@ -1488,8 +1493,9 @@ async def async_setup_entry(
                     evaluate_and_update_anomaly(hass, config_entry, domain_data)
                     _async_update_all_entities(invalidate_cache=False)
                 elif round(float(prev_ema_val), 2) != round(float(new_ema_val), 2):
-                    # 2-stellige Anzeige auf der Climate-Entität ohne unnötige TRV-Auslösung nachführen
+                    # 2-stellige Anzeige auf Climate- und Raumtemperatur-Entität ohne unnötige TRV-Auslösung nachführen
                     async_write_ha_state_if_enabled(domain_data.get("climate_entity"))
+                    async_write_ha_state_if_enabled(domain_data.get("room_temperature_sensor"))
 
     domain_data["anomaly_tick"] = _async_anomaly_tick
     config_entry.async_on_unload(

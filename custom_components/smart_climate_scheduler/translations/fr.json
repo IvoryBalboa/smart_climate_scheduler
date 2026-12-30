@@ -668,6 +668,26 @@
             "name": "Taux de refroidissement moyen"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Température de la pièce",
+        "state_attributes": {
+          "raw": {
+            "name": "Température brute"
+          },
+          "ema_minutes": {
+            "name": "Lissage (minutes EMA)"
+          },
+          "ema_active": {
+            "name": "Lissage actif"
+          },
+          "source": {
+            "name": "Source de température"
+          },
+          "sources": {
+            "name": "Capteurs configurés"
+          }
+        }
       }
     },
     "switch": {

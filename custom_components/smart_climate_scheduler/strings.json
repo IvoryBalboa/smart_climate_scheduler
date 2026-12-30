@@ -668,6 +668,26 @@
             "name": "Average Cooling Rate"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Room Temperature",
+        "state_attributes": {
+          "raw": {
+            "name": "Raw Temperature"
+          },
+          "ema_minutes": {
+            "name": "Smoothing (EMA Minutes)"
+          },
+          "ema_active": {
+            "name": "Smoothing Active"
+          },
+          "source": {
+            "name": "Temperature Source"
+          },
+          "sources": {
+            "name": "Configured Sensors"
+          }
+        }
       }
     },
     "switch": {

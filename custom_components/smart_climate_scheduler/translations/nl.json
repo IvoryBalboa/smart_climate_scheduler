@@ -668,6 +668,26 @@
             "name": "Gemiddelde afkoelsnelheid"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Kamertemperatuur",
+        "state_attributes": {
+          "raw": {
+            "name": "Ruwe temperatuur"
+          },
+          "ema_minutes": {
+            "name": "Afvlakking (EMA-minuten)"
+          },
+          "ema_active": {
+            "name": "Afvlakking actief"
+          },
+          "source": {
+            "name": "Temperatuurbron"
+          },
+          "sources": {
+            "name": "Geconfigureerde sensoren"
+          }
+        }
       }
     },
     "switch": {

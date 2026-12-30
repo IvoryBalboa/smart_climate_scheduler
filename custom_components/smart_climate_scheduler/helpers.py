@@ -560,6 +560,15 @@ ENTITY_SLUG_SUFFIXES: dict[str, dict[str, str]] = {
         "nl": "volgende_actie",
         "pl": "nastepna_akcja",
     },
+    "room_temperature": {
+        "de": "raumtemperatur",
+        "en": "room_temperature",
+        "es": "temperatura_ambiente",
+        "fr": "temperature_piece",
+        "it": "temperatura_ambiente",
+        "nl": "kamertemperatuur",
+        "pl": "temperatura_pokoju",
+    },
     # Binary sensors
     "binary_preheat": {
         "de": "vorheizen",

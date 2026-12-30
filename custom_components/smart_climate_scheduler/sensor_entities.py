@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -28,6 +29,8 @@ from .helpers import (
     get_device_info,
     get_ha_language,
     get_localized_slug_suffix,
+    get_room_temp_sensors,
+    resolve_room_temperatures,
     safe_float as _safe_float,
     write_entity_state_if_changed,
 )
@@ -346,3 +349,84 @@ class SmartClimateSchedulerNextActionSensor(SensorEntity):
     def async_write_ha_state_if_changed(self) -> bool:
         """Schreibt den Nächste-Aktion-Sensor nur bei tatsächlicher Änderung."""
         return write_entity_state_if_changed(self, self._state_write_signature)
+
+
+class SmartClimateSchedulerRoomTemperatureSensor(SensorEntity):
+    """Sensor für die geglättete (EMA) Raumtemperatur mit zwei Nachkommastellen."""
+
+    _attr_icon = "mdi:thermometer"
+    _attr_has_entity_name = True
+    _attr_translation_key = "room_temperature"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = getattr(UnitOfTemperature, "CELSIUS", "°C")
+    _attr_suggested_display_precision = 2
+    _attr_should_poll = False
+
+    def __init__(self, config_entry: ConfigEntry, hass: HomeAssistant | None = None) -> None:
+        self.config_entry = config_entry
+        if hass is not None:
+            self.hass = hass
+        self._attr_unique_id = f"{config_entry.entry_id}_room_temperature"
+        slug = get_config_entry_slug(config_entry)
+        lang = get_ha_language(hass or getattr(config_entry, "hass", None))
+        suffix = get_localized_slug_suffix("room_temperature", lang)
+        self.entity_id = f"sensor.{slug}_{suffix}"
+
+    async def async_update(self) -> None:
+        """Manuelle Aktualisierung des Sensors."""
+        pass
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Ordnet die Entität dem Device des Config Entrys zu."""
+        return get_device_info(self.config_entry)
+
+    def _read_room_temps(self) -> dict[str, Any]:
+        cycle_info = getattr(self, "_cycle_room_temps", None)
+        if cycle_info is not None:
+            return cycle_info
+        hass_obj = getattr(self, "hass", None)
+        if not hass_obj:
+            return {}
+        domain_data = hass_obj.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {})
+        return resolve_room_temperatures(
+            hass_obj,
+            self.config_entry,
+            domain_data,
+            climate_entities=get_climate_entities(self.config_entry),
+            advance_ema=False,
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        """Gibt die geglättete Raumtemperatur in °C auf zwei Nachkommastellen gerundet zurück."""
+        info = self._read_room_temps()
+        val = info.get("effective_temp")
+        return round(float(val), 2) if val is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Gibt den ungeglätteten Rohwert, EMA-Konfiguration und beteiligte Sensoren zurück."""
+        info = self._read_room_temps()
+        raw_val = info.get("raw_temp")
+        return {
+            "raw": round(float(raw_val), 2) if raw_val is not None else None,
+            "ema_minutes": info.get("ema_minutes", 0),
+            "ema_active": bool(info.get("ema_active", False)),
+            "source": info.get("source"),
+            "sources": get_room_temp_sensors(self.config_entry),
+        }
+
+    def _state_write_signature(self) -> Any:
+        self._cycle_room_temps = self._read_room_temps()
+        try:
+            avail = getattr(self, "available", True)
+            return freeze_state_signature((avail, self.native_value, self.extra_state_attributes))
+        finally:
+            self._cycle_room_temps = None
+
+    def async_write_ha_state_if_changed(self) -> bool:
+        """Schreibt den Raumtemperatur-Sensor nur bei tatsächlicher Änderung."""
+        return write_entity_state_if_changed(self, self._state_write_signature)
+

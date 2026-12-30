@@ -668,6 +668,26 @@
             "name": "Tasso medio di raffreddamento"
           }
         }
+      },
+      "room_temperature": {
+        "name": "Temperatura ambiente",
+        "state_attributes": {
+          "raw": {
+            "name": "Temperatura grezza"
+          },
+          "ema_minutes": {
+            "name": "Smorzamento (minuti EMA)"
+          },
+          "ema_active": {
+            "name": "Smorzamento attivo"
+          },
+          "source": {
+            "name": "Fonte temperatura"
+          },
+          "sources": {
+            "name": "Sensori configurati"
+          }
+        }
       }
     },
     "switch": {
